@@ -1,0 +1,2441 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一個點嘅旅程 · DSE 數學互動影片</title>
+<style>
+:root {
+  --bg: #05070f;
+  --panel: #0b1220;
+  --line: rgba(125, 180, 255, .18);
+  --ink: #e8eefc;
+  --dim: #7c8ba1;
+  --cyan: #22d3ee;
+  --amber: #fbbf24;
+  --pink: #f472b6;
+  --green: #34d399;
+  --violet: #a78bfa;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #03050a; color: var(--ink); }
+body {
+  min-height: 100vh;
+  font-family: "Microsoft JhengHei", "PingFang HK", "Noto Sans TC", system-ui, sans-serif;
+  background: radial-gradient(1200px 600px at 50% -10%, #0b1730 0%, #03050a 60%);
+}
+#app { max-width: 1180px; margin: 0 auto; padding: 14px 16px 28px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.brand { display: flex; gap: 10px; align-items: center; }
+.brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 14px var(--cyan); flex: 0 0 auto; }
+.brand h1 { font-size: 16px; margin: 0; letter-spacing: .5px; }
+.brand p { margin: 2px 0 0; font-size: 12px; color: var(--dim); }
+.hint { font-size: 11px; color: var(--dim); }
+.stage {
+  position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden;
+  background: #04060d; border: 1px solid var(--line);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55), inset 0 0 60px rgba(34, 211, 238, .05);
+}
+@media (max-width: 760px) {
+  .stage { aspect-ratio: 4 / 5; }
+  .hint { display: none; }
+}
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.hud { position: absolute; left: 18px; top: 14px; pointer-events: none; max-width: 70%; }
+.kicker { font-size: 11px; letter-spacing: 2px; color: var(--cyan); font-weight: 700; }
+.stitle { font-size: 16px; font-weight: 700; color: #dbeafe; margin-top: 3px; text-shadow: 0 0 18px rgba(34, 211, 238, .45); }
+@media (max-width: 760px) {
+  .hud { left: 12px; top: 10px; }
+  .stitle { font-size: 13px; }
+}
+.subtitle {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  width: min(88%, 860px); text-align: center;
+  font-size: clamp(14px, 2.1vw, 21px); font-weight: 700; line-height: 1.45; color: #f8fafc;
+  text-shadow: 0 0 16px rgba(56, 189, 248, .55), 0 2px 8px rgba(0, 0, 0, .9);
+  pointer-events: none;
+}
+.subtitle:empty { display: none; }
+.err {
+  position: absolute; left: 10px; right: 10px; bottom: 8px;
+  background: rgba(127, 29, 29, .92); color: #fff; font: 12px/1.4 monospace;
+  padding: 8px 10px; border-radius: 8px; display: none; white-space: pre-wrap; z-index: 20;
+}
+
+.controls { padding: 10px 2px 2px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; min-height: 46px; }
+.controls > * { max-width: 100%; }
+.row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.goalrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; width: 100%; }
+.goaltag { background: var(--amber); color: #1c1300; font-weight: 800; font-size: 11px; padding: 3px 9px; border-radius: 999px; letter-spacing: 1px; }
+.goaltext { font-size: 13px; color: var(--amber); font-weight: 600; }
+.slider {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(12, 22, 40, .8); border: 1px solid var(--line);
+  padding: 6px 10px; border-radius: 10px;
+}
+.slabel { font-size: 12px; color: #9fb3cc; white-space: nowrap; }
+.slider input[type=range] { accent-color: var(--cyan); width: 120px; min-width: 80px; max-width: 180px; flex: 1; }
+.sval { font: 12px ui-monospace, Consolas, monospace; color: var(--cyan); min-width: 44px; text-align: right; white-space: nowrap; }
+.mini { font-size: 12px; color: var(--dim); white-space: nowrap; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn, .pbtn, .stamp, .seg { cursor: pointer; font-family: inherit; }
+.btn {
+  --bc: var(--cyan);
+  background: rgba(8, 16, 30, .9); color: #dbeafe;
+  border: 1px solid rgba(56, 189, 248, .45);
+  border-radius: 10px; padding: 8px 12px; font-size: 13px; font-weight: 600; transition: .15s;
+}
+.btn:hover { border-color: var(--bc); box-shadow: 0 0 14px rgba(34, 211, 238, .3); }
+.btn.on { background: rgba(34, 211, 238, .18); border-color: var(--cyan); color: #fff; }
+.btn.used { opacity: .55; border-style: dashed; }
+.btn.skip { background: transparent; color: var(--dim); border-color: var(--line); padding: 5px 10px; font-size: 12px; }
+.seg-group { display: flex; align-items: center; gap: 6px; }
+.seg { background: rgba(8, 16, 30, .9); color: #9fb3cc; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+.seg.on { background: rgba(34, 211, 238, .18); color: #e0fbff; border-color: var(--cyan); }
+.match { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.match-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.feedback { font-size: 12.5px; font-weight: 600; padding: 4px 4px 0; display: none; }
+.feedback.good { color: var(--green); }
+.feedback.bad { color: var(--pink); }
+
+.bar { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.bar-left { display: flex; gap: 6px; align-items: center; }
+.pbtn {
+  background: rgba(10, 20, 36, .9); color: #cfe6ff; border: 1px solid var(--line);
+  border-radius: 9px; width: 34px; height: 34px; font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+}
+.pbtn:hover { border-color: var(--cyan); color: #fff; }
+.pbtn.play { background: rgba(34, 211, 238, .16); border-color: rgba(34, 211, 238, .55); }
+.timeline { display: flex; gap: 3px; flex: 1; min-width: 140px; height: 22px; align-items: center; }
+.tseg { flex: 1; height: 10px; border: 0; padding: 0; background: rgba(125, 180, 255, .16); border-radius: 999px; overflow: hidden; position: relative; }
+.tseg .tfill { position: absolute; inset: 0; background: var(--cyan); transform-origin: left; transform: scaleX(0); box-shadow: 0 0 10px var(--cyan); }
+.tseg.done { background: rgba(34, 211, 238, .45); }
+.tseg.done .tfill { background: rgba(34, 211, 238, .45); transform: scaleX(1); }
+.tseg.cur { background: rgba(34, 211, 238, .22); }
+.sceneinfo { font-size: 12px; color: var(--dim); white-space: nowrap; }
+
+.stamps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.stamp {
+  display: flex; align-items: center; gap: 6px;
+  background: rgba(8, 15, 28, .8); border: 1px solid var(--line);
+  border-radius: 999px; padding: 5px 11px; font-size: 12px; color: #9fb3cc;
+}
+.stamp-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(125, 180, 255, .35); }
+.stamp.done .stamp-dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.stamp.current { border-color: var(--cyan); color: #fff; box-shadow: 0 0 14px rgba(34, 211, 238, .25); }
+.stamp.current .stamp-dot { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+.foot { font-size: 11.5px; color: var(--dim); margin: 12px 2px 0; }
+
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <div>
+        <h1>數學知識地圖 · 互動影片</h1>
+        <p>《一個點嘅旅程》 由解聯立到四心 · DSE Compulsory</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="hint">圖上拖點 · 下面 slider／掣 · 空格 = 播放／暫停 · ← → = 上一句／下一句</span>
+    </div>
+  </header>
+  <main class="player">
+    <div class="stage" id="stage">
+      <canvas id="screen"></canvas>
+      <div class="hud">
+        <div class="kicker" id="kicker"></div>
+        <div class="stitle" id="stitle"></div>
+      </div>
+      <div class="subtitle" id="subtitle"></div>
+      <div class="err" id="err"></div>
+    </div>
+    <div class="controls" id="controls"></div>
+    <div class="feedback" id="feedback"></div>
+    <div class="bar">
+      <div class="bar-left">
+        <button class="pbtn" id="btn-prev-scene" title="上一站">⏮</button>
+        <button class="pbtn" id="btn-prev-beat" title="上一句">◀</button>
+        <button class="pbtn play" id="btn-play" title="播放／暫停">⏸</button>
+        <button class="pbtn" id="btn-next-beat" title="下一句">▶</button>
+        <button class="pbtn" id="btn-replay" title="重播本場">↻</button>
+        <button class="pbtn" id="btn-next-scene" title="下一站">⏭</button>
+      </div>
+      <div class="timeline" id="timeline"></div>
+      <div class="sceneinfo" id="sceneinfo"></div>
+    </div>
+    <div class="stamps" id="stamps"></div>
+    <p class="foot">八站：序幕 → 直線 → 二次 → 變換 → 對數 → 軌跡 → 圓 → 四心。真題年份／題號未核對，所以唔亂填。</p>
+  </main>
+</div>
+<script>
+'use strict';
+
+/* ===== 霓虹黑板共用工具 ===== */
+const PAL = {
+  bg: '#04060d', cyan: '#22d3ee', amber: '#fbbf24', pink: '#f472b6',
+  green: '#34d399', violet: '#a78bfa', white: '#e8eefc', dim: '#7c8ba1',
+  grid: 'rgba(125,180,255,.08)', axis: 'rgba(148,180,220,.42)'
+};
+
+function bg(c, W, H) {
+  c.save();
+  const g = c.createRadialGradient(W * 0.5, H * 0.42, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
+  g.addColorStop(0, '#0a1220');
+  g.addColorStop(0.55, '#060a13');
+  g.addColorStop(1, '#03050a');
+  c.fillStyle = g;
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(90,140,200,.045)';
+  c.lineWidth = 1;
+  const step = 48;
+  for (let x = 0; x < W; x += step) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+  for (let y = 0; y < H; y += step) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  c.restore();
+}
+
+function setFont(c, size, o) {
+  o = o || {};
+  c.font = (o.bold ? '700 ' : '') + (size || 15) + 'px ' +
+    (o.mono ? 'ui-monospace, "Cascadia Mono", Consolas, monospace'
+            : '"Microsoft JhengHei", "PingFang HK", "Noto Sans TC", sans-serif');
+}
+
+function txt(c, s, x, y, o) {
+  o = o || {};
+  c.save();
+  setFont(c, o.size || 15, o);
+  c.fillStyle = o.color || PAL.white;
+  c.textAlign = o.align || 'left';
+  c.textBaseline = o.baseline || 'middle';
+  if (o.glow) { c.shadowColor = o.glow; c.shadowBlur = 12; }
+  c.fillText(s, x, y);
+  c.restore();
+}
+
+function rr(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+function panel(c, x, y, lines, opt) {
+  opt = opt || {};
+  const lh = opt.lh || 26, pad = opt.pad || 13;
+  let w = 0;
+  for (const l of lines) { setFont(c, l.size || 15, l); w = Math.max(w, c.measureText(l.t).width); }
+  const h = pad * 2 + lines.length * lh;
+  const bw = Math.min(w + pad * 2, opt.maxW || (c.canvas ? c.canvas.width + 1000 : 9999));
+  c.save();
+  rr(c, x, y, bw, h, 12);
+  c.fillStyle = opt.bg || 'rgba(7,13,26,.86)';
+  c.fill();
+  c.strokeStyle = opt.border || 'rgba(125,211,252,.28)';
+  c.lineWidth = 1.2;
+  c.stroke();
+  lines.forEach((l, i) => {
+    txt(c, l.t, x + pad, y + pad + lh * (i + 0.5), {
+      size: l.size || 15, color: l.color || PAL.white, bold: l.bold, mono: l.mono
+    });
+  });
+  c.restore();
+  return { w: bw, h: h };
+}
+
+function panelR(c, W, y, lines, opt) {
+  opt = opt || {};
+  const lh = opt.lh || 26, pad = opt.pad || 13;
+  let w = 0;
+  for (const l of lines) { setFont(c, l.size || 15, l); w = Math.max(w, c.measureText(l.t).width); }
+  const x = W - (w + pad * 2) - (opt.margin == null ? 18 : opt.margin);
+  const r = panel(c, x, y, lines, opt);
+  return { x, w: r.w, h: r.h };
+}
+
+function dot(c, x, y, color, r, glow) {
+  c.save();
+  c.shadowColor = color;
+  c.shadowBlur = glow == null ? 12 : glow;
+  c.fillStyle = color;
+  c.beginPath();
+  c.arc(x, y, r || 5, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
+
+function niceStep(span, target) {
+  target = target || 8;
+  const raw = span / target;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / mag;
+  return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag;
+}
+
+function fmtN(v) {
+  const r = Math.round(v * 100) / 100;
+  return Number.isInteger(r) ? String(r) : String(r);
+}
+
+function neon(c, color, w, fn, glow) {
+  c.save();
+  c.strokeStyle = color;
+  c.lineWidth = w;
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  c.shadowColor = color;
+  c.shadowBlur = glow == null ? 12 : glow;
+  fn(c);
+  c.stroke();
+  c.shadowBlur = 0;
+  c.lineWidth = Math.max(1, w * 0.5);
+  fn(c);
+  c.stroke();
+  c.restore();
+}
+
+/* ===== 坐標平面 ===== */
+class Plot {
+  constructor(c, W, H, x0, x1, y0, y1, opt) {
+    opt = opt || {};
+    this.c = c;
+    this.W = W;
+    this.H = H;
+    this.x0 = x0; this.x1 = x1; this.y0 = y0; this.y1 = y1;
+    let a = opt.area || {
+      x: W < 760 ? 42 : 86,
+      y: W < 760 ? 58 : 70,
+      w: W - (W < 760 ? 84 : 172),
+      h: H - (W < 760 ? 58 : 70) - (H < 430 ? 96 : 148)
+    };
+    if (opt.square) {
+      const side = Math.min(a.w, a.h);
+      a = { x: a.x + (a.w - side) / 2, y: a.y + (a.h - side) / 2, w: side, h: side };
+    }
+    this.a = a;
+  }
+  X(x) { return this.a.x + (x - this.x0) / (this.x1 - this.x0) * this.a.w; }
+  Y(y) { return this.a.y + this.a.h - (y - this.y0) / (this.y1 - this.y0) * this.a.h; }
+  invX(px) { return this.x0 + (px - this.a.x) / this.a.w * (this.x1 - this.x0); }
+  invY(py) { return this.y0 + (this.a.y + this.a.h - py) / this.a.h * (this.y1 - this.y0); }
+  get sx() { return this.a.w / (this.x1 - this.x0); }
+  get sy() { return this.a.h / (this.y1 - this.y0); }
+  grid(nx, ny) {
+    const c = this.c, a = this.a;
+    nx = nx || 10; ny = ny || 8;
+    c.save();
+    c.strokeStyle = PAL.grid;
+    c.lineWidth = 1;
+    for (let i = 0; i <= nx; i++) {
+      const x = a.x + a.w * i / nx;
+      c.beginPath(); c.moveTo(x, a.y); c.lineTo(x, a.y + a.h); c.stroke();
+    }
+    for (let j = 0; j <= ny; j++) {
+      const y = a.y + a.h * j / ny;
+      c.beginPath(); c.moveTo(a.x, y); c.lineTo(a.x + a.w, y); c.stroke();
+    }
+    c.restore();
+    return this;
+  }
+  axes(o) {
+    o = o || {};
+    const c = this.c, a = this.a;
+    const xZero = Math.min(Math.max(0, this.x0), this.x1);
+    const yZero = Math.min(Math.max(0, this.y0), this.y1);
+    const yz = this.Y(yZero), xz = this.X(xZero);
+    c.save();
+    c.strokeStyle = PAL.axis;
+    c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(a.x, yz); c.lineTo(a.x + a.w, yz); c.stroke();
+    c.beginPath(); c.moveTo(xz, a.y); c.lineTo(xz, a.y + a.h); c.stroke();
+    const sX = o.stepX || niceStep(this.x1 - this.x0, 8);
+    const sY = o.stepY || niceStep(this.y1 - this.y0, 6);
+    c.fillStyle = PAL.dim;
+    setFont(c, 11, { mono: true });
+    c.textAlign = 'center';
+    c.textBaseline = 'top';
+    for (let x = Math.ceil(this.x0 / sX) * sX; x <= this.x1 + 1e-9; x += sX) {
+      if (Math.abs(x) < 1e-9) continue;
+      c.fillText(fmtN(x), this.X(x), yz + 4);
+    }
+    c.textAlign = 'right';
+    c.textBaseline = 'middle';
+    for (let y = Math.ceil(this.y0 / sY) * sY; y <= this.y1 + 1e-9; y += sY) {
+      if (Math.abs(y) < 1e-9) continue;
+      c.fillText(fmtN(y), xz - 5, this.Y(y));
+    }
+    if (o.xLabel) {
+      txt(c, o.xLabel, a.x + a.w, yz - 14, { size: 12, color: PAL.dim, align: 'right' });
+    }
+    if (o.yLabel) {
+      txt(c, o.yLabel, xz + 8, a.y + 8, { size: 12, color: PAL.dim, align: 'left' });
+    }
+    c.restore();
+    return this;
+  }
+  clip() {
+    const c = this.c, a = this.a;
+    c.save();
+    c.beginPath();
+    c.rect(a.x, a.y, a.w, a.h);
+    c.clip();
+    return this;
+  }
+  unclip() { this.c.restore(); return this; }
+  /* y = m x + cc，可 progress 0..1 由左畫到右 */
+  line(m, cc, color, opt) {
+    opt = opt || {};
+    const p = opt.progress == null ? 1 : opt.progress;
+    if (p <= 0) return this;
+    const c = this.c;
+    const xa = this.x0, xb = this.x1;
+    const x2 = xa + (xb - xa) * p;
+    c.save();
+    c.beginPath(); c.rect(this.a.x - 4, this.a.y - 4, this.a.w + 8, this.a.h + 8); c.clip();
+    const fn = (k) => {
+      k.beginPath();
+      k.moveTo(this.X(xa), this.Y(m * xa + cc));
+      k.lineTo(this.X(x2), this.Y(m * x2 + cc));
+    };
+    neon(c, color, opt.w || 2.6, fn, opt.glow);
+    if (opt.label) {
+      const lx = opt.labelX != null ? opt.labelX : (this.x0 + (this.x1 - this.x0) * 0.85);
+      txt(c, opt.label, this.X(lx) + 8, this.Y(m * lx + cc) - 12, { size: 13, color, bold: true });
+    }
+    c.restore();
+    return this;
+  }
+  curve(fn, color, opt) {
+    opt = opt || {};
+    const c = this.c;
+    const p = opt.progress == null ? 1 : opt.progress;
+    if (p <= 0) return this;
+    const N = opt.n || 220;
+    c.save();
+    c.beginPath();
+    c.rect(this.a.x - 2, this.a.y - 2, this.a.w + 4, this.a.h + 4);
+    c.clip();
+    const trace = (k) => {
+      k.beginPath();
+      let started = false;
+      for (let i = 0; i <= N; i++) {
+        const x = this.x0 + (this.x1 - this.x0) * (i / N) * p;
+        const y = fn(x);
+        if (!isFinite(y)) { started = false; continue; }
+        const sx = this.X(x), sy = this.Y(y);
+        if (!started) { k.moveTo(sx, sy); started = true; } else k.lineTo(sx, sy);
+      }
+    };
+    c.strokeStyle = color;
+    c.lineWidth = opt.w || 2.6;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    c.shadowColor = color;
+    c.shadowBlur = opt.glow == null ? 12 : opt.glow;
+    trace(c); c.stroke();
+    c.shadowBlur = 0;
+    c.lineWidth = Math.max(1, (opt.w || 2.6) * 0.5);
+    trace(c); c.stroke();
+    c.restore();
+    return this;
+  }
+  seg(x1, y1, x2, y2, color, opt) {
+    opt = opt || {};
+    const c = this.c;
+    c.save();
+    if (opt.dash) c.setLineDash(opt.dash);
+    const fn = (k) => { k.beginPath(); k.moveTo(this.X(x1), this.Y(y1)); k.lineTo(this.X(x2), this.Y(y2)); };
+    if (opt.dash) {
+      c.strokeStyle = color;
+      c.lineWidth = opt.w || 1.6;
+      c.lineCap = 'round';
+      if (opt.glow) { c.shadowColor = color; c.shadowBlur = opt.glow; }
+      fn(c); c.stroke();
+    } else {
+      neon(c, color, opt.w || 2, fn, opt.glow);
+    }
+    c.restore();
+    return this;
+  }
+  /* 由一點沿方向延伸全幅（已 clip） */
+  longLine(px, py, dx, dy, color, opt) {
+    opt = opt || {};
+    const c = this.c;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len, uy = dy / len;
+    const big = (this.x1 - this.x0) + (this.y1 - this.y0);
+    const x1 = px - ux * big, y1 = py - uy * big;
+    const x2 = px + ux * big, y2 = py + uy * big;
+    c.save();
+    c.beginPath(); c.rect(this.a.x - 2, this.a.y - 2, this.a.w + 4, this.a.h + 4); c.clip();
+    if (opt.dash) {
+      c.setLineDash(opt.dash);
+      c.strokeStyle = color; c.lineWidth = opt.w || 1.6;
+      c.beginPath(); c.moveTo(this.X(x1), this.Y(y1)); c.lineTo(this.X(x2), this.Y(y2)); c.stroke();
+    } else {
+      neon(c, color, opt.w || 2, (k) => { k.beginPath(); k.moveTo(this.X(x1), this.Y(y1)); k.lineTo(this.X(x2), this.Y(y2)); }, opt.glow);
+    }
+    c.restore();
+    return this;
+  }
+  dot(x, y, color, r, opt) {
+    opt = opt || {};
+    dot(this.c, this.X(x), this.Y(y), color, r || 5, opt.glow);
+    if (opt.label) {
+      txt(this.c, opt.label, this.X(x) + (opt.dx == null ? 9 : opt.dx), this.Y(y) + (opt.dy || 0), {
+        size: opt.size || 13, color, bold: true, align: opt.align || 'left'
+      });
+    }
+    return this;
+  }
+  dashed(fn, color, opt) {
+    opt = opt || {};
+    const c = this.c;
+    c.save();
+    c.beginPath();
+    c.rect(this.a.x - 2, this.a.y - 2, this.a.w + 4, this.a.h + 4);
+    c.clip();
+    c.setLineDash(opt.dash || [5, 7]);
+    c.strokeStyle = color;
+    c.lineWidth = opt.w || 1.6;
+    c.beginPath();
+    let started = false;
+    for (let i = 0; i <= 200; i++) {
+      const x = this.x0 + (this.x1 - this.x0) * i / 200;
+      const y = fn(x);
+      if (!isFinite(y)) { started = false; continue; }
+      if (!started) { c.moveTo(this.X(x), this.Y(y)); started = true; }
+      else c.lineTo(this.X(x), this.Y(y));
+    }
+    c.stroke();
+    c.restore();
+    return this;
+  }
+  arc(cx, cy, r, color, opt) {
+    opt = opt || {};
+    const c = this.c;
+    c.save();
+    c.beginPath();
+    c.rect(this.a.x - 2, this.a.y - 2, this.a.w + 4, this.a.h + 4);
+    c.clip();
+    c.beginPath();
+    c.arc(this.X(cx), this.Y(cy), r * this.sx, 0, Math.PI * 2);
+    c.strokeStyle = color;
+    c.lineWidth = opt.w || 2.2;
+    if (opt.dash) c.setLineDash(opt.dash);
+    if (opt.glow !== 0) { c.shadowColor = color; c.shadowBlur = 12; }
+    c.stroke();
+    c.restore();
+    return this;
+  }
+}
+
+/* ===== 火柴人旁白 ===== */
+function stick(c, x, y, s, mood, t) {
+  const col = '#bae6fd';
+  let bob = Math.sin(t * 1.3) * 1.2 * s;
+  if (mood === 'happy') bob = -Math.abs(Math.sin(t * 7)) * 5 * s;
+  else if (mood === 'think') bob = Math.sin(t * 2) * 1.4 * s;
+  c.save();
+  c.translate(x, y + bob);
+  c.strokeStyle = col;
+  c.lineWidth = 3 * s;
+  c.lineCap = 'round';
+  c.shadowColor = '#38bdf8';
+  c.shadowBlur = 9;
+  c.beginPath(); c.moveTo(0, -24 * s); c.lineTo(-11 * s, -2 * s);
+  c.moveTo(0, -24 * s); c.lineTo(11 * s, -2 * s); c.stroke();
+  c.beginPath(); c.moveTo(0, -24 * s); c.lineTo(0, -50 * s); c.stroke();
+  if (mood === 'happy') {
+    c.beginPath(); c.moveTo(0, -44 * s); c.lineTo(-15 * s, -60 * s);
+    c.moveTo(0, -44 * s); c.lineTo(15 * s, -60 * s); c.stroke();
+  } else if (mood === 'think') {
+    c.beginPath(); c.moveTo(0, -44 * s); c.lineTo(-13 * s, -38 * s);
+    c.moveTo(0, -44 * s); c.lineTo(12 * s, -52 * s); c.stroke();
+  } else {
+    const sw = Math.sin(t * 1.3) * 2 * s;
+    c.beginPath(); c.moveTo(0, -44 * s); c.lineTo(-13 * s, -28 * s + sw);
+    c.moveTo(0, -44 * s); c.lineTo(13 * s, -28 * s - sw); c.stroke();
+  }
+  c.beginPath(); c.arc(0, -64 * s, 11 * s, 0, Math.PI * 2);
+  c.fillStyle = 'rgba(10,20,40,.9)'; c.fill();
+  c.strokeStyle = col; c.stroke();
+  c.shadowBlur = 0;
+  c.fillStyle = col;
+  c.beginPath(); c.arc(-4 * s, -66 * s, 1.8 * s, 0, Math.PI * 2);
+  c.arc(4 * s, -66 * s, 1.8 * s, 0, Math.PI * 2); c.fill();
+  c.beginPath();
+  c.strokeStyle = col;
+  c.lineWidth = 2.2 * s;
+  if (mood === 'happy') c.arc(0, -61 * s, 4 * s, 0.15 * Math.PI, 0.85 * Math.PI);
+  else if (mood === 'think') { c.moveTo(-3 * s, -59 * s); c.lineTo(3 * s, -59 * s); }
+  else c.arc(0, -58 * s, 2.6 * s, 0.1 * Math.PI, 0.9 * Math.PI);
+  c.stroke();
+  c.restore();
+}
+
+/* ===== DOM UI 小工具 ===== */
+const H = {
+  el(tag, attrs) {
+    const e = document.createElement(tag);
+    if (attrs) {
+      for (const k in attrs) {
+        const v = attrs[k];
+        if (k === 'cls') e.className = v;
+        else if (k === 'text') e.textContent = v;
+        else if (k === 'style') {
+          for (const sk in v) {
+            if (sk.indexOf('--') === 0) e.style.setProperty(sk, v[sk]);
+            else e.style[sk] = v[sk];
+          }
+        }
+        else if (k === 'html') e.innerHTML = v;
+        else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
+        else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+      }
+    }
+    const kids = Array.prototype.slice.call(arguments, 2);
+    const add = (kid) => {
+      if (kid == null) return;
+      if (Array.isArray(kid)) kid.forEach(add);
+      else e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    };
+    kids.forEach(add);
+    return e;
+  },
+  slider(o) {
+    const fmt = o.fmt || ((v) => fmtN(v));
+    const out = H.el('span', { cls: 'sval' });
+    const input = H.el('input', { type: 'range', min: o.min, max: o.max, step: o.step, value: o.value });
+    input.addEventListener('input', () => {
+      const v = parseFloat(input.value);
+      out.textContent = fmt(v);
+      o.onInput(v);
+    });
+    out.textContent = fmt(parseFloat(input.value));
+    const wrap = H.el('label', { cls: 'slider' },
+      H.el('span', { cls: 'slabel', text: o.label }), input, out);
+    return {
+      wrap, input, out,
+      set(v) { input.value = v; out.textContent = fmt(v); }
+    };
+  },
+  btn(label, on, opt) {
+    opt = opt || {};
+    return H.el('button', {
+      cls: 'btn ' + (opt.cls || ''),
+      text: label,
+      style: opt.color ? { '--bc': opt.color } : null,
+      onclick: on
+    });
+  },
+  seg(label, value, opt) {
+    opt = opt || {};
+    const b = H.el('button', {
+      cls: 'seg' + (opt.active ? ' on' : ''),
+      text: label,
+      onclick: opt.onClick
+    });
+    return b;
+  }
+};
+
+</script>
+<script>
+'use strict';
+window.SCENES = window.SCENES || [];
+
+function quadStr(A, H, K) {
+  const a = fmtN(A);
+  const h = Math.abs(H) < 1e-9 ? 'x' : (H > 0 ? 'x − ' + fmtN(H) : 'x + ' + fmtN(-H));
+  const k = Math.abs(K) < 1e-9 ? '' : (K > 0 ? ' + ' + fmtN(K) : ' − ' + fmtN(-K));
+  return 'y = ' + a + '(' + h + ')²' + k;
+}
+
+function lineStatus(st) {
+  if (Math.abs(st.m2 - 1) < 0.01) return Math.abs(st.c2 - 2) < 0.01 ? 'co' : 'par';
+  return 'int';
+}
+
+function seqOrder(order) {
+  let A = 1, H = 0, K = 0;
+  for (const key of order) {
+    if (key === 'r2') H += 2;
+    else if (key === 'up3') K += 3;
+    else if (key === 'str2') { A *= 2; K *= 2; }
+  }
+  return { A, H, K };
+}
+
+/* ================= 0｜開場：兩個 plan ================= */
+SCENES.push({
+  id: 's0', chapter: '開場', short: '開場', title: '兩個 plan 嘅戰爭',
+  init() { return { x: 0, pA: 0, pB: 0, showX: 0, choice: 0, mood: 'idle' }; },
+  beats: [
+    { say: '你有冇諗過，呢兩行字可以畫成一條線？', dur: 3.8, set: { mood: 'think' } },
+    { say: '第一行：$100 × 用量（GB）。', dur: 3.2, tween: true, set: { pA: 1 } },
+    { say: '第二行：$400 + $60 × 用量（GB）。', dur: 3.4, tween: true, set: { pB: 1 } },
+    { say: '畫落坐標平面——係兩條直線。', dur: 3.2, set: { mood: 'happy' } },
+    { say: '試下拖用量：邊個用量，兩個 plan 價錢一樣？', dur: 999, ctrl: 'usage', wait: 'hit10', mood: 'think' },
+    { say: '冇錯，交叉嗰點係 10 GB、$1000。', dur: 4.0, set: { showX: 1 } },
+    { say: '呢個交叉點，就係聯立方程嘅解。', dur: 999, ctrl: 'predict', wait: 'predict', mood: 'think' },
+    { say: '100x = 400 + 60x → x = 10。中二消元法，就係計呢點。', dur: 5.0, set: { mood: 'happy' } }
+  ],
+  ints: {
+    hit10: {
+      goal: (st) => Math.abs(st.x - 10) < 0.13,
+      hint: '拖用量 slider，搵兩個 plan 價錢一樣嘅位',
+      doneSay: '兩邊都係 $1000！10 GB 就係兩個 plan 打和嘅位。',
+      doneDur: 4.0
+    },
+    predict: {
+      goal: (st) => st.choice === 3,
+      hint: '睇返兩條線喺邊度相遇？',
+      doneSay: '冇錯——交叉嗰點就係聯立方程嘅解。',
+      doneDur: 3.6
+    }
+  },
+  ctrls: {
+    usage(api) {
+      const info = H.el('span', { cls: 'mini' });
+      const upd = () => {
+        const x = api.st.x;
+        info.textContent = 'A：$' + Math.round(100 * x) + '　B：$' + Math.round(400 + 60 * x);
+      };
+      const s = H.slider({
+        label: '用量（GB）', min: 0, max: 20, step: 0.25, value: api.st.x,
+        fmt: (v) => fmtN(v) + ' GB',
+        onInput: (v) => { api.set('x', v); upd(); api.check(); }
+      });
+      upd();
+      return H.el('div', { cls: 'row' }, s.wrap, info);
+    },
+    predict(api) {
+      const opts = ['A 永遠貴過 B', 'B 永遠貴過 A', '兩個 plan 喺某個用量一樣'];
+      return H.el('div', { cls: 'choices' }, opts.map((t, i) =>
+        H.btn(t, () => {
+          api.set('choice', i + 1);
+          if (i + 1 !== 3) api.feedback('再睇下兩條線喺邊度相遇？', 'bad');
+          else api.feedback('啱！交叉點就係答案。', 'good');
+          api.check();
+          api.refresh();
+        }, { color: ['var(--amber)', 'var(--pink)', 'var(--green)'][i] })
+      ));
+    }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    const narrow = W < 760;
+    const p = this._p = new Plot(c, W, H, 0, 20, 0, 2400, {
+      area: narrow ? { x: 40, y: 78, w: W - 80, h: H - 78 - 126 } : { x: 88, y: 84, w: Math.max(320, W - 88 - 350), h: H - 84 - 150 }
+    });
+    p.grid(10, 8).axes({ xLabel: '用量（GB）', yLabel: '月費（$）', stepX: 2, stepY: 400 });
+    if (st.pA > 0) p.line(100, 0, PAL.amber, { progress: st.pA, w: 3, label: 'A', labelX: 4 });
+    if (st.pB > 0) p.line(60, 400, PAL.pink, { progress: st.pB, w: 3, label: 'B', labelX: 16.5 });
+    const x = st.x, yA = 100 * x, yB = 400 + 60 * x;
+    if (st.pA > 0.4) {
+      p.seg(x, 0, x, Math.max(yA, yB), 'rgba(148,180,220,.32)', { dash: [4, 6], w: 1.4 });
+      p.dot(x, yA, PAL.amber, 5.5);
+      p.dot(x, yB, PAL.pink, 5.5);
+      if (x > 0.3 && !(st.showX > 0.5 && Math.abs(x - 10) < 0.4)) {
+        txt(c, '$' + Math.round(yA), p.X(x) + 8, p.Y(yA) - 12, { size: 12, color: PAL.amber, mono: true });
+        txt(c, '$' + Math.round(yB), p.X(x) + 8, p.Y(yB) + 14, { size: 12, color: PAL.pink, mono: true });
+      }
+    }
+    if (st.showX > 0) {
+      c.save();
+      c.globalAlpha = Math.min(1, st.showX);
+      dot(c, p.X(10), p.Y(1000), PAL.green, 7, 20);
+      c.restore();
+      p.dot(10, 1000, PAL.green, 5.5, { label: '打和：10 GB = $1000', dx: 14, dy: -30 });
+    }
+    if (!narrow) {
+      const lines = [
+        { t: 'Plan A　預付卡', color: PAL.amber, size: 12, bold: true },
+        { t: 'y = 100x', color: PAL.amber, size: 20, bold: true, mono: true },
+        { t: 'Plan B　上台', color: PAL.pink, size: 12, bold: true },
+        { t: 'y = 400 + 60x', color: PAL.pink, size: 20, bold: true, mono: true }
+      ];
+      if (st.showX > 0.3) lines.push({ t: '100x = 400 + 60x → x = 10', color: PAL.green, size: 14, bold: true, mono: true });
+      panelR(c, W, 88, lines);
+    }
+  }
+});
+
+/* ================= 1｜序幕：聯立 ================= */
+SCENES.push({
+  id: 's1', chapter: '序幕', short: '序幕', title: '聯立：兩條線嘅三種結局',
+  init() { return { m2: -1, c2: 4, p1: 0, seenInt: false, seenPar: false, seenCo: false, choice: 0, mood: 'idle' }; },
+  beats: [
+    { say: '還記得開場嗰兩條線？今次我哋淨係拖第二條線。', dur: 3.8, tween: true, set: { p1: 1 } },
+    { say: '第一條線：y = x + 2。', dur: 3.0 },
+    { say: '第二條線：y = m₂x + c₂——交俾你。', dur: 999, ctrl: 'line2', wait: 'three', mood: 'think' },
+    { say: '平行（m₁ = m₂）嘅時候，聯立方程有幾個解？', dur: 999, ctrl: 'predict', wait: 'predict', mood: 'think' },
+    { say: '0 個解——平行線永遠唔相交。', dur: 3.6, set: { mood: 'happy' } },
+    { say: '一條線太自由（無限多點），兩條線就鎖死一點。', dur: 4.4, set: { m2: -1, c2: 4, mood: 'idle' } }
+  ],
+  ints: {
+    three: {
+      goal: (st) => st.seenInt && st.seenPar && st.seenCo,
+      hint: '拖 m₂、c₂：試齊相交、平行、重合三種結局',
+      doneSay: '三種結局：相交一點、平行冇解、重合無限多解。',
+      doneDur: 4.4
+    },
+    predict: {
+      goal: (st) => st.choice === 2,
+      hint: '諗下兩條平行線會唔會撞埋一齊？',
+      doneSay: '0 個解——平行線永遠唔相交。',
+      doneDur: 3.4
+    }
+  },
+  ctrls: {
+    line2(api) {
+      const upd = () => {
+        const st = api.st, s = lineStatus(st);
+        if (s === 'int') st.seenInt = true;
+        if (s === 'par') st.seenPar = true;
+        if (s === 'co') st.seenCo = true;
+        api.check();
+      };
+      const ms = H.slider({ label: 'm₂', min: -4, max: 4, step: 0.5, value: api.st.m2, onInput: (v) => { api.set('m2', v); upd(); } });
+      const cs = H.slider({ label: 'c₂', min: -4, max: 4, step: 0.5, value: api.st.c2, onInput: (v) => { api.set('c2', v); upd(); } });
+      return H.el('div', { cls: 'row' }, ms.wrap, cs.wrap);
+    },
+    predict(api) {
+      const opts = ['1 個解', '0 個解（冇解）', '無限多個解'];
+      return H.el('div', { cls: 'choices' }, opts.map((t, i) =>
+        H.btn(t, () => {
+          api.set('choice', i + 1);
+          if (i + 1 !== 2) api.feedback('兩條平行線有冇可能相交？', 'bad');
+          else api.feedback('啱：0 個解。', 'good');
+          api.check();
+          api.refresh();
+        })
+      ));
+    }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    const p = this._p = new Plot(c, W, H, -6, 6, -6, 6, { square: true });
+    p.grid(12, 12).axes({ stepX: 2, stepY: 2 });
+    if (st.p1 > 0) p.line(1, 2, PAL.cyan, { progress: st.p1, w: 3 });
+    p.line(st.m2, st.c2, PAL.pink, { w: 3 });
+    const s = lineStatus(st);
+    if (s === 'int') {
+      const x = (st.c2 - 2) / (1 - st.m2);
+      const y = x + 2;
+      p.dot(x, y, PAL.green, 6, { label: '(' + fmtN(x) + ', ' + fmtN(y) + ')', dx: 10, dy: -14 });
+    } else if (s === 'par') {
+      txt(c, '平行：冇交點', p.X(0), p.Y(5), { size: 15, color: PAL.amber, align: 'center', bold: true });
+    } else {
+      txt(c, '重合：無限多解', p.X(0), p.Y(5), { size: 15, color: PAL.violet, align: 'center', bold: true });
+    }
+    const stText = s === 'int' ? '相交一點（1 個解）' : s === 'par' ? '平行（無解）' : '重合（無限多解）';
+    const stCol = s === 'int' ? PAL.green : s === 'par' ? PAL.amber : PAL.violet;
+    panelR(c, W, 88, [
+      { t: 'L₁：y = x + 2', color: PAL.cyan, size: 16, bold: true, mono: true },
+      { t: 'L₂：y = ' + fmtN(st.m2) + 'x ' + (st.c2 >= 0 ? '+ ' + fmtN(st.c2) : '− ' + fmtN(-st.c2)), color: PAL.pink, size: 16, bold: true, mono: true },
+      { t: stText, color: stCol, size: 14, bold: true }
+    ]);
+  }
+});
+
+/* ================= 2｜站 1：直線 ================= */
+SCENES.push({
+  id: 's2', chapter: '站 1', short: '直線', title: '直線：m 係速度、c 係起跑線',
+  init() { return { phase: 'mc', m: 40, c: 500, m2: -0.5, qChoice: 0, mood: 'idle' }; },
+  beats: [
+    { say: '仲記得 plan B 嘅月費式嗎？', dur: 3.2, set: { phase: 'mc' } },
+    { say: '拖 m、c，砌返 plan B：y = 60x + 400。', dur: 999, ctrl: 'mc', wait: 'planB', mood: 'think' },
+    { say: '咁兩條線幾時會垂直？', dur: 4.0, set: { phase: 'perp', mood: 'think' } },
+    { say: '固定一條線（斜率 0.5），拖第二條——睇住 m₁ × m₂。', dur: 999, ctrl: 'm2', wait: 'perp', mood: 'think' },
+    { say: '例如 m₂ = −0.5 只係變號，乘積係 −0.25，唔係垂直。', dur: 4.4, set: { m2: -0.5 } },
+    { say: '小 check：邊條線同 y = 0.5x + 1 垂直？', dur: 999, ctrl: 'q', wait: 'q', mood: 'think' },
+    { say: '由 m 同 c 出發，平行、垂直、交點全部睇得到。', dur: 4.2, set: { phase: 'mc', m: 60, c: 400, mood: 'happy' } }
+  ],
+  ints: {
+    planB: {
+      goal: (st) => Math.abs(st.m - 60) < 0.1 && Math.abs(st.c - 400) < 0.1,
+      hint: 'm 拖到 60、c 拖到 400',
+      doneSay: 'm = 60：每多用 1 GB 加 $60；c = 400：未用數據都要先俾 $400。',
+      doneDur: 4.6
+    },
+    perp: {
+      goal: (st) => Math.abs(0.5 * st.m2 + 1) < 0.06,
+      hint: '整到乘積 m₁ × m₂ = −1',
+      doneSay: '垂直：m₁m₂ = −1，唔係「加個負號」咁簡單！',
+      doneDur: 4.0
+    },
+    q: {
+      goal: (st) => st.qChoice === 2,
+      hint: '搵一條斜率乘埋等於 −1 嘅線',
+      doneSay: '0.5 × (−2) = −1，所以係 B。',
+      doneDur: 3.8
+    }
+  },
+  ctrls: {
+    mc(api) {
+      const info = H.el('span', { cls: 'mini' });
+      const upd = () => {
+        const s = api.st;
+        info.textContent = 'y = ' + fmtN(s.m) + 'x ' + (s.c >= 0 ? '+ ' + fmtN(s.c) : '− ' + fmtN(-s.c));
+      };
+      const ms = H.slider({ label: 'm（每 GB 加幾多）', min: 20, max: 120, step: 5, value: api.st.m, onInput: (v) => { api.set('m', v); upd(); api.check(); } });
+      const cs = H.slider({ label: 'c（未用數據先俾幾多）', min: 0, max: 800, step: 50, value: api.st.c, onInput: (v) => { api.set('c', v); upd(); api.check(); } });
+      upd();
+      return H.el('div', { cls: 'row' }, ms.wrap, cs.wrap, info);
+    },
+    m2(api) {
+      const s = H.slider({ label: '第二條線嘅斜率 m₂', min: -4, max: 4, step: 0.25, value: api.st.m2, onInput: (v) => { api.set('m2', v); api.check(); } });
+      return H.el('div', { cls: 'row' }, s.wrap);
+    },
+    q(api) {
+      const opts = ['A：y = 0.5x − 3', 'B：y = −2x + 4', 'C：y = 2x + 1'];
+      return H.el('div', { cls: 'choices' }, opts.map((t, i) =>
+        H.btn(t, () => {
+          api.set('qChoice', i + 1);
+          if (i + 1 !== 2) api.feedback('計下 0.5 × 呢條線嘅 m 係咪 −1？', 'bad');
+          else api.feedback('啱：0.5 × (−2) = −1。', 'good');
+          api.check();
+          api.refresh();
+        })
+      ));
+    }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    const narrow = W < 760;
+    if (st.phase === 'mc') {
+      const p = this._p = new Plot(c, W, H, 0, 20, 0, 2400, {
+        area: narrow ? { x: 40, y: 78, w: W - 80, h: H - 78 - 126 } : { x: 88, y: 84, w: Math.max(320, W - 88 - 350), h: H - 84 - 150 }
+      });
+      p.grid(10, 8).axes({ xLabel: '用量（GB）', yLabel: '月費（$）', stepX: 2, stepY: 400 });
+      p.dashed((x) => 60 * x + 400, 'rgba(244,114,182,.55)', { dash: [6, 7] });
+      p.line(st.m, st.c, PAL.cyan, { w: 3 });
+      p.dot(0, st.c, PAL.amber, 6, { label: 'c = ' + fmtN(st.c), dx: 10, dy: -12 });
+      p.dot(5, st.m * 5 + st.c, PAL.green, 5);
+      const ok = Math.abs(st.m - 60) < 0.1 && Math.abs(st.c - 400) < 0.1;
+      if (!narrow) {
+        panelR(c, W, 88, [
+          { t: 'y = mx + c', color: PAL.white, size: 14, bold: true, mono: true },
+          { t: 'y = ' + fmtN(st.m) + 'x ' + (st.c >= 0 ? '+ ' + fmtN(st.c) : '− ' + fmtN(-st.c)), color: PAL.cyan, size: 20, bold: true, mono: true },
+          { t: ok ? 'Plan B ✓' : '目標：y = 60x + 400', color: ok ? PAL.green : PAL.dim, size: 13, bold: true }
+        ]);
+      }
+      return;
+    }
+    const p = this._p = new Plot(c, W, H, -6, 6, -6, 6, { square: true });
+    p.grid(12, 12).axes({ stepX: 2, stepY: 2 });
+    p.line(0.5, 1, PAL.cyan, { w: 3 });
+    if (st.phase === 'perp' || st.qChoice > 0) {
+      let m2 = st.m2;
+      if (st.phase === 'q') {
+        m2 = st.qChoice === 1 ? 0.5 : st.qChoice === 2 ? -2 : 2;
+        p.line(m2, st.qChoice === 1 ? -3 : st.qChoice === 2 ? 4 : 1, PAL.pink, { w: 3 });
+      } else {
+        p.line(m2, 1, PAL.pink, { w: 3 });
+      }
+      const prod = 0.5 * m2;
+      const isPerp = Math.abs(prod + 1) < 0.06;
+      p.dot(0, 1, PAL.green, 5.5);
+      if (isPerp) {
+        // right-angle marker at (0,1)
+        const n1 = Math.hypot(1, 0.5), n2 = Math.hypot(1, m2);
+        const u = { x: 1 / n1, y: 0.5 / n1 }, v = { x: 1 / n2, y: m2 / n2 };
+        const k = 0.5;
+        const pts = [[u.x * k, 1 + u.y * k], [u.x * k + v.x * k, 1 + u.y * k + v.y * k], [v.x * k, 1 + v.y * k]];
+        c.save();
+        c.strokeStyle = PAL.green; c.lineWidth = 2; c.shadowColor = PAL.green; c.shadowBlur = 8;
+        c.beginPath(); c.moveTo(p.X(pts[0][0]), p.Y(pts[0][1]));
+        c.lineTo(p.X(pts[1][0]), p.Y(pts[1][1]));
+        c.lineTo(p.X(pts[2][0]), p.Y(pts[2][1])); c.stroke();
+        c.restore();
+      }
+      panelR(c, W, 88, [
+        { t: 'L₁：y = 0.5x + 1', color: PAL.cyan, size: 16, bold: true, mono: true },
+        { t: 'L₂：y = ' + fmtN(m2) + 'x ' + (st.phase === 'q' && st.qChoice > 0 ? (st.qChoice === 1 ? '− 3' : st.qChoice === 2 ? '+ 4' : '+ 1') : '+ 1'), color: PAL.pink, size: 16, bold: true, mono: true },
+        { t: 'm₁ × m₂ = 0.5 × ' + fmtN(m2) + ' = ' + fmtN(prod), color: isPerp ? PAL.green : PAL.dim, size: 14, bold: true, mono: true },
+        { t: isPerp ? '垂直 ✓' : '垂直條件：m₁m₂ = −1', color: isPerp ? PAL.green : PAL.dim, size: 13, bold: true }
+      ]);
+    }
+  }
+});
+
+/* ================= 3｜站 2：二次與頂點 ================= */
+SCENES.push({
+  id: 's3', chapter: '站 2', short: '二次', title: '二次：加個平方，線就彎',
+  init() { return { phase: 'garden', x: 3, trace: [], showEq: 0, showFactor: 0, a: 1, h: -1, k: 0, L: 2, mood: 'idle' }; },
+  beats: [
+    { say: '轉場：去圍一個花園。得 24m 圍欄，一邊靠牆。', dur: 4.2, set: { phase: 'garden' } },
+    { say: '闊 x、長 24 − 2x，面積 A = x(24 − 2x)。', dur: 4.4, tween: true, set: { showEq: 1, x: 3 } },
+    { say: '試下拖闊度 x——最多可以圍到幾多面積？', dur: 999, ctrl: 'gx', wait: 'maxArea', mood: 'think' },
+    { say: '點解係 6？配方：A = −2x² + 24x = −2(x − 6)² + 72。', dur: 5.2, tween: true, set: { showFactor: 1, mood: 'think' } },
+    { say: '試下整到一個開口向下、頂點喺 (2, 3) 嘅拋物線。', dur: 999, ctrl: 'vertex', wait: 'vertexGoal', mood: 'think', set: { phase: 'vertex', a: 1, h: -1, k: 0 } },
+    { say: '試 Δ：拖水平線，睇拋物線有幾多個交點。', dur: 999, ctrl: 'delta', wait: 'tangent', mood: 'think', set: { phase: 'delta', L: 2 } },
+    { say: '配方、對稱軸、判別式——都係同一條拋物線嘅身分證。', dur: 4.2, set: { mood: 'happy' } }
+  ],
+  ints: {
+    maxArea: {
+      goal: (st) => Math.abs(st.x - 6) < 0.01,
+      hint: '拖 x，搵面積最大嘅位',
+      doneSay: '頂點就係最大值：x = 6，面積 A = 72 m²。',
+      doneDur: 4.2
+    },
+    vertexGoal: {
+      goal: (st) => st.a < -0.01 && Math.abs(st.h - 2) < 0.01 && Math.abs(st.k - 3) < 0.01,
+      hint: '整到 a < 0、h = 2、k = 3',
+      doneSay: 'y = a(x − h)² + k：頂點就係 (h, k)，對稱軸 x = h。',
+      doneDur: 4.4
+    },
+    tangent: {
+      goal: (st) => Math.abs(st.L + 1) < 0.01,
+      hint: '拖水平線到只係「掂」到拋物線一下',
+      doneSay: '掂一下：Δ = 0。交點 2 → 1 → 0，就係 Δ > 0、= 0、< 0。',
+      doneDur: 4.6
+    }
+  },
+  ctrls: {
+    gx(api) {
+      const s = H.slider({
+        label: '闊度 x（m）', min: 0, max: 12, step: 0.5, value: api.st.x,
+        fmt: (v) => fmtN(v) + ' m',
+        onInput: (v) => {
+          const st = api.st;
+          st.x = v;
+          const key = Math.round(v * 10) / 10;
+          if (!st.trace.includes(key)) st.trace.push(key);
+          api.check();
+        }
+      });
+      return H.el('div', { cls: 'row' }, s.wrap);
+    },
+    vertex(api) {
+      const a = H.slider({ label: 'a（開口方向／大細）', min: -2, max: 2, step: 0.5, value: api.st.a, onInput: (v) => { api.set('a', v); api.check(); } });
+      const h = H.slider({ label: 'h（左右）', min: -4, max: 4, step: 0.5, value: api.st.h, onInput: (v) => { api.set('h', v); api.check(); } });
+      const k = H.slider({ label: 'k（上下）', min: -4, max: 8, step: 0.5, value: api.st.k, onInput: (v) => { api.set('k', v); api.check(); } });
+      return H.el('div', { cls: 'row' }, a.wrap, h.wrap, k.wrap);
+    },
+    delta(api) {
+      const s = H.slider({ label: '水平線 y = L', min: -3, max: 4, step: 0.25, value: api.st.L, fmt: (v) => 'L = ' + fmtN(v), onInput: (v) => { api.set('L', v); api.check(); } });
+      return H.el('div', { cls: 'row' }, s.wrap);
+    }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    const narrow = W < 760;
+    if (st.phase === 'garden') {
+      const garden = narrow ? { x: 22, y: 78, w: W - 44, h: 170 } : { x: 48, y: 100, w: 340, h: H - 100 - 160 };
+      const wallY = garden.y + 22;
+      c.save();
+      c.strokeStyle = 'rgba(148,180,220,.6)'; c.lineWidth = 6; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(garden.x, wallY); c.lineTo(garden.x + garden.w, wallY); c.stroke();
+      txt(c, '牆', garden.x + garden.w - 2, wallY - 16, { size: 13, color: PAL.dim, align: 'right' });
+      c.restore();
+      const sc = Math.min((garden.w - 30) / 24, (garden.h - 60) / 12);
+      const wPx = (24 - 2 * st.x) * sc, hPx = st.x * sc;
+      const rx = garden.x + 15 + ((garden.w - 30) - wPx) / 2;
+      const ry = wallY;
+      c.save();
+      c.fillStyle = 'rgba(34,211,238,.10)';
+      c.fillRect(rx, ry, wPx, hPx);
+      c.strokeStyle = PAL.cyan; c.lineWidth = 2.5;
+      c.shadowColor = PAL.cyan; c.shadowBlur = 12;
+      c.strokeRect(rx, ry, wPx, hPx);
+      c.shadowBlur = 0;
+      c.restore();
+      txt(c, '長 = 24 − 2x = ' + fmtN(24 - 2 * st.x) + ' m', rx + wPx / 2, ry + hPx + 18, { size: 13, color: PAL.cyan, align: 'center' });
+      txt(c, '闊 x = ' + fmtN(st.x), rx - 10, ry + hPx / 2, { size: 13, color: PAL.cyan, align: 'right' });
+      // plot
+      const area = narrow
+        ? { x: 40, y: 268, w: W - 80, h: H - 268 - 96 }
+        : { x: garden.x + garden.w + 44, y: 84, w: W - (garden.x + garden.w + 44) - 46, h: H - 84 - 150 };
+      const p = new Plot(c, W, H, 0, 12, 0, 80, { area });
+      p.grid(12, 8).axes({ xLabel: '闊度 x', yLabel: '面積 A', stepX: 2, stepY: 20 });
+      if (st.showEq > 0) p.curve((x) => x * (24 - 2 * x), PAL.amber, { progress: st.showEq, w: 2.8 });
+      for (const k of st.trace) p.dot(k, k * (24 - 2 * k), 'rgba(34,211,238,.7)', 3, { glow: 6 });
+      p.dot(st.x, st.x * (24 - 2 * st.x), PAL.green, 6);
+      if (st.x > 5.7 && st.x < 6.3 || st.showFactor > 0.4) {
+        p.dot(6, 72, PAL.green, 6, { label: '最高點 (6, 72)', dx: 10, dy: -16 });
+      }
+      if (!narrow) {
+        panelR(c, W, 88, [
+          { t: 'A = x(24 − 2x)', color: PAL.amber, size: 18, bold: true, mono: true },
+          { t: 'A = −2x² + 24x', color: PAL.amber, size: 18, bold: true, mono: true },
+          { t: st.showFactor > 0.4 ? '= −2(x − 6)² + 72' : '', color: PAL.green, size: 18, bold: true, mono: true },
+          { t: '頂點 (6, 72)', color: PAL.green, size: 14, bold: true }
+        ].filter((l) => l.t));
+      }
+      txt(c, 'A = ' + fmtN(st.x * (24 - 2 * st.x)) + ' m²', garden.x + 6, garden.y + garden.h - 16, { size: 20, color: PAL.amber, bold: true });
+      return;
+    }
+    if (st.phase === 'vertex') {
+      const p = new Plot(c, W, H, -6, 6, -6, 12, {});
+      p.grid(12, 9).axes({ stepX: 1, stepY: 2 });
+      p.dashed((x) => x * x, 'rgba(148,163,184,.35)');
+      p.curve((x) => st.a * (x - st.h) * (x - st.h) + st.k, PAL.cyan, { w: 3 });
+      p.seg(st.h, -6, st.h, 12, 'rgba(244,114,182,.5)', { dash: [5, 6], w: 1.4 });
+      p.dot(st.h, st.k, PAL.amber, 6, { label: '(' + fmtN(st.h) + ', ' + fmtN(st.k) + ')', dx: 10, dy: -14 });
+      panelR(c, W, 88, [
+        { t: 'y = a(x − h)² + k', color: PAL.dim, size: 13, bold: true, mono: true },
+        { t: quadStr(st.a, st.h, st.k), color: PAL.cyan, size: 20, bold: true, mono: true },
+        { t: '頂點 (' + fmtN(st.h) + ', ' + fmtN(st.k) + ')　對稱軸 x = ' + fmtN(st.h), color: PAL.amber, size: 14, bold: true }
+      ]);
+      return;
+    }
+    // delta
+    const p = new Plot(c, W, H, -2, 6, -3, 8, {});
+    p.grid(8, 11).axes({ stepX: 1, stepY: 2 });
+    p.curve((x) => x * x - 4 * x + 3, PAL.cyan, { w: 3 });
+    p.seg(-2, st.L, 6, st.L, PAL.pink, { w: 2.4 });
+    const D = 4 * (1 + st.L);
+    let hits = 0;
+    if (D > 0.01) {
+      hits = 2;
+      const s = Math.sqrt(1 + st.L);
+      p.dot(2 - s, st.L, PAL.green, 6);
+      p.dot(2 + s, st.L, PAL.green, 6);
+    } else if (Math.abs(D) <= 0.01) {
+      hits = 1;
+      p.dot(2, -1, PAL.green, 7, { label: '切點 (2, −1)', dx: 10, dy: -14 });
+    }
+    const col = D > 0.01 ? PAL.green : Math.abs(D) <= 0.01 ? PAL.amber : PAL.pink;
+    panelR(c, W, 88, [
+      { t: 'y = x² − 4x + 3', color: PAL.cyan, size: 17, bold: true, mono: true },
+      { t: '水平線：y = ' + fmtN(st.L), color: PAL.pink, size: 16, bold: true, mono: true },
+      { t: 'Δ = 4(1 + L) = ' + fmtN(D), color: col, size: 18, bold: true, mono: true },
+      { t: '交點數：' + hits + (hits === 2 ? '　（Δ > 0）' : hits === 1 ? '　（Δ = 0，切線）' : '　（Δ < 0）'), color: col, size: 13, bold: true }
+    ]);
+    p.dot(6.8, 7.3, col, 6, { glow: 18 });
+  }
+});
+
+/* ================= 4｜站 3：圖像變換 ================= */
+SCENES.push({
+  id: 's4', chapter: '站 3', short: '變換', title: '圖像變換：改一個位，成張圖搬家',
+  init() { return { phase: 'build', a: 1, b: 1, h: 0, k: 0, order: [], mood: 'idle' }; },
+  beats: [
+    { say: 'y = x²，我哋識佢。而家將佢搬家。', dur: 3.4, set: { phase: 'build', a: 1, b: 1, h: 0, k: 0 } },
+    { say: '試下砌到 y = 2(x − 3)² − 2。', dur: 999, ctrl: 'build', wait: 'buildGoal', mood: 'think' },
+    { say: '如果由 y = x² 變 y = 2(x − 2)² + 3，三步點排？', dur: 4.2, set: { phase: 'order', order: [], mood: 'think' } },
+    { say: '撳卡仔，排啱次序，睇下砌出咩式。', dur: 999, ctrl: 'order', wait: 'orderGoal', mood: 'think' },
+    { say: '次序唔同，條式就唔同——向上 3 一定要擺最後。', dur: 4.8, set: { mood: 'happy' } }
+  ],
+  ints: {
+    buildGoal: {
+      goal: (st) => Math.abs(st.a - 2) < 0.01 && Math.abs(st.b - 1) < 0.01 && Math.abs(st.h - 3) < 0.01 && Math.abs(st.k + 2) < 0.01,
+      hint: 'set a = 2、b = 1、h = 3、k = −2',
+      doneSay: 'a 垂直放大、h 右移、k 上移，b 係水平縮 1/b——留意水平方向永遠相反。',
+      doneDur: 5.0
+    },
+    orderGoal: {
+      goal: (st) => {
+        if (!st.order || st.order.length !== 3) return false;
+        const r = seqOrder(st.order);
+        return Math.abs(r.A - 2) < 1e-6 && Math.abs(r.H - 2) < 1e-6 && Math.abs(r.K - 3) < 1e-6;
+      },
+      hint: '三張卡各撳一次，排啱次序',
+      doneSay: '向上 3 一定要最後：垂直拉長只會拉原本嘅 y，唔會拉之後加嘅 3。',
+      doneDur: 5.0
+    }
+  },
+  ctrls: {
+    build(api) {
+      const a = H.slider({ label: 'a（垂直放大）', min: 0.5, max: 2, step: 0.25, value: api.st.a, onInput: (v) => { api.set('a', v); api.check(); } });
+      const b = H.slider({ label: 'b（水平縮 1/b）', min: 0.5, max: 2, step: 0.25, value: api.st.b, onInput: (v) => { api.set('b', v); api.check(); } });
+      const h = H.slider({ label: 'h（右移）', min: -4, max: 4, step: 0.5, value: api.st.h, onInput: (v) => { api.set('h', v); api.check(); } });
+      const k = H.slider({ label: 'k（上移）', min: -4, max: 4, step: 0.5, value: api.st.k, onInput: (v) => { api.set('k', v); api.check(); } });
+      return H.el('div', { cls: 'row' }, a.wrap, b.wrap, h.wrap, k.wrap);
+    },
+    order(api) {
+      const cards = [
+        { key: 'r2', label: '右移 2', color: 'var(--cyan)' },
+        { key: 'up3', label: '向上 3', color: 'var(--pink)' },
+        { key: 'str2', label: '垂直拉長 2', color: 'var(--amber)' }
+      ];
+      const st = api.st;
+      const btns = cards.map((cd) =>
+        H.btn(cd.label, () => {
+          const s2 = api.st;
+          if (s2.order.includes(cd.key) || s2.order.length >= 3) return;
+          s2.order = s2.order.concat(cd.key);
+          const r = seqOrder(s2.order);
+          const ok = s2.order.length === 3 && Math.abs(r.A - 2) < 1e-6 && Math.abs(r.H - 2) < 1e-6 && Math.abs(r.K - 3) < 1e-6;
+          if (s2.order.length === 3 && !ok) {
+            api.feedback('而家砌出 ' + quadStr(r.A, r.H, r.K) + '——次序唔同咗！試下重排。', 'bad');
+          } else if (!ok) {
+            api.feedback('', '');
+          }
+          api.check();
+          api.refresh();
+        }, {
+          color: cd.color,
+          cls: st.order.includes(cd.key) ? 'used' : ''
+        })
+      );
+      const reset = H.btn('重排', () => { api.st.order = []; api.feedback('', ''); api.refresh(); }, { color: 'var(--dim)' });
+      const seqTxt = H.el('span', { cls: 'mini' },
+        '次序：' + (st.order.length ? st.order.map((k) => cards.find((c) => c.key === k).label).join(' → ') : '（未揀）'));
+      return H.el('div', { cls: 'row' }, seqTxt, H.el('div', { cls: 'choices' }, btns), reset);
+    }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    const p = new Plot(c, W, H, -8, 8, -8, 12, {});
+    p.grid(16, 10).axes({ stepX: 2, stepY: 2 });
+    p.dashed((x) => x * x, 'rgba(148,163,184,.4)');
+    let A, Hh, K, eq;
+    if (st.phase === 'order') {
+      const r = seqOrder(st.order || []);
+      A = r.A; Hh = r.H; K = r.K;
+      eq = quadStr(A, Hh, K);
+    } else {
+      A = st.a * st.b * st.b; Hh = st.h; K = st.k;
+      eq = 'y = ' + fmtN(st.a) + '[' + fmtN(st.b) + '(x ' + (st.h >= 0 ? '− ' + fmtN(st.h) : '+ ' + fmtN(-st.h)) + ')]² ' +
+        (st.k >= 0 ? '+ ' + fmtN(st.k) : '− ' + fmtN(-st.k));
+    }
+    p.curve((x) => A * (x - Hh) * (x - Hh) + K, PAL.cyan, { w: 3 });
+    p.dot(Hh, K, PAL.amber, 6, { label: '(' + fmtN(Hh) + ', ' + fmtN(K) + ')', dx: 10, dy: -14 });
+    if (st.phase === 'order') {
+      const target = Math.abs(A - 2) < 1e-6 && Math.abs(Hh - 2) < 1e-6 && Math.abs(K - 3) < 1e-6;
+      panelR(c, W, 88, [
+        { t: '起點：y = x²（虛線）', color: PAL.dim, size: 13, bold: true },
+        { t: '而家：' + eq, color: target ? PAL.green : PAL.cyan, size: 19, bold: true, mono: true },
+        { t: target ? '完成 ✓' : '目標：y = 2(x − 2)² + 3', color: target ? PAL.green : PAL.amber, size: 14, bold: true }
+      ]);
+    } else {
+      panelR(c, W, 88, [
+        { t: 'y = a[b(x − h)]² + k', color: PAL.dim, size: 13, bold: true, mono: true },
+        { t: eq, color: PAL.cyan, size: 18, bold: true, mono: true },
+        { t: '頂點 (' + fmtN(Hh) + ', ' + fmtN(K) + ')', color: PAL.amber, size: 14, bold: true },
+        { t: '目標：y = 2(x − 3)² − 2', color: PAL.amber, size: 13, bold: true }
+      ]);
+    }
+  }
+});
+
+</script>
+<script>
+'use strict';
+
+function log10(v) { return Math.log(v) / Math.LN10; }
+
+/* ================= 5｜站 4：對數與直線化 ================= */
+SCENES.push({
+  id: 's5', chapter: '站 4', short: '對數', title: '對數：換把尺，曲線變直線',
+  init() { return { phase: 'scale', sx: 'lin', sy: 'lin', showSlope: 0, choice: 0, mood: 'idle' }; },
+  beats: [
+    { say: '呢三個點：(1, 2)、(3, 18)、(9, 162)。似曾相識？', dur: 4.4, set: { phase: 'scale', sx: 'lin', sy: 'lin' } },
+    { say: '佢哋其實係 y = 2x²。但畫出嚟彎彎曲曲，唔似一條線。', dur: 4.8 },
+    { say: '試下將兩條軸轉做 log——拉直佢。', dur: 999, ctrl: 'axes', wait: 'straight', mood: 'think' },
+    { say: '直線斜率 = 2 → y = 2x² 入面嘅指數就係 2。', dur: 4.6, tween: true, set: { showSlope: 1, mood: 'happy' } },
+    { say: '截距係 log 2，唔係 2——所以 k = 2。', dur: 4.4 },
+    { say: '小預測：如果數據係 y = k·aˣ，應該 log y 對 x 定 log-log 先變直線？', dur: 999, ctrl: 'q1', wait: 'q1', mood: 'think' },
+    { say: '換把尺，曲線就變直線——呢個就係對數最實用嘅一招。', dur: 4.0, set: { mood: 'happy' } }
+  ],
+  ints: {
+    straight: {
+      goal: (st) => st.sx === 'log' && st.sy === 'log',
+      hint: '將 x 軸同 y 軸都轉做 log',
+      doneSay: '叮！log y 對 log x 一畫：三點排成一直線。',
+      doneDur: 3.8
+    },
+    q1: {
+      goal: (st) => st.choice === 1,
+      hint: 'log(k·aˣ) 會變成邊兩個相乘？',
+      doneSay: 'log y = (log a)x + log k：對 x 畫直線。兩件事唔好撈亂！',
+      doneDur: 4.4
+    }
+  },
+  ctrls: {
+    axes(api) {
+      const mk = (label, key) => {
+        const btns = [['linear', 'linear'], ['log', 'log']].map(([t, v]) =>
+          H.el('button', {
+            cls: 'seg' + (api.st[key] === v ? ' on' : ''),
+            text: t,
+            onclick: () => { api.set(key, v); api.check(); api.refresh(); }
+          })
+        );
+        return H.el('div', { cls: 'seg-group' }, H.el('span', { cls: 'slabel', text: label }), btns);
+      };
+      return H.el('div', { cls: 'row' }, mk('x 軸', 'sx'), mk('y 軸', 'sy'));
+    },
+    q1(api) {
+      const opts = ['log y 對 x', 'log y 對 log x'];
+      return H.el('div', { cls: 'choices' }, opts.map((t, i) =>
+        H.btn(t, () => {
+          api.set('choice', i + 1);
+          if (i + 1 !== 1) api.feedback('log-log 係冪函數 y = kxⁿ 先啱。', 'bad');
+          else api.feedback('啱：log y = (log a)x + log k。', 'good');
+          api.check();
+          api.refresh();
+        })
+      ));
+    }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    const lx = st.sx === 'log', ly = st.sy === 'log';
+    const bx = lx ? [-0.1, 1.1] : [0, 10];
+    const by = ly ? [-0.1, 2.5] : [0, 185];
+    const p = new Plot(c, W, H, bx[0], bx[1], by[0], by[1], {
+      area: W < 760 ? undefined : { x: 86, y: 70, w: Math.max(300, W - 86 - 320), h: H - 70 - 148 }
+    });
+    p.grid(10, 10).axes({ xLabel: lx ? 'log x' : 'x', yLabel: ly ? 'log y' : 'y', stepX: lx ? 0.2 : 2, stepY: ly ? 0.5 : 50 });
+    if (!lx && !ly) p.dashed((x) => 2 * x * x, 'rgba(34,211,238,.35)');
+    const pts = [[1, 2], [3, 18], [9, 162]].map(([x, y]) => [lx ? log10(x) : x, ly ? log10(y) : y]);
+    if (!(lx && ly)) {
+      c.save();
+      c.strokeStyle = 'rgba(244,114,182,.6)';
+      c.lineWidth = 1.6;
+      c.setLineDash([5, 6]);
+      c.beginPath();
+      pts.forEach((q, i) => { const sx = p.X(q[0]), sy = p.Y(q[1]); if (i === 0) c.moveTo(sx, sy); else c.lineTo(sx, sy); });
+      c.stroke();
+      c.restore();
+    }
+    if (lx && ly) {
+      const u1 = pts[0][0], v1 = pts[0][1], u3 = pts[2][0], v3 = pts[2][1];
+      const m = (v3 - v1) / (u3 - u1);
+      const bc = v1 - m * u1;
+      p.line(m, bc, PAL.green, { w: 2.8 });
+      if (st.showSlope > 0.4) {
+        p.seg(u1, v1, u3, v1, 'rgba(251,191,36,.55)', { dash: [4, 5], w: 1.2 });
+        p.seg(u3, v1, u3, v3, 'rgba(251,191,36,.55)', { dash: [4, 5], w: 1.2 });
+        txt(c, 'run = log 9', (p.X(u1) + p.X(u3)) / 2, p.Y(v1) + 16, { size: 12, color: PAL.amber, align: 'center' });
+        txt(c, 'rise = log 81', p.X(u3) + 8, (p.Y(v1) + p.Y(v3)) / 2, { size: 12, color: PAL.amber });
+      }
+    }
+    const labels = ['(1, 2)', '(3, 18)', '(9, 162)'];
+    pts.forEach((q, i) => {
+      p.dot(q[0], q[1], PAL.cyan, 6.5, { label: labels[i], dx: 9, dy: -14 });
+    });
+    const lines = [
+      { t: '數據：y = k·xⁿ', color: PAL.white, size: 15, bold: true, mono: true },
+      { t: 'log y = n log x + log k', color: PAL.dim, size: 13, bold: true, mono: true }
+    ];
+    if (lx && ly) {
+      lines.push({ t: '斜率 n = 2.00', color: PAL.green, size: 16, bold: true, mono: true });
+      lines.push({ t: '截距 = log k = ' + log10(2).toFixed(3), color: PAL.amber, size: 14, bold: true, mono: true });
+      lines.push({ t: 'k = 10^截距 = 2 → y = 2x²', color: PAL.green, size: 14, bold: true, mono: true });
+    } else {
+      lines.push({ t: '兩軸都轉做 log，就會變直線', color: PAL.amber, size: 13, bold: true });
+    }
+    panelR(c, W, 88, lines);
+  }
+});
+
+/* ================= 6｜站 5：軌跡 ================= */
+SCENES.push({
+  id: 's6', chapter: '站 5', short: '軌跡', title: '軌跡：一句條件，走出一個圖形',
+  init() { return { mode: 'bisector', px: 3, py: 3, trail: [], seenBis: true, seenCircle: false, seenAngle: false, mood: 'idle' }; },
+  beats: [
+    { say: '一個點 P，同一時間要「到 A 同 B 一樣遠」。', dur: 4.2, set: { mode: 'bisector', px: 3, py: 3, trail: [] } },
+    { say: '試下拖 P：PA 同 PB 一樣嘅時候，佢會留低光跡。', dur: 999, wait: 'bisector', mood: 'think' },
+    { say: '試齊三種條件：等距、等半徑、等角。', dur: 999, ctrl: 'conds', wait: 'allModes', mood: 'think' },
+    { say: '記住：PA = PB 係「條件」；寫成方程先會變直線。', dur: 4.2, set: { mood: 'happy' } }
+  ],
+  ints: {
+    bisector: {
+      goal: (st) => st.trail.length >= 3,
+      hint: '拖住 P 點行，搵 3 個 PA = PB 嘅位置',
+      doneSay: 'PA = PB → 垂直平分線 x = 3。一句條件，就係一條方程。',
+      doneDur: 4.2
+    },
+    allModes: {
+      goal: (st) => st.seenBis && st.seenCircle && st.seenAngle,
+      hint: '撳齊三個條件掣，再拖下 P',
+      doneSay: '條件 → 方程 → 圖形。改條件，就改咗個圖形。',
+      doneDur: 4.0
+    }
+  },
+  ctrls: {
+    conds(api) {
+      const items = [
+        { m: 'bisector', t: 'PA = PB' },
+        { m: 'circle', t: 'PA = 3' },
+        { m: 'angle', t: '到兩線等距' }
+      ];
+      return H.el('div', { cls: 'choices' }, items.map((it) =>
+        H.el('button', {
+          cls: 'btn' + (api.st.mode === it.m ? ' on' : ''),
+          text: it.t,
+          onclick: () => {
+            const st = api.st;
+            st.mode = it.m;
+            if (it.m === 'bisector') { st.px = 3; st.py = 3; st.seenBis = true; }
+            if (it.m === 'circle') { st.px = 3; st.py = 0; st.seenCircle = true; }
+            if (it.m === 'angle') { st.px = 2; st.py = 2; st.seenAngle = true; }
+            api.check();
+            api.refresh();
+          }
+        })
+      ));
+    }
+  },
+  hit(px, py) {
+    if (!this._handles) return null;
+    for (const h of this._handles) {
+      if (Math.hypot(px - h.x, py - h.y) < 26) return { id: h.id };
+    }
+    return null;
+  },
+  drag(id, px, py) {
+    const p = this._p;
+    if (!p) return;
+    const st = this._st;
+    if (!st) return;
+    const wx = p.invX(px), wy = p.invY(py);
+    if (st.mode === 'bisector') {
+      st.px = 3;
+      st.py = Math.max(-3.5, Math.min(8.5, wy));
+      const key = Math.round(st.py * 2) / 2;
+      if (!st.trail.includes(key)) st.trail.push(key);
+    } else if (st.mode === 'circle') {
+      const a = Math.atan2(wy, wx);
+      st.px = 3 * Math.cos(a);
+      st.py = 3 * Math.sin(a);
+    } else {
+      let t = (wx + wy) / 2;
+      t = Math.max(-2.5, Math.min(6.5, t));
+      st.px = t; st.py = t;
+    }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    this._st = st;
+    const p = this._p = new Plot(c, W, H, -3, 10, -4, 9, { square: true });
+    p.grid(13, 13).axes({ stepX: 2, stepY: 2 });
+    const A = { x: 0, y: 0 }, B = { x: 6, y: 0 };
+    p.dot(A.x, A.y, PAL.cyan, 6, { label: 'A', dx: -16, dy: 14 });
+    p.dot(B.x, B.y, PAL.cyan, 6, { label: 'B', dx: 10, dy: 14 });
+    if (st.mode === 'bisector') {
+      p.seg(3, -4, 3, 9, 'rgba(244,114,182,.65)', { dash: [6, 6], w: 1.6, glow: 8 });
+    } else if (st.mode === 'circle') {
+      p.arc(0, 0, 3, PAL.pink, { w: 2.2, glow: 10 });
+    } else {
+      p.longLine(0, 0, 1, 0, 'rgba(34,211,238,.6)', { w: 2 });
+      p.longLine(0, 0, 0, 1, 'rgba(34,211,238,.6)', { w: 2 });
+      p.seg(-3, -3, 10, 10, 'rgba(244,114,182,.65)', { dash: [6, 6], w: 1.6, glow: 8 });
+    }
+    const P = { x: st.px, y: st.py };
+    const PA = Math.hypot(P.x - A.x, P.y - A.y);
+    const PB = Math.hypot(P.x - B.x, P.y - B.y);
+    // trail
+    for (const y of (st.trail || [])) p.dot(3, y, 'rgba(52,211,153,.75)', 3.2, { glow: 6 });
+    // distances
+    if (st.mode === 'bisector') {
+      p.seg(P.x, P.y, A.x, A.y, 'rgba(148,180,220,.5)', { dash: [4, 5], w: 1.3 });
+      p.seg(P.x, P.y, B.x, B.y, 'rgba(148,180,220,.5)', { dash: [4, 5], w: 1.3 });
+      txt(c, 'PA = ' + PA.toFixed(2), (p.X(P.x) + p.X(A.x)) / 2 - 10, (p.Y(P.y) + p.Y(A.y)) / 2 - 10, { size: 12, color: PAL.cyan, align: 'right' });
+      txt(c, 'PB = ' + PB.toFixed(2), (p.X(P.x) + p.X(B.x)) / 2 + 10, (p.Y(P.y) + p.Y(B.y)) / 2 - 10, { size: 12, color: PAL.cyan });
+    } else if (st.mode === 'circle') {
+      p.seg(P.x, P.y, A.x, A.y, 'rgba(148,180,220,.5)', { dash: [4, 5], w: 1.3 });
+      txt(c, 'PA = ' + PA.toFixed(2), (p.X(P.x) + p.X(A.x)) / 2 + 8, (p.Y(P.y) + p.Y(A.y)) / 2, { size: 12, color: PAL.cyan });
+    }
+    if (st.mode === 'bisector' && Math.abs(PA - PB) < 0.15) {
+      txt(c, 'PA = PB ✓', p.X(P.x) + 14, p.Y(P.y) - 14, { size: 13, color: PAL.green, bold: true });
+    }
+    p.dot(P.x, P.y, PAL.green, 7, { glow: 16 });
+    txt(c, 'P', p.X(P.x) + 12, p.Y(P.y) + 14, { size: 14, color: PAL.green, bold: true });
+    this._handles = [{ id: 'P', x: p.X(P.x), y: p.Y(P.y) }];
+    const lines = [];
+    if (st.mode === 'bisector') {
+      lines.push({ t: '條件：PA = PB', color: PAL.white, size: 15, bold: true });
+      lines.push({ t: 'PA² = PB²', color: PAL.dim, size: 14, mono: true });
+      lines.push({ t: 'x² + y² = (x − 6)² + y²', color: PAL.cyan, size: 14, mono: true });
+      lines.push({ t: '→ 12x = 36 → x = 3', color: PAL.pink, size: 17, bold: true, mono: true });
+      lines.push({ t: '垂直平分線', color: PAL.pink, size: 13, bold: true });
+    } else if (st.mode === 'circle') {
+      lines.push({ t: '條件：PA = 3', color: PAL.white, size: 15, bold: true });
+      lines.push({ t: 'x² + y² = 3²', color: PAL.pink, size: 17, bold: true, mono: true });
+      lines.push({ t: '圓：圓心 A，半徑 3', color: PAL.pink, size: 13, bold: true });
+    } else {
+      lines.push({ t: '條件：到兩條線等距', color: PAL.white, size: 15, bold: true });
+      lines.push({ t: '|x| = |y|', color: PAL.pink, size: 17, bold: true, mono: true });
+      lines.push({ t: '角平分線 y = x', color: PAL.pink, size: 13, bold: true });
+    }
+    panelR(c, W, 88, lines);
+  }
+});
+
+/* ================= 7｜站 6：圓 ================= */
+SCENES.push({
+  id: 's7', chapter: '站 6', short: '圓', title: '圓：到一個點等距',
+  init() { return { phase: 'general', D: -4, E: -6, F: -4, b: 3, showRoots: 0, mood: 'idle' }; },
+  beats: [
+    { say: '一般式 x² + y² + Dx + Ey + F = 0 睇落好複雜。', dur: 4.0, set: { phase: 'general' } },
+    { say: '拖 D、E、F——配方會幫你搵返圓心同半徑。', dur: 999, ctrl: 'def', wait: 'circleGoal', mood: 'think' },
+    { say: '而家睇圓同直線：x² + y² = 25，拖 y = x + b。', dur: 4.2, set: { phase: 'line', b: 3, mood: 'idle' } },
+    { say: '拖到直線只係掂住個圓一下——嗰個位叫切線。', dur: 999, wait: 'tangent', mood: 'think' },
+    { say: '返到開場嗰對：x² + y² = 25 同 y = x + 1。', dur: 3.6, set: { b: 1, mood: 'idle' } },
+    { say: '代入消元：x² + (x + 1)² = 25 → x² + x − 12 = 0 → x = 3 或 −4。', dur: 5.6, tween: true, set: { showRoots: 1 } },
+    { say: '交點 (3, 4) 同 (−4, −3)——同一條路：搵交點。', dur: 4.2, set: { mood: 'happy' } }
+  ],
+  ints: {
+    circleGoal: {
+      goal: (st) => Math.abs(st.D + 6) < 0.01 && Math.abs(st.E + 8) < 0.01 && Math.abs(st.F) < 0.01,
+      hint: '整到圓心 (3, 4)、半徑 5（提示：D = −2h、E = −2k）',
+      doneSay: '配方：x² + y² − 6x − 8y = 0 → (x − 3)² + (y − 4)² = 25。圓心 (3, 4)、半徑 5。',
+      doneDur: 5.0
+    },
+    tangent: {
+      goal: (st) => Math.abs(50 - st.b * st.b) < 0.05,
+      hint: '拖住直線上下移動，搵只掂到圓一下嘅位置',
+      doneSay: 'Δ = 0：直線同圓只有一個交點，亦同半徑垂直。',
+      doneDur: 4.2
+    }
+  },
+  ctrls: {
+    def(api) {
+      const mk = (k, min, max) => H.slider({
+        label: k, min: min, max: max, step: 0.5, value: api.st[k],
+        onInput: (v) => { api.set(k, v); api.check(); }
+      });
+      const D = mk('D', -10, 2), E = mk('E', -10, 2), F = mk('F', -10, 10);
+      return H.el('div', { cls: 'row' }, D.wrap, E.wrap, F.wrap);
+    }
+  },
+  hit(px, py) {
+    const p = this._p, st = this._st;
+    if (!p || !st || st.phase !== 'line') return null;
+    const wx = p.invX(px), wy = p.invY(py);
+    const dpx = Math.abs(wy - wx - st.b) / Math.SQRT2 * p.sx;
+    return dpx < 28 ? { id: 'line' } : null;
+  },
+  drag(id, px, py) {
+    const p = this._p, st = this._st;
+    if (!p || !st) return;
+    const wx = p.invX(px), wy = p.invY(py);
+    let b = wy - wx;
+    b = Math.max(-7.3, Math.min(7.3, b));
+    if (Math.abs(50 - b * b) < 0.55) b = (b >= 0 ? 1 : -1) * Math.sqrt(50);
+    st.b = Math.round(b * 1000) / 1000;
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    this._st = st;
+    if (st.phase === 'general') {
+      const p = this._p = new Plot(c, W, H, -8, 12, -8, 12, { square: true });
+      p.grid(10, 10).axes({ stepX: 2, stepY: 2 });
+      const cx = -st.D / 2, cy = -st.E / 2;
+      const r2 = (st.D * st.D + st.E * st.E) / 4 - st.F;
+      if (r2 > 0) {
+        const r = Math.sqrt(r2);
+        p.arc(cx, cy, r, PAL.cyan, { w: 3 });
+        p.seg(cx, cy, cx + r, cy, PAL.green, { dash: [5, 5], w: 1.6, glow: 6 });
+        txt(c, 'r = ' + fmtN(r), p.X(cx + r * 0.78), p.Y(cy) - 16, { size: 13, color: PAL.green, align: 'center', bold: true, mono: true });
+        p.dot(cx, cy, PAL.amber, 6, { label: '圓心 (' + fmtN(cx) + ', ' + fmtN(cy) + ')', dx: 10, dy: -14 });
+      } else {
+        txt(c, 'r² ≤ 0：呢個方程冇圓', p.X(2), p.Y(10), { size: 16, color: PAL.pink, align: 'center', bold: true });
+      }
+      const sgn = (v) => (v >= 0 ? ' + ' + fmtN(v) : ' − ' + fmtN(-v));
+      const gForm = 'x² + y²' + sgn(st.D) + 'x' + sgn(st.E) + 'y' + sgn(st.F) + ' = 0';
+      const sForm = '(x ' + (cx >= 0 ? '− ' + fmtN(cx) : '+ ' + fmtN(-cx)) + ')² + (y ' + (cy >= 0 ? '− ' + fmtN(cy) : '+ ' + fmtN(-cy)) + ')² = ' + fmtN(r2);
+      panelR(c, W, 88, [
+        { t: '一般式', color: PAL.dim, size: 12, bold: true },
+        { t: gForm, color: PAL.cyan, size: 15, bold: true, mono: true },
+        { t: '配方後', color: PAL.dim, size: 12, bold: true },
+        { t: sForm, color: PAL.pink, size: 15, bold: true, mono: true },
+        { t: '目標：圓心 (3, 4)、半徑 5', color: PAL.amber, size: 13, bold: true }
+      ]);
+      return;
+    }
+    const p = this._p = new Plot(c, W, H, -8, 8, -8, 8, { square: true });
+    p.grid(16, 16).axes({ stepX: 2, stepY: 2 });
+    p.arc(0, 0, 5, PAL.cyan, { w: 3 });
+    p.dot(0, 0, PAL.amber, 5, { label: 'O', dx: 8, dy: 12 });
+    // line y = x + b
+    p.line(1, st.b, PAL.pink, { w: 2.8 });
+    const del = 50 - st.b * st.b;
+    let hits = 0;
+    if (del > 0.01) {
+      hits = 2;
+      const s = Math.sqrt(del);
+      const x1 = (-st.b + s) / 2, x2 = (-st.b - s) / 2;
+      p.dot(x1, x1 + st.b, PAL.green, 6);
+      p.dot(x2, x2 + st.b, PAL.green, 6);
+    } else if (Math.abs(del) <= 0.01) {
+      hits = 1;
+      const tx = -st.b / 2, ty = -st.b / 2 + st.b;
+      p.seg(0, 0, tx, ty, PAL.green, { dash: [5, 5], w: 1.6, glow: 6 });
+      p.dot(tx, ty, PAL.amber, 7, { label: '切點', dx: 10, dy: -14 });
+    }
+    if (st.showRoots > 0.4) {
+      p.dot(3, 4, PAL.green, 7, { label: '(3, 4)', dx: 10, dy: -12 });
+      p.dot(-4, -3, PAL.green, 7, { label: '(−4, −3)', dx: 10, dy: 14 });
+    }
+    const col = del > 0.01 ? PAL.green : Math.abs(del) <= 0.01 ? PAL.amber : PAL.pink;
+    const lines = [
+      { t: '圓：x² + y² = 25', color: PAL.cyan, size: 15, bold: true, mono: true },
+      { t: '直線：y = x ' + (st.b >= 0 ? '+ ' + fmtN(st.b) : '− ' + fmtN(-st.b)), color: PAL.pink, size: 15, bold: true, mono: true },
+      { t: 'Δ = 4(50 − b²) = ' + fmtN(4 * del), color: col, size: 16, bold: true, mono: true },
+      { t: '交點數：' + hits + (hits === 1 ? '（切線）' : ''), color: col, size: 13, bold: true }
+    ];
+    if (st.showRoots > 0.4) {
+      lines.push({ t: 'x² + x − 12 = 0 → x = 3 或 −4', color: PAL.green, size: 14, bold: true, mono: true });
+    } else if (hits === 0) {
+      lines.push({ t: '直線唔夠近：冇交點', color: PAL.dim, size: 13, bold: true });
+    }
+    panelR(c, W, 88, lines);
+    if (st.phase === 'line' && st.b < 7.0) {
+      const hx = -2, hy = hx + st.b;
+      const hs = this._handles = [{ id: 'line', x: p.X(hx), y: p.Y(hy) }];
+      if (!hits) { /* keep */ }
+    } else {
+      this._handles = [];
+    }
+  }
+});
+
+</script>
+<script>
+'use strict';
+
+function f1(v) { return String(Math.round(v * 100) / 100); }
+
+function triInfo(st) {
+  const a = { x: st.ax, y: st.ay }, b = { x: st.bx, y: st.by }, c = { x: st.cx, y: st.cy };
+  const area2 = Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
+  if (area2 < 0.05) return null;
+  const G = { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 };
+  const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+  if (Math.abs(d) < 1e-9) return null;
+  const a2 = a.x * a.x + a.y * a.y, b2 = b.x * b.x + b.y * b.y, c2 = c.x * c.x + c.y * c.y;
+  const O = {
+    x: (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d,
+    y: (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d
+  };
+  const Hc = { x: a.x + b.x + c.x - 2 * O.x, y: a.y + b.y + c.y - 2 * O.y };
+  const la = Math.hypot(b.x - c.x, b.y - c.y), lb = Math.hypot(c.x - a.x, c.y - a.y), lc = Math.hypot(a.x - b.x, a.y - b.y);
+  const per = la + lb + lc || 1;
+  const I = { x: (la * a.x + lb * b.x + lc * c.x) / per, y: (la * a.y + lb * b.y + lc * c.y) / per };
+  const R = Math.hypot(O.x - a.x, O.y - a.y);
+  const r = area2 / per;
+  const angleAt = (p, q, r2) => {
+    const v1 = { x: q.x - p.x, y: q.y - p.y }, v2 = { x: r2.x - p.x, y: r2.y - p.y };
+    const dot = v1.x * v2.x + v1.y * v2.y;
+    const m = Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y) || 1;
+    return Math.acos(Math.max(-1, Math.min(1, dot / m)));
+  };
+  const angles = [angleAt(a, b, c), angleAt(b, a, c), angleAt(c, a, b)];
+  const obtuse = Math.max.apply(null, angles) > Math.PI / 2 + 0.02;
+  return { a, b, c, G, O, H: Hc, I, R, r, obtuse };
+}
+
+/* ================= 8｜站 7：四心 ================= */
+SCENES.push({
+  id: 's8', chapter: '站 7', short: '四心', title: '四心：三條條件鎖一點',
+  init() {
+    return {
+      ax: 0, ay: 0, bx: 6, by: 0, cx: 0, cy: 8,
+      active: 'O', showAll: 0, euler: 0,
+      seenO: true, seenI: false, seenG: false, seenH: false,
+      p0: false, p1: false, p2: false, p3: false, mood: 'idle'
+    };
+  },
+  beats: [
+    { say: '一個三角形，三顆頂點。', dur: 3.4, set: { showAll: 0 } },
+    { say: '撳心卡：每顆心都係三條線嘅交點，只係嗰三條線唔同。', dur: 999, ctrl: 'hearts', wait: 'allHearts', mood: 'think' },
+    { say: '拖三個頂點：邊個心會走出三角形？', dur: 999, wait: 'obtuse', mood: 'think', set: { showAll: 1 } },
+    { say: '仲有歐拉線：外心、重心、垂心永遠共線，重心分 2:1。', dur: 9.0, ctrl: 'euler', set: { active: 'O', mood: 'idle' } },
+    { say: '最後：將條件同顆心配對。', dur: 999, ctrl: 'match', wait: 'match', mood: 'think' },
+    { say: '由兩條線交一點，到三條條件交一心——同一齣戲。', dur: 4.2, set: { mood: 'happy' } }
+  ],
+  ints: {
+    allHearts: {
+      goal: (st) => st.seenO && st.seenI && st.seenG && st.seenH,
+      hint: '撳齊四張心卡：外心、內心、重心、垂心',
+      doneSay: '外心：垂直平分線交點；內心：角平分線；重心：中線；垂心：高線。全部係「三條條件鎖一點」。',
+      doneDur: 5.2
+    },
+    obtuse: {
+      goal: (st) => {
+        const t = triInfo(st);
+        return !!(t && t.obtuse);
+      },
+      hint: '拖到有一個角大過 90°（鈍角三角形）',
+      doneSay: '鈍角三角形嘅垂心會走出去！重心同內心永遠喺三角形入面。',
+      doneDur: 4.4
+    },
+    match: {
+      goal: (st) => st.p0 && st.p1 && st.p2 && st.p3,
+      hint: '先揀一句條件，再揀佢屬於邊顆心',
+      doneSay: '到三頂點等距→外心；到三邊等距→內心；三頂點平均→重心；三高交點→垂心。',
+      doneDur: 4.6
+    }
+  },
+  ctrls: {
+    hearts(api) {
+      const items = [
+        { k: 'O', t: '外心', c: PAL.cyan },
+        { k: 'I', t: '內心', c: PAL.green },
+        { k: 'G', t: '重心', c: PAL.amber },
+        { k: 'H', t: '垂心', c: PAL.pink }
+      ];
+      return H.el('div', { cls: 'choices' }, items.map((it) =>
+        H.el('button', {
+          cls: 'btn' + (api.st.active === it.k ? ' on' : ''),
+          text: it.t,
+          style: { '--bc': it.c },
+          onclick: () => {
+            const st = api.st;
+            st.active = it.k;
+            st['seen' + it.k] = true;
+            api.check();
+            api.refresh();
+          }
+        })
+      ));
+    },
+    euler(api) {
+      return H.el('div', { cls: 'choices' },
+        H.el('button', {
+          cls: 'btn' + (api.st.euler ? ' on' : ''),
+          text: api.st.euler ? '歐拉線：開' : '歐拉線：關',
+          style: { '--bc': PAL.amber },
+          onclick: () => { api.set('euler', api.st.euler ? 0 : 1); api.refresh(); }
+        })
+      );
+    },
+    match(api) {
+      const conds = ['到三頂點等距', '到三邊等距', '三頂點平均', '三高交點'];
+      const hearts = [
+        { k: 'O', t: '外心', c: PAL.cyan },
+        { k: 'I', t: '內心', c: PAL.green },
+        { k: 'G', t: '重心', c: PAL.amber },
+        { k: 'H', t: '垂心', c: PAL.pink }
+      ];
+      let sel = -1;
+      const condBtns = [], heartBtns = [];
+      const paint = () => {
+        condBtns.forEach((b, i) => {
+          const done = !!api.st['p' + i];
+          b.classList.toggle('on', sel === i);
+          b.classList.toggle('used', done);
+          b.textContent = conds[i] + (done ? ' ✓' : '');
+        });
+        heartBtns.forEach((b, j) => {
+          const done = !!api.st['p' + j];
+          b.classList.toggle('used', done);
+        });
+      };
+      for (let i = 0; i < 4; i++) {
+        const b = H.el('button', {
+          cls: 'btn',
+          text: conds[i],
+          onclick: () => {
+            if (api.st['p' + i]) return;
+            sel = i;
+            api.feedback('揀咗「' + conds[i] + '」——跟住揀顆心。', '');
+            paint();
+          }
+        });
+        condBtns.push(b);
+      }
+      for (let j = 0; j < 4; j++) {
+        const h = hearts[j];
+        const b = H.el('button', {
+          cls: 'btn',
+          text: h.t,
+          style: { '--bc': h.c },
+          onclick: () => {
+            if (api.st['p' + j]) return;
+            if (sel < 0) { api.feedback('先揀上面一句條件。', 'bad'); return; }
+            if (sel === j) {
+              api.set('p' + j, true);
+              api.feedback('啱：' + conds[j] + ' → ' + h.t, 'good');
+              sel = -1;
+              api.check();
+            } else {
+              api.feedback('唔啱——「' + conds[sel] + '」唔係 ' + h.t + '，再諗下。', 'bad');
+            }
+            paint();
+          }
+        });
+        heartBtns.push(b);
+      }
+      paint();
+      return H.el('div', { cls: 'match' },
+        H.el('div', { cls: 'match-row' }, H.el('span', { cls: 'slabel', text: '條件' }), condBtns),
+        H.el('div', { cls: 'match-row' }, H.el('span', { cls: 'slabel', text: '顆心' }), heartBtns)
+      );
+    }
+  },
+  hit(px, py) {
+    if (!this._handles) return null;
+    for (const h of this._handles) {
+      if (Math.hypot(px - h.x, py - h.y) < 24) return { id: h.id };
+    }
+    return null;
+  },
+  drag(id, px, py) {
+    const p = this._p, st = this._st;
+    if (!p || !st) return;
+    const wx = Math.max(-3.5, Math.min(9.5, p.invX(px)));
+    const wy = Math.max(-3.5, Math.min(9.5, p.invY(py)));
+    if (id === 'A') { st.ax = wx; st.ay = wy; }
+    else if (id === 'B') { st.bx = wx; st.by = wy; }
+    else if (id === 'C') { st.cx = wx; st.cy = wy; }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    this._st = st;
+    const p = this._p = new Plot(c, W, H, -4, 10, -4, 10, { square: true });
+    p.grid(14, 14).axes({ stepX: 2, stepY: 2 });
+    this._handles = [
+      { id: 'A', x: p.X(st.ax), y: p.Y(st.ay) },
+      { id: 'B', x: p.X(st.bx), y: p.Y(st.by) },
+      { id: 'C', x: p.X(st.cx), y: p.Y(st.cy) }
+    ];
+    const t = triInfo(st);
+    if (!t) {
+      txt(c, '三點共線：冇三角形，拖返開啲', p.X(3), p.Y(8), { size: 16, color: PAL.pink, align: 'center', bold: true });
+      return;
+    }
+    const { a, b, cc } = { a: t.a, b: t.b, cc: t.c };
+    // triangle
+    c.save();
+    c.beginPath();
+    c.rect(p.a.x - 2, p.a.y - 2, p.a.w + 4, p.a.h + 4);
+    c.clip();
+    neon(c, 'rgba(148,214,255,.9)', 2.4, (k) => {
+      k.beginPath(); k.moveTo(p.X(a.x), p.Y(a.y)); k.lineTo(p.X(b.x), p.Y(b.y)); k.lineTo(p.X(cc.x), p.Y(cc.y)); k.closePath();
+    }, 8);
+    c.restore();
+    // construction lines of active center
+    const act = st.active;
+    const colOf = { O: PAL.cyan, I: PAL.green, G: PAL.amber, H: PAL.pink };
+    const col = colOf[act];
+    const sides = [[a, b, cc], [b, cc, a], [cc, a, b]]; // vertex, next, opposite
+    if (act === 'O') {
+      // perpendicular bisectors: through midpoints & O
+      p.longLine((a.x + b.x) / 2, (a.y + b.y) / 2, t.O.x - (a.x + b.x) / 2, t.O.y - (a.y + b.y) / 2, 'rgba(34,211,238,.4)', { dash: [5, 6], w: 1.4 });
+      p.longLine((b.x + cc.x) / 2, (b.y + cc.y) / 2, t.O.x - (b.x + cc.x) / 2, t.O.y - (b.y + cc.y) / 2, 'rgba(34,211,238,.4)', { dash: [5, 6], w: 1.4 });
+      p.longLine((cc.x + a.x) / 2, (cc.y + a.y) / 2, t.O.x - (cc.x + a.x) / 2, t.O.y - (cc.y + a.y) / 2, 'rgba(34,211,238,.4)', { dash: [5, 6], w: 1.4 });
+      p.arc(t.O.x, t.O.y, t.R, 'rgba(34,211,238,.75)', { w: 2, dash: [6, 6], glow: 8 });
+    } else if (act === 'I') {
+      p.longLine(a.x, a.y, t.I.x - a.x, t.I.y - a.y, 'rgba(52,211,153,.45)', { dash: [5, 6], w: 1.4 });
+      p.longLine(b.x, b.y, t.I.x - b.x, t.I.y - b.y, 'rgba(52,211,153,.45)', { dash: [5, 6], w: 1.4 });
+      p.longLine(cc.x, cc.y, t.I.x - cc.x, t.I.y - cc.y, 'rgba(52,211,153,.45)', { dash: [5, 6], w: 1.4 });
+      p.arc(t.I.x, t.I.y, t.r, 'rgba(52,211,153,.6)', { w: 2, dash: [6, 6], glow: 8 });
+    } else if (act === 'G') {
+      for (const s of sides) {
+        const mx = (s[1].x + s[2].x) / 2, my = (s[1].y + s[2].y) / 2;
+        p.longLine(s[0].x, s[0].y, mx - s[0].x, my - s[0].y, 'rgba(251,191,36,.45)', { dash: [5, 6], w: 1.4 });
+      }
+    } else {
+      for (const s of sides) {
+        const mx = (s[1].x + s[2].x) / 2, my = (s[1].y + s[2].y) / 2;
+        // altitude through vertex perpendicular to opposite side
+        const dx = s[2].x - s[1].x, dy = s[2].y - s[1].y;
+        p.longLine(s[0].x, s[0].y, -dy, dx, 'rgba(244,114,182,.45)', { dash: [5, 6], w: 1.4 });
+        void mx; void my;
+      }
+    }
+    // euler line
+    if (st.euler) {
+      p.longLine(t.O.x, t.O.y, t.H.x - t.O.x, t.H.y - t.O.y, 'rgba(251,191,36,.75)', { dash: [6, 6], w: 1.8, glow: 6 });
+      const mx = (p.X(t.O.x) + p.X(t.H.x)) / 2, my = (p.Y(t.O.y) + p.Y(t.H.y)) / 2;
+      txt(c, 'OG : GH = 1 : 2', mx + 12, my + 18, { size: 13, color: PAL.amber, bold: true });
+    }
+    // centers dots
+    const showCenter = (key, info) => {
+      if (!st.showAll && st.active !== key) return;
+      const q = key === 'O' ? t.O : key === 'I' ? t.I : key === 'G' ? t.G : t.H;
+      const colx = colOf[key];
+      p.dot(q.x, q.y, colx, 6.5, { label: key, dx: key === 'I' ? -20 : 10, dy: key === 'H' ? 16 : -12 });
+    };
+    showCenter('O'); showCenter('I'); showCenter('G'); showCenter('H');
+    // vertices
+    for (const h of this._handles) p.dot(h.id === 'A' ? st.ax : h.id === 'B' ? st.bx : st.cx, h.id === 'A' ? st.ay : h.id === 'B' ? st.by : st.cy, PAL.white, 6, { label: h.id, dx: -16, dy: -14, glow: 8 });
+    if (t.obtuse) {
+      txt(c, '鈍角：垂心 H 喺三角形外面', p.X(3), p.Y(9.4), { size: 13, color: PAL.pink, align: 'center', bold: true });
+    }
+    // panel
+    const desc = {
+      O: ['外心 O', '三條垂直平分線交點', '到三頂點等距（外接圓圓心）'],
+      I: ['內心 I', '三條角平分線交點', '到三邊等距（內切圓圓心）'],
+      G: ['重心 G', '三條中線交點', '三頂點座標平均'],
+      H: ['垂心 H', '三條高線交點', '鈍角三角形時喺形外']
+    }[act];
+    const lines = [
+      { t: desc[0], color: col, size: 16, bold: true },
+      { t: desc[1], color: PAL.white, size: 13, bold: true },
+      { t: desc[2], color: PAL.dim, size: 12, bold: true },
+      { t: '座標 (' + f1((act === 'O' ? t.O : act === 'I' ? t.I : act === 'G' ? t.G : t.H).x) + ', ' + f1((act === 'O' ? t.O : act === 'I' ? t.I : act === 'G' ? t.G : t.H).y) + ')', color: col, size: 15, bold: true, mono: true },
+      { t: 'O(' + f1(t.O.x) + ', ' + f1(t.O.y) + ')  G(' + f1(t.G.x) + ', ' + f1(t.G.y) + ')', color: PAL.dim, size: 11, mono: true },
+      { t: 'H(' + f1(t.H.x) + ', ' + f1(t.H.y) + ')  I(' + f1(t.I.x) + ', ' + f1(t.I.y) + ')', color: PAL.dim, size: 11, mono: true }
+    ];
+    panelR(c, W, 88, lines);
+  }
+});
+
+/* ================= 9｜終幕 ================= */
+const ROUTES = [
+  { id: 'R1', label: 'R1 四心＋外接圓', desc: '直線 → 軌跡 → 圓 → 四心', nodes: [1, 5, 6, 7] },
+  { id: 'R2', label: 'R2 二次頂點＋交點', desc: '序幕 → 二次', nodes: [0, 2] },
+  { id: 'R3', label: 'R3 對數直線化', desc: '直線 → 對數', nodes: [1, 4] },
+  { id: 'R4', label: 'R4 圓＋直線', desc: '序幕 → 圓', nodes: [0, 6] }
+];
+
+SCENES.push({
+  id: 's9', chapter: '終幕', short: '終幕', title: '終幕：返到起點',
+  init() { return { selected: 0, r1: false, r2: false, r3: false, r4: false, mood: 'idle' }; },
+  beats: [
+    { say: '由一個點出發，最後返到一個點。', dur: 4.0, set: { selected: 0 } },
+    { say: '中二：兩條直線 → 一個交點。', dur: 3.6 },
+    { say: '中五：三條條件 → 一顆心。', dur: 3.6 },
+    { say: '中間所有站，都只係同一件事：用條件鎖死一個點。', dur: 4.6, set: { mood: 'happy' } },
+    { say: 'DSE 出題，就係將呢條線拆散，逐站問你。', dur: 4.2 },
+    { say: '四個路線卡：撳一張，睇下會經過邊幾站。', dur: 999, ctrl: 'routes', wait: 'allRoutes', mood: 'think' },
+    { say: '你而家手上有成套地圖喇。', dur: 3.6, set: { mood: 'happy' } },
+    { say: '想再睇，撳重播或者揀章節。', dur: 3.4 }
+  ],
+  ints: {
+    allRoutes: {
+      goal: (st) => st.r1 && st.r2 && st.r3 && st.r4,
+      hint: '四張路線卡都撳一次',
+      doneSay: '同一題，唔同路線；路線愈多，題目點改都唔怕。',
+      doneDur: 4.2
+    }
+  },
+  ctrls: {
+    routes(api) {
+      return H.el('div', { cls: 'choices' }, ROUTES.map((r, i) =>
+        H.el('button', {
+          cls: 'btn' + (api.st.selected === i + 1 ? ' on' : ''),
+          text: r.label,
+          style: { '--bc': PAL.green },
+          onclick: () => {
+            const st = api.st;
+            st.selected = i + 1;
+            st['r' + (i + 1)] = true;
+            api.check();
+            api.refresh();
+          }
+        })
+      ));
+    }
+  },
+  render(c, W, H, st, time) {
+    bg(c, W, H);
+    const narrow = W < 760;
+    const names = ['序幕', '直線', '二次', '變換', '對數', '軌跡', '圓', '四心'];
+    const cols = [PAL.cyan, PAL.cyan, PAL.amber, PAL.cyan, PAL.violet, PAL.pink, PAL.pink, PAL.pink];
+    const n = names.length;
+    const mx = narrow ? 36 : 96;
+    const baseY = H * 0.5 + (narrow ? 20 : 30);
+    const amp = narrow ? 42 : 78;
+    const pos = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      pos.push({
+        x: mx + t * (W - 2 * mx),
+        y: baseY - Math.sin(Math.PI * t) * amp + (i % 2 ? 10 : -10)
+      });
+    }
+    // base path
+    c.save();
+    c.strokeStyle = 'rgba(125,211,252,.35)';
+    c.lineWidth = 2;
+    c.beginPath();
+    pos.forEach((q, i) => { if (i === 0) c.moveTo(q.x, q.y); else c.lineTo(q.x, q.y); });
+    c.stroke();
+    c.restore();
+    const selected = st.selected || 0;
+    let route = null;
+    if (selected > 0) {
+      route = ROUTES[selected - 1];
+      const set = new Set(route.nodes);
+      // arcs on top
+      for (let k = 0; k < route.nodes.length - 1; k++) {
+        const q1 = pos[route.nodes[k]], q2 = pos[route.nodes[k + 1]];
+        c.save();
+        c.strokeStyle = PAL.green;
+        c.lineWidth = 3;
+        c.shadowColor = PAL.green;
+        c.shadowBlur = 16;
+        c.beginPath();
+        c.moveTo(q1.x, q1.y - 10);
+        c.quadraticCurveTo((q1.x + q2.x) / 2, Math.min(q1.y, q2.y) - (narrow ? 54 : 88), q2.x, q2.y - 10);
+        c.stroke();
+        c.restore();
+      }
+      // highlight nodes
+      for (let i = 0; i < n; i++) {
+        if (!set.has(i)) continue;
+        dot(c, pos[i].x, pos[i].y, cols[i], 10, 22);
+        c.save();
+        c.strokeStyle = 'rgba(255,255,255,.85)';
+        c.lineWidth = 1.6;
+        c.beginPath(); c.arc(pos[i].x, pos[i].y, 15 + Math.sin(time * 3 + i) * 1.5, 0, Math.PI * 2); c.stroke();
+        c.restore();
+      }
+      txt(c, route.id + '：' + route.desc, narrow ? 18 : 44, 96, { size: narrow ? 14 : 17, color: PAL.green, bold: true });
+    } else {
+      txt(c, '八站 · 一個點', W / 2, 96, { size: narrow ? 14 : 17, color: PAL.dim, align: 'center', bold: true });
+    }
+    // nodes + labels
+    for (let i = 0; i < n; i++) {
+      const q = pos[i];
+      const isSel = route && route.nodes.includes(i);
+      dot(c, q.x, q.y, cols[i], isSel ? 8 : 6, isSel ? 20 : 12);
+      const up = i % 2 === 0;
+      const ly = q.y + (up ? -30 : 32);
+      txt(c, names[i], q.x, ly, {
+        size: narrow ? 12 : 15, color: isSel ? PAL.white : PAL.white, bold: true, align: 'center'
+      });
+      txt(c, isSel ? '●' : '', q.x, q.y, { size: 1, color: PAL.white });
+    }
+    if (route) {
+      txt(c, '同一題，可以行唔同嘅站。', W / 2, H - 180, { size: narrow ? 12 : 14, color: PAL.dim, align: 'center' });
+    }
+  }
+});
+
+</script>
+<script>
+'use strict';
+(function () {
+  const SCENES = window.SCENES;
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('screen');
+  const ctx = canvas.getContext('2d');
+  const stageEl = $('stage');
+  const subEl = $('subtitle');
+  const kickEl = $('kicker');
+  const titleEl = $('stitle');
+  const controlsEl = $('controls');
+  const fbEl = $('feedback');
+  const timelineEl = $('timeline');
+  const stampsEl = $('stamps');
+  const sceneInfoEl = $('sceneinfo');
+  const playBtn = $('btn-play');
+  const errEl = $('err');
+
+  function showErr(err) {
+    const msg = (err && (err.stack || err.message)) || String(err);
+    if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+    if (window.console) console.error(err);
+  }
+  window.addEventListener('error', (ev) => showErr(ev.error || ev.message));
+
+  /* ---------- 畫布 ---------- */
+  let VW = 0, VH = 0, DPR = 1;
+  function resize() {
+    const r = stageEl.getBoundingClientRect();
+    VW = Math.max(300, Math.round(r.width));
+    VH = Math.max(200, Math.round(r.height));
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(VW * DPR), ch = Math.round(VH * DPR);
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+  }
+
+  /* ---------- 狀態機 ---------- */
+  const E = {
+    sceneIdx: 0, beatIdx: 0, sc: null, st: null,
+    snapshots: [], tweens: [], t: 0, subT: 0, subFull: '',
+    waiting: false, durOverride: 0, goalDone: false,
+    clock: 0, playing: true, finished: false, sceneGap: 0,
+    drag: null, completed: SCENES.map(() => false), curFill: null
+  };
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function setSubtitle(s) {
+    E.subFull = s || '';
+    E.subT = 0;
+    if (subEl) subEl.textContent = '';
+  }
+
+  function setFeedback(msg, kind) {
+    if (!fbEl) return;
+    fbEl.textContent = msg || '';
+    fbEl.className = 'feedback ' + (kind || '');
+    fbEl.style.display = msg ? 'block' : 'none';
+  }
+  function clearFeedback() { setFeedback(''); }
+
+  function applySets(set, beat) {
+    for (const k in set) {
+      const v = set[k];
+      if (v && typeof v === 'object') { E.st[k] = clone(v); continue; }
+      if (beat && beat.tween && typeof v === 'number' && isFinite(v)) {
+        const cur = Number(E.st[k]) || 0;
+        if (Math.abs(cur - v) < 1e-9) { E.st[k] = v; continue; }
+        E.tweens.push({ k: k, a: cur, b: v, t: 0, d: Math.max(0.3, Math.min((beat.dur || 3) * 0.6, 2.6)) });
+      } else {
+        E.st[k] = v;
+      }
+    }
+  }
+
+  function enterBeat(j) {
+    if (E.snapshots[j]) E.st = clone(E.snapshots[j]);
+    else E.snapshots[j] = clone(E.st);
+    E.beatIdx = j;
+    E.t = 0; E.subT = 0; E.durOverride = 0; E.tweens = []; E.goalDone = false; E.drag = null;
+    const b = E.sc.beats[j];
+    E.waiting = !!b.wait;
+    applySets(b.set || {}, b);
+    setSubtitle(b.say || '');
+    clearFeedback();
+    buildControls();
+    updateTimeline();
+  }
+
+  function startScene(i) {
+    i = Math.max(0, Math.min(SCENES.length - 1, i));
+    E.sceneIdx = i;
+    E.sc = SCENES[i];
+    E.st = E.sc.init();
+    E.snapshots = [];
+    E.sceneGap = 0; E.finished = false; E.tweens = []; E.drag = null;
+    E.playing = true;
+    updateChrome();
+    enterBeat(0);
+    updatePlayBtn();
+  }
+
+  function jumpToBeat(j) {
+    const n = E.sc.beats.length;
+    j = Math.max(0, Math.min(n - 1, j));
+    if (j === E.beatIdx) return;
+    if (E.snapshots[j]) {
+      enterBeat(j);
+    } else {
+      E.st = E.sc.init();
+      E.snapshots = [];
+      E.tweens = [];
+      for (let k = 0; k < j; k++) applySets(E.sc.beats[k].set || {}, null);
+      E.snapshots[j] = clone(E.st);
+      enterBeat(j);
+    }
+    clearFeedback();
+  }
+
+  function updateProgressBar() {
+    if (!E.curFill) return;
+    const b = E.sc.beats[E.beatIdx];
+    const dur = E.durOverride || (b && b.dur) || 4;
+    const p = Math.min(1, E.t / Math.max(0.2, Math.min(dur, 60)));
+    E.curFill.style.transform = 'scaleX(' + p + ')';
+  }
+
+  function advance() {
+    E.tweens = [];
+    const sc = E.sc, j = E.beatIdx;
+    if (j < sc.beats.length - 1) {
+      enterBeat(j + 1);
+      clearFeedback();
+      return;
+    }
+    E.completed[E.sceneIdx] = true;
+    updateStamps();
+    if (E.sceneIdx < SCENES.length - 1) {
+      E.sceneGap = 0.9;
+    } else {
+      E.finished = true;
+      E.playing = false;
+      E.waiting = false;
+      buildControls(true);
+      updatePlayBtn();
+    }
+  }
+
+  function checkGoal() {
+    if (!E.waiting) return;
+    const b = E.sc.beats[E.beatIdx];
+    const it = b.wait && E.sc.ints && E.sc.ints[b.wait];
+    if (it && it.goal(E.st)) completeInteraction(it);
+  }
+
+  function completeInteraction(it) {
+    E.waiting = false;
+    E.goalDone = true;
+    setSubtitle(it.doneSay || '');
+    E.t = 0;
+    E.durOverride = it.doneDur || 3.4;
+    E.st.mood = 'happy';
+    E.tweens = [];
+    clearFeedback();
+    buildControls();
+  }
+
+  function skipInteraction() {
+    if (!E.waiting) return;
+    E.waiting = false;
+    clearFeedback();
+    advance();
+  }
+
+  function update(dt) {
+    E.clock += dt;
+    if (E.sceneGap > 0) {
+      if (E.playing) {
+        E.sceneGap -= dt;
+        if (E.sceneGap <= 0) startScene(E.sceneIdx + 1);
+      }
+      return;
+    }
+    if (!E.playing || !E.st) return;
+    E.subT += dt;
+    for (let i = E.tweens.length - 1; i >= 0; i--) {
+      const tw = E.tweens[i];
+      tw.t += dt;
+      const k = Math.min(1, tw.t / tw.d);
+      const e = 1 - Math.pow(1 - k, 3);
+      E.st[tw.k] = tw.a + (tw.b - tw.a) * e;
+      if (k >= 1) E.tweens.splice(i, 1);
+    }
+    if (E.waiting) { checkGoal(); return; }
+    E.t += dt;
+    const b = E.sc.beats[E.beatIdx];
+    const dur = E.durOverride || b.dur || 4;
+    if (E.t >= dur) advance();
+  }
+
+  /* ---------- 控制面板 ---------- */
+  const api = {
+    get st() { return E.st; },
+    set(k, v) { if (E.st) E.st[k] = v; },
+    check() { checkGoal(); },
+    refresh() { buildControls(); },
+    feedback(msg, kind) { setFeedback(msg, kind); },
+    skip() { skipInteraction(); },
+    jumpBeat(j) { jumpToBeat(j); },
+    startScene(i) { startScene(i); }
+  };
+
+  function buildControls(end) {
+    controlsEl.innerHTML = '';
+    let any = false;
+    if (end) {
+      controlsEl.append(H.el('div', { cls: 'row' },
+        H.el('span', { cls: 'mini', text: '《一個點嘅旅程》完' }),
+        H.btn('重播成段', () => startScene(0), { color: 'var(--green)' }),
+        H.btn('返回開場', () => startScene(0), { color: 'var(--dim)' })
+      ));
+      any = true;
+    } else if (E.sc) {
+      const b = E.sc.beats[E.beatIdx];
+      if (E.waiting && b.wait) {
+        const it = E.sc.ints[b.wait] || {};
+        controlsEl.append(H.el('div', { cls: 'goalrow' },
+          H.el('span', { cls: 'goaltag', text: '你試' }),
+          H.el('span', { cls: 'goaltext', text: it.hint || '' }),
+          H.el('button', { cls: 'btn skip', text: '跳過', onclick: () => skipInteraction() })
+        ));
+        any = true;
+      }
+      if (b.ctrl) {
+        const fn = E.sc.ctrls && E.sc.ctrls[b.ctrl];
+        if (fn) {
+          try {
+            const node = fn(api);
+            if (node) { controlsEl.append(node); any = true; }
+          } catch (err) { showErr(err); }
+        }
+      }
+    }
+    controlsEl.style.display = any ? '' : 'none';
+    if (fbEl) fbEl.style.display = fbEl.textContent ? 'block' : 'none';
+  }
+
+  function updatePlayBtn() {
+    if (playBtn) playBtn.textContent = E.playing ? '⏸' : '▶';
+  }
+
+  function updateChrome() {
+    if (!E.sc) return;
+    kickEl.textContent = E.sc.chapter;
+    titleEl.textContent = E.sc.title;
+    updateStamps();
+  }
+
+  function updateStamps() {
+    stampsEl.innerHTML = '';
+    SCENES.forEach((sc, i) => {
+      const b = H.el('button', {
+        cls: 'stamp' + (i === E.sceneIdx ? ' current' : '') + (E.completed[i] ? ' done' : ''),
+        onclick: () => startScene(i)
+      },
+        H.el('span', { cls: 'stamp-dot' }),
+        H.el('span', { cls: 'stamp-name', text: sc.short })
+      );
+      stampsEl.append(b);
+    });
+    sceneInfoEl.textContent = (E.sc ? E.sc.chapter : '') + ' · ' + (E.sceneIdx + 1) + ' / ' + SCENES.length;
+  }
+
+  function updateTimeline() {
+    timelineEl.innerHTML = '';
+    E.curFill = null;
+    if (!E.sc) return;
+    E.sc.beats.forEach((b, i) => {
+      const inner = H.el('div', { cls: 'tfill' });
+      const seg = H.el('button', {
+        cls: 'tseg' + (i < E.beatIdx ? ' done' : i === E.beatIdx ? ' cur' : ''),
+        title: (b.say || '').slice(0, 34),
+        'aria-label': '第 ' + (i + 1) + ' 句',
+        onclick: () => jumpToBeat(i)
+      }, inner);
+      if (i === E.beatIdx) E.curFill = inner;
+      timelineEl.append(seg);
+    });
+  }
+
+  function stepBeat(d) {
+    let j = E.beatIdx + d;
+    if (j < 0) {
+      if (E.sceneIdx > 0) startScene(E.sceneIdx - 1);
+      return;
+    }
+    if (j >= E.sc.beats.length) {
+      if (E.sceneIdx < SCENES.length - 1) startScene(E.sceneIdx + 1);
+      else { E.waiting = false; E.playing = false; advance(); }
+      return;
+    }
+    if (d === 1 && j === E.beatIdx + 1) {
+      E.tweens = [];
+      advance();
+      return;
+    }
+    jumpToBeat(j);
+  }
+
+  /* ---------- 滑鼠／觸控 ---------- */
+  function pos(e) {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) * (VW / Math.max(1, r.width)),
+      y: (e.clientY - r.top) * (VH / Math.max(1, r.height))
+    };
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!E.sc || !E.sc.hit) return;
+    const q = pos(e);
+    const h = E.sc.hit(q.x, q.y);
+    if (h) {
+      E.drag = h.id;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      e.preventDefault();
+    }
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    const q = pos(e);
+    if (E.drag && E.sc && E.sc.drag) {
+      E.sc.drag(E.drag, q.x, q.y);
+      checkGoal();
+    } else if (E.sc && E.sc.hit) {
+      canvas.style.cursor = E.sc.hit(q.x, q.y) ? 'grab' : 'default';
+    }
+  });
+  function endDrag(e) {
+    if (E.drag) {
+      E.drag = null;
+      checkGoal();
+    }
+  }
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  /* ---------- 繪圖 ---------- */
+  function draw() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, VW, VH);
+    if (!E.sc || !E.st) return;
+    try {
+      E.sc.render(ctx, VW, VH, E.st, E.clock);
+    } catch (err) {
+      showErr(err);
+    }
+    try {
+      stick(ctx, VW < 760 ? 30 : 46, VH - (VW < 760 ? 84 : 102), VW < 760 ? 0.7 : 0.95, E.st.mood || 'idle', E.clock);
+    } catch (err) { /* ignore */ }
+    const full = E.subFull || '';
+    const n = Math.min(full.length, Math.floor(E.subT * 34) + 1);
+    if (subEl) subEl.textContent = full.slice(0, n);
+    updateProgressBar();
+  }
+
+  let last = 0;
+  function frame(now) {
+    const dt = last ? Math.min(0.06, (now - last) / 1000) : 0;
+    last = now;
+    try { update(dt); } catch (err) { showErr(err); }
+    draw();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- 按鈕 ---------- */
+  playBtn.addEventListener('click', () => {
+    if (E.finished) { startScene(0); return; }
+    E.playing = !E.playing;
+    updatePlayBtn();
+  });
+  $('btn-prev-scene').addEventListener('click', () => startScene(E.sceneIdx - 1));
+  $('btn-next-scene').addEventListener('click', () => startScene(E.sceneIdx + 1));
+  $('btn-prev-beat').addEventListener('click', () => stepBeat(-1));
+  $('btn-next-beat').addEventListener('click', () => stepBeat(1));
+  $('btn-replay').addEventListener('click', () => startScene(E.sceneIdx));
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (e.code === 'Space') { e.preventDefault(); playBtn.click(); }
+    else if (e.code === 'ArrowRight') stepBeat(1);
+    else if (e.code === 'ArrowLeft') stepBeat(-1);
+  });
+
+  /* ---------- 啟動 ---------- */
+  function init() {
+    resize();
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
+    window.addEventListener('resize', resize);
+
+    let si = 0, bj = null, paused = false;
+    const m = /^#?s?(\d+)(?:[b.-](\d+))?/.exec(location.hash || '');
+    if (m) {
+      si = Math.max(0, Math.min(SCENES.length - 1, parseInt(m[1], 10)));
+      if (m[2] != null) { bj = parseInt(m[2], 10); paused = true; }
+    }
+    startScene(si);
+    if (bj != null) {
+      jumpToBeat(bj);
+      if (paused) { E.playing = false; updatePlayBtn(); }
+    }
+    try {
+      const q = new URLSearchParams(location.search);
+      if (q.get('st')) Object.assign(E.st, JSON.parse(q.get('st')));
+      if (q.get('paused') === '1') { E.playing = false; updatePlayBtn(); }
+      if (q.get('sub') === '1') E.subT = 99;
+    } catch (err) { /* ignore */ }
+    window.__film = {
+      E, api, startScene, jumpToBeat, checkGoal, stepBeat,
+      play() { E.playing = true; updatePlayBtn(); },
+      pause() { E.playing = false; updatePlayBtn(); },
+      tick(dt) { update(dt || 0.05); },
+      draw() { draw(); },
+      scenes: SCENES
+    };
+    requestAnimationFrame(frame);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+
+</script>
+</body>
+</html>
