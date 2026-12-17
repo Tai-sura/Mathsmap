@@ -28,6 +28,7 @@ export class TourAudioEngine {
     this.scientificTime = 0;
     this.loadNonce = 0;
     this.voiceEnabled = false;
+    this.speaking = false;
   }
 
   setVoiceEnabled(on) {
@@ -36,6 +37,7 @@ export class TourAudioEngine {
   }
 
   stopSpeech() {
+    this.speaking = false;
     try {
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
@@ -46,6 +48,7 @@ export class TourAudioEngine {
   speakFallback(text, { lang = 'zh', rate = 1 } = {}) {
     if (!this.voiceEnabled || !text) return false;
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      this.speaking = false;
       return false;
     }
     try {
@@ -61,10 +64,24 @@ export class TourAudioEngine {
         const loose = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
         if (exact || loose) u.voice = exact || loose;
       }
+      this.speaking = false;
+      u.onstart = () => { this.speaking = true; };
+      u.onend = () => { this.speaking = false; };
+      u.onerror = () => { this.speaking = false; };
       window.speechSynthesis.speak(u);
       return true;
     } catch (_) {
+      this.speaking = false;
       return false;
+    }
+  }
+
+  isSpeaking() {
+    try {
+      const synthSpeaking = typeof window !== 'undefined' && window.speechSynthesis && window.speechSynthesis.speaking;
+      return Boolean(synthSpeaking || this.speaking);
+    } catch (_) {
+      return Boolean(this.speaking);
     }
   }
 

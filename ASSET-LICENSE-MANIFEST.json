@@ -1,6 +1,6 @@
 {
   "project": "Uni+ 一個點嘅旅程 V2 (HKDSE Interactive Mathematics Journey)",
-  "updatedAt": "2026-12-16",
+  "updatedAt": "2026-12-17",
   "assets": [
     {
       "assetId": "point-journey-v2-core",
@@ -35,6 +35,19 @@
       "modified": false,
       "attributionRequired": false,
       "notes": "Avoids 404 external TTF preloads flagged in Projectile Motion postmortem."
+    },
+    {
+      "assetId": "tutor-ik-gesture-reference",
+      "path": "src/tutorEngine.js",
+      "kind": "algorithmic-reference",
+      "source": "Custom ES5/ES6 implementation inspired by kinematic patterns (2-bone planar IK outsideElbow, 4-stage gesture envelope, eye/head decoupling) from doorlessai/stickman-video-director",
+      "sourceUrl": "https://github.com/doorlessai/stickman-video-director",
+      "license": "MIT",
+      "modified": true,
+      "attributionRequired": true,
+      "attributionText": "Algorithmic patterns inspired by stickman-video-director (MIT License)",
+      "shareAlikeReviewRequired": false,
+      "commercialUseReview": "approved"
     }
   ]
 }

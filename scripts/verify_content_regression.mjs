@@ -26,6 +26,8 @@ const SCAN_FILES = [
   'src/stateManager.js',
   'src/mathmapBridge.js',
   'src/tourAudioEngine.js',
+  'src/tutorEngine.js',
+  'src/tutorCues.js',
   'src/scenes.js',
   'src/app.js',
   'docs/CANTONESE-TOUR-SCRIPTS-MVP.md',

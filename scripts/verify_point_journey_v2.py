@@ -493,6 +493,77 @@ def main():
                 page.keyboard.press("Escape")
                 assert page.locator("#share-modal.open").count() == 0 and page.evaluate("() => window.__sim.getState().stackDepth") == 0
 
+                # 11d. Verify V2.4 Interactive Stick-Figure Tutor, ?tutor=0 Deep Link, Canvas Hits, KeyH/Escape & Captures
+                page.goto(f"{base_url}?s=3&preset=s3-domain&tutor=0&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                t0_st = page.evaluate("() => window.__sim.getState()")
+                assert t0_st["tutorEnabled"] is False, f"?tutor=0 failed: {t0_st}"
+                assert page.get_attribute("#btn-tutor", "aria-pressed") == "false"
+
+                page.click("#btn-tutor")
+                assert page.get_attribute("#btn-tutor", "aria-pressed") == "true"
+                page.wait_for_timeout(120)
+                t1_cue = page.evaluate("() => window.__sim.getTutorCue()")
+                assert t1_cue["cueId"] == "s3-garden-oob" and t1_cue["trap"] is True and t1_cue["mood"] == "warn", f"Unexpected S3 trap cue: {t1_cue}"
+
+                # Real canvas pointer click on stickman hitbox -> level 1, click inside bubble -> level 2, Escape -> 0
+                cbox = page.locator("#screen").bounding_box()
+                assert cbox is not None
+                page.mouse.click(cbox["x"] + 46, cbox["y"] + cbox["height"] - 120)
+                page.wait_for_timeout(120)
+                assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 1, "Canvas click on tutor did not open bubble!"
+                assert_layout_clean(page, f"{browser_name}-tutor-trap-s3")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "21_desktop_tutor_trap_s3.png"))
+                page.mouse.click(cbox["x"] + 150, cbox["y"] + cbox["height"] - 105)
+                page.wait_for_timeout(120)
+                assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 2, "Canvas click inside bubble did not cycle to tip 2!"
+                page.keyboard.press("KeyL")
+                assert page.evaluate("() => document.documentElement.lang") == "en"
+                assert "Tutor: ON" in page.text_content("#btn-tutor")
+                page.keyboard.press("KeyL")
+                assert page.evaluate("() => document.documentElement.lang") == "zh-HK"
+                page.keyboard.press("Escape")
+                assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 0
+
+                # Verify cross-station eureka timer reset on goTo/startScene
+                page.evaluate("() => window.__sim.applyPreset('s3-max')")
+                page.wait_for_timeout(80)
+                page.evaluate("() => window.__sim.goTo(0, 0)")
+                page.wait_for_timeout(80)
+                assert page.evaluate("() => window.__sim.getState().tutorState.mood") != "eureka", "Eureka mood leaked across startScene!"
+
+                page.goto(f"{base_url}?lang=zh&s=7&b=1&preset=s7-vert-tangent&lineKind=vertical&xVert=5&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.keyboard.press("KeyH")
+                page.wait_for_timeout(150)
+                s7_st = page.evaluate("() => window.__sim.getState()")
+                assert s7_st["tutorState"]["mood"] == "eureka" and s7_st["tutorState"]["bubbleLevel"] == 1, f"S7 eureka tutor mismatch: {s7_st}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "22_desktop_tutor_eureka_s7.png"))
+
+                page.goto(f"{base_url}?lang=zh&s=8&preset=s8-obtuse&teacher=1&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                snap8 = page.evaluate("() => window.__sim.clickTutor()")
+                page.wait_for_timeout(150)
+                assert snap8["bubbleLevel"] == 1 and snap8["trap"] is True, f"Teacher S8 prompt card mismatch: {snap8}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "23_desktop_tutor_teacher_s8.png"))
+
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.goto(f"{base_url}?lang=zh&s=3&preset=s3-domain&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.keyboard.press("KeyH")
+                page.wait_for_timeout(150)
+                assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 1
+                assert_layout_clean(page, f"{browser_name}-mobile-tutor-390")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "24_mobile_tutor_390.png"))
+                page.click("#btn-theatre")
+                page.wait_for_timeout(120)
+                assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 0, "Theatre mode must collapse tutor bubble!"
+                check_theatre_metrics(page, browser_name, "390x844-tutor-theatre")
+
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")
                 rm_page = rm_ctx.new_page()

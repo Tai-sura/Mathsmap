@@ -39,6 +39,13 @@ import {
 
 import { QUIZ_BANK } from '../src/mathmapBridge.js';
 import { buildDeepLink, parseDeepLink } from '../src/stateManager.js';
+import {
+  solveTwoBoneArm,
+  gestureEnvelope,
+  computeHeadAngle,
+  computeSmartDodge,
+} from '../src/tutorEngine.js';
+import { resolveTutorCue } from '../src/tutorCues.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_PATH = path.resolve(__dirname, '../src/mathEngine.js');
@@ -71,13 +78,16 @@ defineTest('MAT-001', 'PRECISION_POLICY enum & zero-DOM pure module check', () =
   }
   assert.ok(Object.isFrozen(PRECISION_POLICY), 'PRECISION_POLICY should be frozen');
 
-  const src = fs.readFileSync(ENGINE_PATH, 'utf8');
-  // Strip comments before checking for DOM/browser identifiers
-  const codeOnly = src
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/.*$/gm, '');
-  for (const forbidden of ['window', 'document', 'HTMLElement', 'localStorage', 'navigator']) {
-    assert.ok(!new RegExp(`\\b${forbidden}\\b`).test(codeOnly), `Forbidden DOM reference found: ${forbidden}`);
+  for (const rel of ['../src/mathEngine.js', '../src/tutorEngine.js', '../src/tutorCues.js']) {
+    const filePath = path.resolve(__dirname, rel);
+    const src = fs.readFileSync(filePath, 'utf8');
+    // Strip comments before checking for DOM/browser identifiers
+    const codeOnly = src
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    for (const forbidden of ['window', 'document', 'HTMLElement', 'localStorage', 'navigator']) {
+      assert.ok(!new RegExp(`\\b${forbidden}\\b`).test(codeOnly), `${rel}: forbidden DOM reference found: ${forbidden}`);
+    }
   }
 });
 
@@ -1020,6 +1030,170 @@ defineTest('MAT-039', 'All 15 QUIZ_BANK items include F/NF level, marks, and bil
   }
 });
 
+// MAT-040: Tutor 2-Bone Planar IK geometry, reachability & outsideElbow side discipline
+defineTest('MAT-040', 'solveTwoBoneArm conserves segment lengths, resolves exact targets, and clamps over-reach cleanly', () => {
+  const sh = { x: 40, y: 200 };
+  const target = { x: 56, y: 190 };
+  const resR = solveTwoBoneArm(sh, target, 13, 13, 1);
+  const resL = solveTwoBoneArm(sh, target, 13, 13, -1);
+  assert.equal(resR.clamped, false);
+  approx(Math.hypot(resR.elbow.x - sh.x, resR.elbow.y - sh.y), 13, 1e-6, 'upper bone length');
+  approx(Math.hypot(resR.hand.x - resR.elbow.x, resR.hand.y - resR.elbow.y), 13, 1e-6, 'forearm length');
+  approx(resR.hand.x, target.x, 1e-5, 'reached target x');
+  approx(resR.hand.y, target.y, 1e-5, 'reached target y');
+  assert.ok(resR.elbow.x >= resL.elbow.x, 'bendDir=1 keeps elbow outward/right compared to bendDir=-1');
+
+  const far = solveTwoBoneArm(sh, { x: 250, y: 200 }, 13, 13, 1);
+  assert.equal(far.clamped, true);
+  assert.ok(Math.hypot(far.hand.x - sh.x, far.hand.y - sh.y) < 26.001, 'clamped within total limb reach');
+});
+
+// MAT-041: 4-stage gestureEnvelope & clamped rate-limited computeHeadAngle
+defineTest('MAT-041', 'gestureEnvelope emits smooth anticipation->attack->hold->release->rest and head tracking stays clamped', () => {
+  const gAnt = gestureEnvelope(0.05);
+  assert.equal(gAnt.phase, 'anticipation');
+  assert.equal(gAnt.weight, 0);
+  assert.ok(gAnt.pullBack > 0);
+
+  const gAtk1 = gestureEnvelope(0.13);
+  const gAtk2 = gestureEnvelope(0.19);
+  assert.equal(gAtk1.phase, 'attack');
+  assert.ok(gAtk2.weight > gAtk1.weight, 'attack weight strictly rises');
+
+  const gHold = gestureEnvelope(0.8);
+  assert.equal(gHold.phase, 'hold');
+  assert.equal(gHold.weight, 1);
+
+  const gRel = gestureEnvelope(2.15);
+  assert.equal(gRel.phase, 'release');
+  assert.ok(gRel.weight > 0 && gRel.weight < 1);
+
+  const gRest = gestureEnvelope(3.0);
+  assert.equal(gRest.phase, 'rest');
+  assert.equal(gRest.weight, 0);
+
+  const gSust = gestureEnvelope(5.0, { sustained: true });
+  assert.equal(gSust.phase, 'hold');
+  assert.equal(gSust.weight, 1);
+
+  const angClamped = computeHeadAngle({ x: 40, y: 200 }, { x: 45, y: 600 }, 0, 1.0, { maxDeg: 18, maxDegPerSec: 140 });
+  assert.ok(Math.abs(angClamped) <= 18 + 1e-9, 'head angle stays inside ±18 deg');
+  const angStep = computeHeadAngle({ x: 40, y: 200 }, { x: 400, y: 50 }, 0, 0.01, { maxDeg: 18, maxDegPerSec: 140 });
+  assert.ok(Math.abs(angStep) <= 1.40001, 'rate limiter prevents snapping in single short frame');
+});
+
+// MAT-042: computeSmartDodge reacts smoothly to nearby handles / pointer drag
+defineTest('MAT-042', 'computeSmartDodge steps aside and lowers opacity near bottom-left handles', () => {
+  const base = { x: 46, y: 316 }; // head/torso ~ (46, 280)
+  const far = computeSmartDodge(base, [{ x: 300, y: 120 }], null, { radius: 78 });
+  assert.equal(far.offsetX, 0);
+  assert.equal(far.opacity, 1);
+
+  const near = computeSmartDodge(base, [{ x: 52, y: 284 }], null, { radius: 78 });
+  assert.ok(near.offsetX < 0, 'tutor dodges slightly left away from near handle');
+  assert.ok(near.opacity >= 0.28 && near.opacity < 0.6, 'tutor dims cleanly without disappearing');
+});
+
+// MAT-043: Zero-DOM SSOT resolveTutorCue coverage across S0-S9 and trap detection
+defineTest('MAT-043', 'resolveTutorCue aligns strictly with mathEngine across all 10 stations in zh & en', () => {
+  const s0Trap = resolveTutorCue('s0', { rateA: 60, baseB: 400, rateB: 100, x: 5 }, 'zh', null);
+  assert.equal(s0Trap.cueId, 's0-neg-trap');
+  assert.equal(s0Trap.trap, true);
+  assert.equal(s0Trap.mood, 'warn');
+
+  const s2Wait = resolveTutorCue('s2', { phase: 'q', qChoice: 0 }, 'zh', null);
+  assert.equal(s2Wait.cueId, 's2-q-wait');
+  assert.equal(s2Wait.mood, 'think');
+  assert.equal(s2Wait.trap, false);
+
+  const s2Par = resolveTutorCue('s2', { phase: 'q', qChoice: 1 }, 'en', null);
+  assert.equal(s2Par.cueId, 's2-q-parallel');
+  assert.equal(s2Par.trap, true);
+  assert.equal(s2Par.mood, 'warn');
+
+  const s2Ok = resolveTutorCue('s2', { phase: 'q', qChoice: 2 }, 'zh', null);
+  assert.equal(s2Ok.cueId, 's2-perp-ok');
+  assert.equal(s2Ok.mood, 'eureka');
+  approx(s2Ok.worldTarget.x, 1.2, 1e-6, 'S2 B intersection x');
+  approx(s2Ok.worldTarget.y, 1.6, 1e-6, 'S2 B intersection y');
+
+  const s2Recip = resolveTutorCue('s2', { phase: 'q', qChoice: 3 }, 'en', null);
+  assert.equal(s2Recip.cueId, 's2-q-pos-recip');
+  assert.equal(s2Recip.trap, true);
+  approx(s2Recip.worldTarget.x, 0, 1e-6, 'S2 C intersection x');
+  approx(s2Recip.worldTarget.y, 1, 1e-6, 'S2 C intersection y');
+
+  const s2Trap = resolveTutorCue('s2', { phase: 'perp', m2: -0.5 }, 'zh', null);
+  assert.equal(s2Trap.cueId, 's2-sign-trap');
+  assert.equal(s2Trap.trap, true);
+  approx(s2Trap.worldTarget.x, 0, 1e-6, 'S2 perp trap intersection x');
+  approx(s2Trap.worldTarget.y, 1, 1e-6, 'S2 perp trap intersection y');
+
+  const s3Oob = resolveTutorCue('s3', { phase: 'garden', x: 12.5 }, 'en', null);
+  assert.equal(s3Oob.cueId, 's3-garden-oob');
+  assert.equal(s3Oob.trap, true);
+
+  const s4OrderTrap = resolveTutorCue('s4', { phase: 'order', order: ['up3', 'str2', 'r2'] }, 'zh', null);
+  assert.equal(s4OrderTrap.cueId, 's4-order-trap');
+  assert.equal(s4OrderTrap.trap, true);
+
+  const s5DomainTrap = resolveTutorCue('s5', { dataset: 'exp', sx: 'log', sy: 'log', base: 10 }, 'en', null);
+  assert.equal(s5DomainTrap.cueId, 's5-domain-excluded');
+  assert.equal(s5DomainTrap.trap, true);
+
+  const s7Lead2 = resolveTutorCue('s7', { phase: 'general', leadCoeff: 2, D: -4, E: -6, F: -4 }, 'zh', null);
+  assert.equal(s7Lead2.cueId, 's7-lead2-trap');
+  assert.equal(s7Lead2.trap, true);
+
+  const s7k0 = resolveTutorCue('s7', { phase: 'general', leadCoeff: 0 }, 'zh', null);
+  assert.equal(s7k0.cueId, 's7-k0-trap');
+  assert.equal(s7k0.trap, true);
+
+  const s8Obtuse = resolveTutorCue('s8', { ax: 0, ay: 0, bx: 6, by: 0, cx: -1, cy: 2.5, active: 'H' }, 'en', null);
+  assert.equal(s8Obtuse.trap, true);
+  assert.equal(s8Obtuse.mood, 'warn');
+
+  const s8Equil = resolveTutorCue('s8', { ax: 0, ay: 0, bx: 4, by: 0, cx: 2, cy: 2 * Math.sqrt(3) }, 'zh', null);
+  assert.equal(s8Equil.cueId, 's8-equil');
+  assert.equal(s8Equil.mood, 'eureka');
+
+  const mockHandles = Array.from({ length: 10 }, (_, idx) => ({ id: idx, x: 100 + idx * 40, y: 180 + idx * 5 }));
+  const s9Hover = resolveTutorCue('s9', { selected: 2 }, 'zh', null, { handles: mockHandles, hoverNode: 4 });
+  assert.deepEqual(s9Hover.screenTarget, { x: mockHandles[4].x, y: mockHandles[4].y });
+
+  for (const sid of ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9']) {
+    const cue = resolveTutorCue(sid, {}, 'zh', null, { handles: mockHandles });
+    assert.ok(cue.title?.zh && cue.title?.en, `${sid} missing bilingual title`);
+    assert.equal(cue.hints?.length, 2, `${sid} must provide 2 progressive hints`);
+    assert.ok(cue.hints[0].zh && cue.hints[0].en && cue.hints[1].zh && cue.hints[1].en, `${sid} hints incomplete`);
+    assert.ok(cue.teacherQuestion?.zh && cue.teacherQuestion?.en, `${sid} teacherQuestion incomplete`);
+  }
+});
+
+// MAT-044: Deep Link tutor=0/1 allowlist round-trip
+defineTest('MAT-044', 'Deep link tutor=0/1 allowlist serializes and parses cleanly', () => {
+  const linkOff = buildDeepLink({
+    origin: 'https://unipluseducation.com',
+    pathname: '/mathsmap/',
+    sceneIdx: 3,
+    beatIdx: 1,
+    lang: 'zh',
+    tutor: false,
+    paused: true,
+  });
+  const uOff = new URL(linkOff);
+  assert.equal(uOff.searchParams.get('tutor'), '0');
+  const pOff = parseDeepLink(uOff.search, '', 10);
+  assert.equal(pOff.tutor, false);
+
+  const pOn = parseDeepLink('?s=2&tutor=1', '', 10);
+  assert.equal(pOn.tutor, true);
+
+  const linkDef = buildDeepLink({ origin: 'https://unipluseducation.com', sceneIdx: 0, lang: 'en', tutor: true });
+  const pDef = parseDeepLink(new URL(linkDef).search, '', 10);
+  assert.equal(pDef.tutor, null);
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1034,4 +1208,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 39 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 44 ? 0 : 1);

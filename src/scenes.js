@@ -891,7 +891,7 @@ const S3 = {
       let garden, area;
       if (stacked) {
         garden = { x: 14, y: 58, w: W - 28, h: 96 };
-        area = { x: 38, y: 174, w: W - 58, h: Math.max(120, H - 174 - 54) };
+        area = { x: 38, y: 174, w: W - 58, h: Math.max(120, H - 174 - 78) };
       } else {
         const rightRes = W < 860 ? 16 : 388;
         const gW = W < 860 ? Math.min(220, Math.round(W * 0.34)) : 300;
