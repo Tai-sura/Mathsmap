@@ -127,10 +127,46 @@ export function initApp() {
     if (subEl) subEl.textContent = instant ? s : '';
   }
 
-  function speakNow(text = E.subFull) {
-    if (!E.voiceOn || !text) return;
+  function getTutorVoiceText() {
+    if (!E.sc || !E.st) return '';
+    const handles = Array.isArray(E.sc._handles) ? E.sc._handles : [];
+    const cue = resolveTutorCue(E.sc.id, E.st, E.lang, E.sc._p || null, { handles, hoverNode: E.hoverNode });
+    const title = (cue && cue.title && (cue.title[E.lang] || cue.title.zh)) || '';
+    const hint = (cue && cue.hints && cue.hints[0] && (cue.hints[0][E.lang] || cue.hints[0].zh)) || '';
+    return [title, hint].filter(Boolean).join('. ');
+  }
+
+  function playStationVoice() {
+    if (!E.voiceOn || !E.sc || E.teacherMode) return;
     if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || (shareModal && shareModal.classList.contains('open'))) return;
-    audioEngine.speakFallback(text, { lang: E.lang, rate: E.speed });
+    const trackGroup = E.lang === 'en' ? 'tour_en' : 'tour_zh';
+    audioEngine.playChannel({
+      channel: 'tour',
+      trackGroup,
+      sceneIdx: E.sceneIdx,
+      lang: E.lang,
+      fallbackText: E.subFull || (E.sc.title && (E.sc.title[E.lang] || E.sc.title.zh)) || '',
+      rate: E.speed,
+    });
+  }
+
+  function playTutorVoice() {
+    if (!E.voiceOn || !E.sc) return;
+    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || (shareModal && shareModal.classList.contains('open'))) return;
+    const fallback = getTutorVoiceText();
+    if (E.lang === 'zh') {
+      audioEngine.playChannel({
+        channel: 'tutor',
+        trackGroup: 'tutor_zh',
+        sceneIdx: E.sceneIdx,
+        lang: 'zh',
+        fallbackText: fallback,
+        rate: E.speed,
+      });
+    } else {
+      audioEngine.stop();
+      audioEngine.speakFallback(fallback, { lang: 'en', rate: E.speed });
+    }
   }
 
   function setFeedback(msg, kind) {
@@ -217,7 +253,6 @@ export function initApp() {
     E.waiting = Boolean(b.wait) && !E.teacherMode;
     applySets(b.set || {}, b);
     setSubtitle(b.say || '');
-    speakNow();
     clearFeedback();
     buildControls();
     updateTimeline();
@@ -226,6 +261,7 @@ export function initApp() {
 
   function startScene(i, { resetMastery = false } = {}) {
     i = Math.max(0, Math.min(SCENES.length - 1, i));
+    audioEngine.stop();
     E.sceneIdx = i;
     E.sc = SCENES[i];
     E.st = E.sc.init();
@@ -244,6 +280,7 @@ export function initApp() {
     updateChrome();
     enterBeat(0);
     updatePlayBtn();
+    if (E.voiceOn && E.playing && !E.teacherMode) playStationVoice();
   }
 
   function jumpToBeat(j) {
@@ -289,7 +326,7 @@ export function initApp() {
       E.finished = true;
       E.playing = false;
       E.waiting = false;
-      audioEngine.stopSpeech();
+      audioEngine.stop();
       buildControls(true);
       updatePlayBtn();
     }
@@ -307,7 +344,6 @@ export function initApp() {
     E.goalDone = true;
     tutor.triggerEureka(2.8);
     setSubtitle(it.doneSay || '');
-    speakNow();
     E.t = 0;
     E.durOverride = it.doneDur || 3.4;
     E.st.mood = 'happy';
@@ -562,7 +598,7 @@ export function initApp() {
     updateChrome();
     const b = E.sc && E.sc.beats[E.beatIdx];
     if (b) setSubtitle(b.say || '');
-    if (E.voiceOn && b) speakNow();
+    if (E.voiceOn && !E.teacherMode) playStationVoice();
     buildControls(E.finished);
     updateTimeline();
     renderGlossaryModal();
@@ -589,7 +625,7 @@ export function initApp() {
       stack.push('teacher', { playing: E.playing, waiting: E.waiting });
       E.playing = false;
       E.waiting = false;
-      audioEngine.stopSpeech();
+      audioEngine.stop();
     } else if (!next && E.teacherMode) {
       const snap = stack.pop('teacher');
       if (snap) {
@@ -610,15 +646,18 @@ export function initApp() {
     const next = typeof force === 'boolean' ? force : !E.voiceOn;
     E.voiceOn = next;
     audioEngine.setVoiceEnabled(next);
-    if (next) speakNow();
-    else audioEngine.stopSpeech();
+    if (next) playStationVoice();
+    else audioEngine.stop();
     syncHtmlLang();
   }
 
   function toggleTutor(force) {
     const next = typeof force === 'boolean' ? force : !E.tutorEnabled;
     E.tutorEnabled = next;
-    if (!next) tutor.resetBubble();
+    if (!next) {
+      tutor.resetBubble();
+      if (audioEngine.activeChannel === 'tutor') audioEngine.stop();
+    }
     syncHtmlLang();
     draw();
   }
@@ -638,7 +677,7 @@ export function initApp() {
       });
     }
     E.playing = false;
-    audioEngine.stopSpeech();
+    audioEngine.stop();
     updatePlayBtn();
     renderQuizModal();
     quizModal.classList.add('open');
@@ -970,7 +1009,7 @@ export function initApp() {
       stack.push('glossary', { playing: E.playing });
     }
     E.playing = false;
-    audioEngine.stopSpeech();
+    audioEngine.stop();
     updatePlayBtn();
     renderGlossaryModal();
     glossaryModal.classList.add('open');
@@ -1012,7 +1051,7 @@ export function initApp() {
       stack.push('share', { playing: E.playing });
     }
     E.playing = false;
-    audioEngine.stopSpeech();
+    audioEngine.stop();
     updatePlayBtn();
     E.shareOpts = {
       teacher: E.teacherMode,
@@ -1212,12 +1251,16 @@ export function initApp() {
       const th = tutor.hit(q.x, q.y);
       if (th === 'close') {
         tutor.resetBubble();
+        if (audioEngine.activeChannel === 'tutor') audioEngine.stop();
         draw();
         e.preventDefault();
         return;
       }
       if (th === 'tutor' || th === 'bubble') {
         tutor.cycleBubble(E.teacherMode);
+        const snap = tutor.getSnapshot();
+        if (E.voiceOn && snap.bubbleLevel === 1) playTutorVoice();
+        else if (snap.bubbleLevel === 0 && audioEngine.activeChannel === 'tutor') audioEngine.stop();
         draw();
         e.preventDefault();
         return;
@@ -1331,9 +1374,7 @@ export function initApp() {
     const allowed = [0.5, 1, 1.5, 2];
     const clean = allowed.includes(next) ? next : 1;
     E.speed = clean;
-    if (audioEngine.audio) {
-      try { audioEngine.audio.playbackRate = clean; } catch (_) {}
-    }
+    audioEngine.setPlaybackRate(clean);
     syncHtmlLang();
   }
 
@@ -1356,8 +1397,17 @@ export function initApp() {
   playBtn.addEventListener('click', () => {
     if (E.finished) { startScene(0); return; }
     E.playing = !E.playing;
-    if (E.playing) speakNow();
-    else audioEngine.stopSpeech();
+    if (E.playing) {
+      if (E.voiceOn) {
+        if (audioEngine.audio && !audioEngine.audio.ended && audioEngine.activeChannel !== 'none') {
+          audioEngine.resume();
+        } else {
+          playStationVoice();
+        }
+      }
+    } else {
+      audioEngine.pause();
+    }
     updatePlayBtn();
   });
   if (speedBtn) {
@@ -1409,9 +1459,14 @@ export function initApp() {
       if (shareModal && shareModal.classList.contains('open')) { closeShareModal(); return; }
       if (quizModal.classList.contains('open')) { closeQuizModal({ restore: true }); return; }
       if (glossaryModal.classList.contains('open')) { closeGlossaryModal(); return; }
-      if (E.voiceOn) audioEngine.stopSpeech();
+      if (E.voiceOn) audioEngine.stop();
       if (E.theatreMode) { toggleTheatre(false); return; }
-      if (tutor.isBubbleOpen()) { tutor.resetBubble(); draw(); return; }
+      if (tutor.isBubbleOpen()) {
+        tutor.resetBubble();
+        if (audioEngine.activeChannel === 'tutor') audioEngine.stop();
+        draw();
+        return;
+      }
       if (E.teacherMode) { toggleTeacher(false); return; }
     }
     const tag = (e.target && e.target.tagName) || '';
@@ -1433,6 +1488,9 @@ export function initApp() {
       if (E.theatreMode) return;
       if (!E.tutorEnabled) toggleTutor(true);
       tutor.cycleBubble(E.teacherMode);
+      const snap = tutor.getSnapshot();
+      if (E.voiceOn && snap.bubbleLevel === 1) playTutorVoice();
+      else if (snap.bubbleLevel === 0 && audioEngine.activeChannel === 'tutor') audioEngine.stop();
       draw();
     }
     else if (e.code === 'KeyT') toggleTeacher();
@@ -1448,6 +1506,7 @@ export function initApp() {
   resize();
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
   window.addEventListener('resize', resize);
+  audioEngine.loadManifest('./audio/manifest.json');
 
   const saved = loadProgress(SCENES.map((s) => s.id), QUIZ_BANK.length);
   if (saved) {
@@ -1483,7 +1542,7 @@ export function initApp() {
   if (link.theatre) toggleTheatre(true);
   if (link.tutor === false) toggleTutor(false);
   else if (link.tutor === true) toggleTutor(true);
-  if (link.paused) { E.playing = false; audioEngine.stopSpeech(); E.subT = 99; updatePlayBtn(); }
+  if (link.paused) { E.playing = false; audioEngine.stop(); E.subT = 99; updatePlayBtn(); }
   if (link.subFull) E.subT = 99;
   if (link.quiz) openQuizModal();
   else if (link.glossary) openGlossaryModal();
@@ -1501,6 +1560,7 @@ export function initApp() {
       tutorEnabled: E.tutorEnabled,
       tutorState: tutor.getSnapshot(),
       voiceOn: E.voiceOn,
+      audioState: audioEngine.getAudioState(),
       playing: E.playing,
       speed: E.speed,
       quizFilter: E.quizFilter,
@@ -1525,13 +1585,17 @@ export function initApp() {
     setLanguage: (l) => setLanguage(l),
     setSpeed: (s) => setSpeed(s),
     toggleVoice: (on) => toggleVoice(on),
+    playTutorVoice: () => playTutorVoice(),
     toggleTutor: (on) => toggleTutor(on),
     clickTutor: () => {
       if (E.theatreMode) return tutor.getSnapshot();
       if (!E.tutorEnabled) toggleTutor(true);
       tutor.cycleBubble(E.teacherMode);
+      const snap = tutor.getSnapshot();
+      if (E.voiceOn && snap.bubbleLevel === 1) playTutorVoice();
+      else if (snap.bubbleLevel === 0 && audioEngine.activeChannel === 'tutor') audioEngine.stop();
       draw();
-      return tutor.getSnapshot();
+      return snap;
     },
     getTutorCue: () => (E.sc && E.st
       ? resolveTutorCue(E.sc.id, E.st, E.lang, E.sc._p || null, {
@@ -1600,8 +1664,8 @@ export function initApp() {
     jumpToBeat,
     checkGoal,
     stepBeat,
-    play() { E.playing = true; speakNow(); updatePlayBtn(); },
-    pause() { E.playing = false; audioEngine.stopSpeech(); updatePlayBtn(); },
+    play() { E.playing = true; if (E.voiceOn) playStationVoice(); updatePlayBtn(); },
+    pause() { E.playing = false; audioEngine.pause(); updatePlayBtn(); },
     tick(dt) { update(dt || 0.05, dt || 0.05); },
     draw() { draw(); },
     scenes: SCENES,

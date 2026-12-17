@@ -48,6 +48,18 @@
       "attributionText": "Algorithmic patterns inspired by stickman-video-director (MIT License)",
       "shareAlikeReviewRequired": false,
       "commercialUseReview": "approved"
+    },
+    {
+      "assetId": "point-journey-v2-5-voice-tracks",
+      "path": "audio/manifest.json",
+      "kind": "audio",
+      "source": "Synthesized 30 MP3 tracks (audio/tour_zh/*.mp3, audio/tutor_zh/*.mp3, audio/tour_en/*.mp3) via MiniMax speech-2.8-hd (t2a_v2) using Cantonese_ProfessionalHost（F), Cantonese_ProfessionalHost（M), and English_WiseScholar; resampled via libsoxr to 48 kHz, mastered to -20.5 LUFS (ITU-R BS.1770-4) with -1.5 dBFS ceiling, and encoded at 128 kbps Mono CBR via libmp3lame.",
+      "license": "Proprietary — Uni+ Education",
+      "modified": false,
+      "attributionRequired": true,
+      "attributionText": "Uni+ Education 薈進教育 · V2.5 3-Track Bilingual Voice Tour",
+      "shareAlikeReviewRequired": false,
+      "commercialUseReview": "approved"
     }
   ]
 }
