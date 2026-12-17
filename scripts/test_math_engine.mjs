@@ -33,10 +33,12 @@ import {
   analyzeGeneralCircle,
   intersectCircleGeneralLine,
   analyzeTriangleCentres,
+  footOfPerpendicular,
   checkAspectEqual,
 } from '../src/mathEngine.js';
 
 import { QUIZ_BANK } from '../src/mathmapBridge.js';
+import { buildDeepLink, parseDeepLink } from '../src/stateManager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_PATH = path.resolve(__dirname, '../src/mathEngine.js');
@@ -912,6 +914,112 @@ defineTest('MAT-035', 'SSOT engine verifies HKDSE quiz items q12-q15 without har
   approx(q15.points[0].y, 0);
 });
 
+// MAT-036: footOfPerpendicular oblique, horizontal, obtuse extension & degenerate guards
+defineTest('MAT-036', 'footOfPerpendicular computes exact perpendicular feet and onSegment flags', () => {
+  const f1 = footOfPerpendicular({ x: 3, y: 4 }, { x: 0, y: 0 }, { x: 6, y: 0 });
+  assert.equal(f1.valid, true);
+  approx(f1.x, 3);
+  approx(f1.y, 0);
+  approx(f1.dist, 4);
+  assert.equal(f1.onSegment, true);
+
+  // Oblique segment AB from (0,0) to (4,4): foot of (4,0) is (2,2)
+  const f2 = footOfPerpendicular({ x: 4, y: 0 }, { x: 0, y: 0 }, { x: 4, y: 4 });
+  assert.equal(f2.valid, true);
+  approx(f2.x, 2);
+  approx(f2.y, 2);
+  assert.equal(f2.onSegment, true);
+
+  // Obtuse extension: C(-2.5, 5) onto AB (0,0)->(6,0) drops outside segment at x = -2.5
+  const fOut = footOfPerpendicular({ x: -2.5, y: 5 }, { x: 0, y: 0 }, { x: 6, y: 0 });
+  assert.equal(fOut.valid, true);
+  approx(fOut.x, -2.5);
+  approx(fOut.y, 0);
+  assert.equal(fOut.onSegment, false);
+
+  const fDeg = footOfPerpendicular({ x: 1, y: 1 }, { x: 2, y: 3 }, { x: 2, y: 3 });
+  assert.equal(fDeg.valid, false);
+  assert.equal(fDeg.reason, 'degenerate_segment');
+});
+
+// MAT-037: Triangle four centres verified with footOfPerpendicular (I equal dist r, H altitudes perpendicular)
+defineTest('MAT-037', 'Triangle centres match footOfPerpendicular distances (I) and orthogonality (H)', () => {
+  const A = { x: 0, y: 0 }, B = { x: 6, y: 0 }, C = { x: -2.5, y: 5 };
+  const t = analyzeTriangleCentres(A, B, C);
+  assert.equal(t.valid, true);
+  assert.equal(t.triangleType, 'obtuse');
+
+  for (const [P, Q] of [[A, B], [B, C], [C, A]]) {
+    const fi = footOfPerpendicular(t.I, P, Q);
+    assert.equal(fi.valid, true);
+    approx(fi.dist, t.r, 1e-8, 'Incentre distance to side equals r');
+    assert.equal(fi.onSegment, true);
+  }
+
+  const fA = footOfPerpendicular(A, B, C);
+  const fB = footOfPerpendicular(B, A, C);
+  const dotHA = (t.H.x - fA.x) * (C.x - B.x) + (t.H.y - fA.y) * (C.y - B.y);
+  const dotHB = (t.H.x - fB.x) * (C.x - A.x) + (t.H.y - fB.y) * (C.y - A.y);
+  approx(dotHA, 0, 1e-7, 'Altitude through A orthogonal to BC');
+  approx(dotHB, 0, 1e-7, 'Altitude through B orthogonal to AC');
+});
+
+// MAT-038: buildDeepLink -> parseDeepLink lossless round-trip for V2.3 params
+defineTest('MAT-038', 'buildDeepLink and parseDeepLink preserve preset, base, construct, selected, euler & speed', () => {
+  const built = buildDeepLink({
+    origin: 'https://tai-sura.github.io',
+    pathname: '/Mathsmap/',
+    sceneIdx: 8,
+    beatIdx: 0,
+    lang: 'en',
+    teacher: true,
+    theatre: false,
+    paused: true,
+    speed: 1.5,
+    st: {
+      activePreset: 's8-obtuse',
+      phase: 'construct',
+      active: 'H',
+      constrStep: 4,
+      euler: 0,
+      selected: 3,
+      base: 2,
+    },
+  });
+  const url = new URL(built);
+  const parsed = parseDeepLink(url.search, '', 10);
+  assert.equal(parsed.sceneIdx, 8);
+  assert.equal(parsed.beatIdx, 0);
+  assert.equal(parsed.lang, 'en');
+  assert.equal(parsed.preset, 's8-obtuse');
+  assert.equal(parsed.teacher, true);
+  assert.equal(parsed.paused, true);
+  assert.equal(parsed.speed, 1.5);
+  assert.equal(parsed.stateOverrides.phase, 'construct');
+  assert.equal(parsed.stateOverrides.active, 'H');
+  assert.equal(parsed.stateOverrides.constrStep, 4);
+  assert.equal(parsed.stateOverrides.euler, 0);
+  assert.equal(parsed.stateOverrides.selected, 3);
+  assert.equal(parsed.stateOverrides.base, 2);
+
+  // Invalid base like 7 coerces cleanly to 10; invalid speed ignored
+  const badParsed = parseDeepLink('?base=7&speed=9&euler=2', '', 10);
+  assert.equal(badParsed.stateOverrides.base, 10);
+  assert.equal(badParsed.stateOverrides.euler, 1);
+  assert.equal(badParsed.speed, null);
+});
+
+// MAT-039: QUIZ_BANK V2.3 HKDSE marking metadata completeness
+defineTest('MAT-039', 'All 15 QUIZ_BANK items include F/NF level, marks, and bilingual markingPoints', () => {
+  assert.equal(QUIZ_BANK.length, 15);
+  for (const item of QUIZ_BANK) {
+    assert.ok(item.level === 'F' || item.level === 'NF', `${item.id} invalid level`);
+    assert.ok(typeof item.marks === 'string' && item.marks.length > 0, `${item.id} missing marks`);
+    assert.ok(Array.isArray(item.markingPoints?.zh) && item.markingPoints.zh.length >= 2, `${item.id} missing zh markingPoints`);
+    assert.ok(Array.isArray(item.markingPoints?.en) && item.markingPoints.en.length >= 2, `${item.id} missing en markingPoints`);
+  }
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -926,4 +1034,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 35 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 39 ? 0 : 1);
