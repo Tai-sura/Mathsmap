@@ -1492,6 +1492,24 @@ export function analyzeTriangleCentres(A, B, C) {
   };
 }
 
+export function footOfPerpendicular(P, A, B) {
+  if (!P || !A || !B || ![P.x, P.y, A.x, A.y, B.x, B.y].every(Number.isFinite)) {
+    return { valid: false, reason: 'invalid_coordinates' };
+  }
+  const dx = B.x - A.x;
+  const dy = B.y - A.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < EPS * EPS) {
+    return { valid: false, reason: 'degenerate_segment' };
+  }
+  const t = ((P.x - A.x) * dx + (P.y - A.y) * dy) / lenSq;
+  const x = cleanZero(A.x + t * dx);
+  const y = cleanZero(A.y + t * dy);
+  const dist = Math.hypot(P.x - x, P.y - y);
+  const onSegment = t >= -1e-9 && t <= 1 + 1e-9;
+  return { valid: true, x, y, t, dist, onSegment };
+}
+
 /* ============================================================================
  * 10. Equal-Aspect Geometric Plot Guard (MAT-029)
  * ============================================================================ */

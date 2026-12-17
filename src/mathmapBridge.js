@@ -5,19 +5,29 @@
 
 export const UI_TEXT = {
   zh: {
-    brandTitle: '一個點嘅旅程 · V2 互動數學之旅',
+    brandTitle: '一個點嘅旅程 · V2.3 互動數學之旅',
     brandSub: '由聯立方程到三角形四心 · HKDSE 必修課程',
-    hint: '圖上拖點 · 下方滑桿／預設 · 空格＝播放／暫停 · ← →＝上一句／下一句 · Esc＝還原',
+    hint: '圖上拖點 · 下方滑桿／預設 · 空格＝播放／暫停 · ← →＝上一句／下一句 · T/L/R/0–9＝快捷鍵 · Esc＝還原',
     langBtn: 'EN',
     theatreEnter: '劇院模式',
     theatreExit: '退出劇院',
     teacherOn: '教師模式：開',
     teacherOff: '教師模式',
+    voiceOn: '粵語朗讀：開',
+    voiceOff: '粵語朗讀：關',
     glossaryBtn: '雙語詞彙／真題',
     quizBtn: 'DSE 小測 (15)',
     resetBtn: '重設本站',
-    shareBtn: '複製教案連結',
+    shareBtn: '分享／嵌入',
     copied: '已複製深連結！',
+    shareTitle: '分享教案深連結與嵌入碼',
+    shareCopyLink: '複製教案連結',
+    shareCopyEmbed: '複製 Squarespace 嵌入碼',
+    shareCopiedEmbed: '已複製 <iframe> 嵌入碼！',
+    shareOptTeacher: '教師提問模式（隱藏提示與答案）',
+    shareOptPaused: '開啟時暫停於目前畫面',
+    shareOptTheatre: '手機劇院模式開啟',
+    shareClose: '關閉',
     tryTag: '你試',
     skipBtn: '跳過',
     prevScene: '上一站',
@@ -40,12 +50,21 @@ export const UI_TEXT = {
     quizClose: '關閉並還原',
     resetProgressBtn: '重設進度',
     resetProgressDone: '已清除已儲存的學習進度與答題紀錄！',
+    quizFilterAll: '全部',
+    quizFilterWrong: '只看錯題',
+    quizFilterTodo: '未作答',
+    quizReportBtn: '成績診斷',
+    quizBackBtn: '返回作答',
+    quizRetryWrong: '只重做錯題',
+    quizMarkingLabel: 'HKDSE 評分要點',
+    quizNoWrong: '目前沒有錯題！表現出色！',
+    quizNoTodo: '全部 15 題已作答完成！',
     speedLabel: '播放速度',
     filterAll: '全部 (9)',
     filterF: '基礎課程 (F)',
     filterNF: '非基礎課程 (NF)',
     jumpStationShort: '查看本站',
-    footerHtmlPrefix: 'Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.2（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 ',
+    footerHtmlPrefix: 'Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.3（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 ',
     footerBaselineLink: '一個點嘅旅程.html',
     footerSuffix: '）',
     telemetryTitle: '即時公式與數值',
@@ -64,19 +83,29 @@ export const UI_TEXT = {
     routesTitle: '溫習路線 (R1–R4)',
   },
   en: {
-    brandTitle: "A Point's Journey · V2 Interactive Maths",
+    brandTitle: "A Point's Journey · V2.3 Interactive Maths",
     brandSub: 'From Simultaneous Equations to Four Centres · HKDSE Compulsory',
-    hint: 'Drag points · Sliders / Presets · Space = Play/Pause · ← → = Step · Esc = Restore',
+    hint: 'Drag points · Sliders / Presets · Space = Play/Pause · ← → = Step · T/L/R/0–9 = Shortcuts · Esc = Restore',
     langBtn: '繁中',
     theatreEnter: 'Theatre',
     theatreExit: 'Exit',
     teacherOn: 'Teacher: ON',
     teacherOff: 'Teacher Mode',
+    voiceOn: 'Voice: ON',
+    voiceOff: 'Voice: OFF',
     glossaryBtn: 'Glossary / Papers',
     quizBtn: 'DSE Quiz (15)',
     resetBtn: 'Reset Station',
-    shareBtn: 'Copy Lesson Link',
+    shareBtn: 'Share / Embed',
     copied: 'Deep Link Copied!',
+    shareTitle: 'Share Lesson Link & Embed',
+    shareCopyLink: 'Copy Lesson Link',
+    shareCopyEmbed: 'Copy Squarespace <iframe>',
+    shareCopiedEmbed: 'Embed <iframe> Copied!',
+    shareOptTeacher: 'Teacher Mode (hide hints & answers)',
+    shareOptPaused: 'Start paused on this frame',
+    shareOptTheatre: 'Open in Mobile Theatre Mode',
+    shareClose: 'Close',
     tryTag: 'TRY',
     skipBtn: 'Skip',
     prevScene: 'Prev Station',
@@ -99,12 +128,21 @@ export const UI_TEXT = {
     quizClose: 'Close & Restore',
     resetProgressBtn: 'Reset Progress',
     resetProgressDone: 'Saved mastery & quiz progress cleared!',
+    quizFilterAll: 'All',
+    quizFilterWrong: 'Mistakes',
+    quizFilterTodo: 'Unanswered',
+    quizReportBtn: 'Diagnostic Report',
+    quizBackBtn: 'Back to Quiz',
+    quizRetryWrong: 'Retry Mistakes',
+    quizMarkingLabel: 'HKDSE Marking Points',
+    quizNoWrong: 'Zero mistakes so far — great work!',
+    quizNoTodo: 'All 15 questions answered!',
     speedLabel: 'Playback Speed',
     filterAll: 'All (9)',
     filterF: 'Foundation (F)',
     filterNF: 'Non-Foundation (NF)',
     jumpStationShort: 'Open Station',
-    footerHtmlPrefix: "Uni+ Education · A Point's Journey V2.2 (Integrated with Tai-sura/MATHMAP · Original V1 baseline kept at ",
+    footerHtmlPrefix: "Uni+ Education · A Point's Journey V2.3 (Integrated with Tai-sura/MATHMAP · Original V1 baseline kept at ",
     footerBaselineLink: '一個點嘅旅程.html',
     footerSuffix: ')',
     telemetryTitle: 'Live Formula & Telemetry',
@@ -239,6 +277,8 @@ export const QUIZ_BANK = [
     stationIdx: 2,
     beatIdx: 3,
     presetId: 's2-perp',
+    level: 'F',
+    marks: 'P2 MC · 1A',
     zh: {
       q: '站 1（直線）：已知直線 L₁：2x − y + 3 = 0，邊一條直線與 L₁ 互相垂直？',
       opts: ['2x + y − 1 = 0', 'x + 2y − 4 = 0', 'x − 2y + 4 = 0', '4x − 2y + 5 = 0'],
@@ -249,6 +289,10 @@ export const QUIZ_BANK = [
       opts: ['2x + y − 1 = 0', 'x + 2y − 4 = 0', 'x − 2y + 4 = 0', '4x − 2y + 5 = 0'],
       explain: 'L₁ has slope m₁ = 2, so perpendicular slope m₂ = −1/2, matching x + 2y − 4 = 0 (NOT m = −2!).',
     },
+    markingPoints: {
+      zh: ['1M: 由一般式求得 m₁ = 2，再用 m₁m₂ = −1 得 m₂ = −1/2', '1A: 配對 x + 2y − 4 = 0（避開錯用 −m₁ = −2 的選項 A）'],
+      en: ['1M: Find m₁ = 2 and apply m₁m₂ = −1 to get m₂ = −1/2', '1A: Match x + 2y − 4 = 0 (avoid sign-flip trap m = −2)'],
+    },
     ans: 1,
   },
   {
@@ -257,6 +301,8 @@ export const QUIZ_BANK = [
     stationIdx: 1,
     beatIdx: 1,
     presetId: 's1-coincident',
+    level: 'F',
+    marks: 'P1 · 1M+1A',
     zh: {
       q: '序幕（聯立）：若兩條直線一般式為 ax + 3y = 6 及 4x + 6y = 12 擁有無限多個交點（重合），則 a 等於幾多？',
       opts: ['a = 1', 'a = 2', 'a = 6', '任何實數'],
@@ -267,6 +313,10 @@ export const QUIZ_BANK = [
       opts: ['a = 1', 'a = 2', 'a = 6', 'Any real number'],
       explain: 'Both slopes AND constant ratio must match: a/4 = 3/6 = 6/12 = 1/2 ⇒ a = 2.',
     },
+    markingPoints: {
+      zh: ['1M: 列出重合條件係數比相等 A₁/A₂ = B₁/B₂ = C₁/C₂（或轉斜截式比較 m 與 c）', '1A: a/4 = 3/6 = 6/12 ⇒ a = 2'],
+      en: ['1M: Set equal ratios A₁/A₂ = B₁/B₂ = C₁/C₂ for coincident lines', '1A: a/4 = 3/6 = 6/12 ⇒ a = 2'],
+    },
     ans: 1,
   },
   {
@@ -275,6 +325,8 @@ export const QUIZ_BANK = [
     stationIdx: 3,
     beatIdx: 2,
     presetId: 's3-vertex',
+    level: 'F',
+    marks: 'P2 MC · 1A',
     zh: {
       q: '站 2（二次）：拋物線 y = −2(x + 3)² + 7 的頂點坐標及開口方向分別為？',
       opts: ['(3, 7)，開口向上', '(−3, 7)，開口向下', '(−3, −7)，開口向下', '(3, −7)，開口向上'],
@@ -285,6 +337,10 @@ export const QUIZ_BANK = [
       opts: ['(3, 7), upwards', '(−3, 7), downwards', '(−3, −7), downwards', '(3, −7), upwards'],
       explain: 'Matching a(x−h)²+k gives a = −2 < 0 (opens downwards) and vertex (h, k) = (−3, 7).',
     },
+    markingPoints: {
+      zh: ['1M: 改寫為 y = −2(x − (−3))² + 7 讀出 h = −3, k = 7', '1A: a = −2 < 0 故開口向下，頂點 (−3, 7)'],
+      en: ['1M: Rewrite as y = −2(x − (−3))² + 7 to identify vertex (−3, 7)', '1A: a = −2 < 0 gives downward opening'],
+    },
     ans: 1,
   },
   {
@@ -293,6 +349,8 @@ export const QUIZ_BANK = [
     stationIdx: 4,
     beatIdx: 1,
     presetId: 's4-asym',
+    level: 'NF',
+    marks: 'P2 MC · 1A',
     zh: {
       q: '站 3（變換 · NF）：點樣由 y = f(x) 變換得到 y = f(2x − 6)？',
       opts: ['水平放大 2 倍再左移 6', '水平縮為一半再右移 6', '水平縮為一半再右移 3', '沿 y 軸反射再右移 3'],
@@ -303,6 +361,10 @@ export const QUIZ_BANK = [
       opts: ['Stretch horizontally 2× then left 6', 'Shrink to 1/2 horizontally then right 6', 'Shrink to 1/2 horizontally then right 3', 'Reflect in y-axis then right 3'],
       explain: 'Factor out 2 first: f(2x − 6) = f(2(x − 3)) ⇒ horizontal shrink by 1/2, then shift RIGHT 3 units!',
     },
+    markingPoints: {
+      zh: ['1M: 先抽取水平縮放係數 2：f(2x − 6) = f(2(x − 3))', '1A: 正確判讀水平縮為 1/2 及向右移 3（非右移 6）'],
+      en: ['1M: Factor horizontal coefficient 2: f(2x − 6) = f(2(x − 3))', '1A: Identify 1/2 horizontal compression and right shift 3'],
+    },
     ans: 2,
   },
   {
@@ -311,6 +373,8 @@ export const QUIZ_BANK = [
     stationIdx: 5,
     beatIdx: 0,
     presetId: 's5-loglog',
+    level: 'NF',
+    marks: 'P1 · 1M+1A',
     zh: {
       q: '站 4（對數 · NF）：若 log₂ y 對 log₂ x 的直線圖斜率為 3、且縱截距為 2，則 y 與 x 的關係式為？',
       opts: ['y = 2x³', 'y = 100x³', 'y = 4x³', 'y = 3x²'],
@@ -321,6 +385,10 @@ export const QUIZ_BANK = [
       opts: ['y = 2x³', 'y = 100x³', 'y = 4x³', 'y = 3x²'],
       explain: 'Watch the base 2! Intercept 2 gives log₂ k = 2 ⇒ k = 2² = 4 (not 10²!), so y = 4x³.',
     },
+    markingPoints: {
+      zh: ['1M: 寫出直線方程 log₂ y = 3 log₂ x + 2', '1A: 用底數 2 反解截距 k = 2² = 4，得 y = 4x³'],
+      en: ['1M: Form linear relation log₂ y = 3 log₂ x + 2', '1A: Convert intercept with base 2: k = 2² = 4 ⇒ y = 4x³'],
+    },
     ans: 2,
   },
   {
@@ -329,6 +397,8 @@ export const QUIZ_BANK = [
     stationIdx: 6,
     beatIdx: 1,
     presetId: 's6-angle',
+    level: 'NF',
+    marks: 'P2 MC · 1A',
     zh: {
       q: '站 5（軌跡 · NF）：某動點 P 與兩條「相交直線」L₁ 及 L₂ 保持相等距離，P 的軌跡為何？',
       opts: ['一條垂直平分線', '一對互相垂直的角平分線', '一個圓形', '兩條平行線'],
@@ -339,6 +409,10 @@ export const QUIZ_BANK = [
       opts: ['One perpendicular bisector', 'A pair of perpendicular angle bisectors', 'A circle', 'Two parallel lines'],
       explain: 'Intersecting lines create two pairs of vertically opposite angles ⇒ TWO perpendicular angle bisectors.',
     },
+    markingPoints: {
+      zh: ['1M: 辨識相交兩線形成兩組互補對頂角', '1A: 必產生一對（兩條）互相垂直的角平分線'],
+      en: ['1M: Recognize two pairs of vertically opposite angles at intersection', '1A: Locus is a pair of perpendicular angle bisectors'],
+    },
     ans: 1,
   },
   {
@@ -347,6 +421,8 @@ export const QUIZ_BANK = [
     stationIdx: 7,
     beatIdx: 0,
     presetId: 's7-lead2',
+    level: 'NF',
+    marks: 'P1 · 1M+1A',
     zh: {
       q: '站 6（圓 · NF）：求圓 2x² + 2y² − 8x + 12y − 10 = 0 的圓心坐標。',
       opts: ['(4, −6)', '(2, −3)', '(−2, 3)', '(−4, 6)'],
@@ -357,6 +433,10 @@ export const QUIZ_BANK = [
       opts: ['(4, −6)', '(2, −3)', '(−2, 3)', '(−4, 6)'],
       explain: 'Divide by 2 first: x² + y² − 4x + 6y − 5 = 0 ⇒ Centre = (2, −3).',
     },
+    markingPoints: {
+      zh: ['1M: 先將全式除以首項係數 2，化為 x² + y² − 4x + 6y − 5 = 0', '1A: 套用圓心 (−D/2, −E/2) = (2, −3)'],
+      en: ['1M: Divide through by leading coefficient 2 first', '1A: Read centre (−D/2, −E/2) = (2, −3)'],
+    },
     ans: 1,
   },
   {
@@ -365,6 +445,8 @@ export const QUIZ_BANK = [
     stationIdx: 8,
     beatIdx: 0,
     presetId: 's8-obtuse',
+    level: 'NF',
+    marks: 'P2 MC · 1A',
     zh: {
       q: '站 7（四心 · NF）：在一個鈍角三角形中，邊幾顆「心」必定落於三角形外部？',
       opts: ['外心與內心', '外心與垂心', '重心與垂心', '四心全在形內'],
@@ -375,6 +457,10 @@ export const QUIZ_BANK = [
       opts: ['Circumcentre & Incentre', 'Circumcentre & Orthocentre', 'Centroid & Orthocentre', 'All four lie inside'],
       explain: 'Circumcentre O and Orthocentre H lie outside every obtuse triangle, while Incentre I and Centroid G always remain inside.',
     },
+    markingPoints: {
+      zh: ['1M: 區分形內組 (I 內切圓心, G 平均頂點) 與出界組 (O, H)', '1A: 確認鈍角 △ 中 O 與 H 必同時位於形外'],
+      en: ['1M: Separate always-inside (I, G) from potentially-outside centres', '1A: Both Circumcentre O & Orthocentre H lie outside obtuse △'],
+    },
     ans: 1,
   },
   {
@@ -384,6 +470,8 @@ export const QUIZ_BANK = [
     beatIdx: 1,
     presetId: 's6-parallel',
     sourceBadge: '2019 DSE P2 Q26 (68%)',
+    level: 'NF',
+    marks: 'P2 MC · 1A',
     zh: {
       q: '站 5 [2019 P2 Q26 · 68%]：已知直線 L 為 5x − 7y − 14 = 0。動點 P 與 L 保持固定垂直距離 3，P 的軌跡是？',
       opts: ['一個扇形', '一個正方形', '一條拋物線', '一對平行線'],
@@ -394,6 +482,10 @@ export const QUIZ_BANK = [
       opts: ['A sector', 'A square', 'A parabola', 'A pair of parallel straight lines'],
       explain: 'Points at fixed distance 3 from line L lie on two parallel lines, one on each side of L.',
     },
+    markingPoints: {
+      zh: ['1M: 理解「到定直線固定距離」包含直線兩側', '1A: 選出「一對平行線」'],
+      en: ['1M: Account for both sides of fixed line L', '1A: Select a pair of parallel straight lines'],
+    },
     ans: 3,
   },
   {
@@ -403,6 +495,8 @@ export const QUIZ_BANK = [
     beatIdx: 1,
     presetId: 's6-bisector',
     sourceBadge: '2018 DSE P2 Q25 (41%)',
+    level: 'NF',
+    marks: 'P2 MC · 1M+1A',
     zh: {
       q: '站 5 [2018 P2 Q25 · 41%]：兩平行線 L₁: 3x − y + 7 = 0 及 L₂: 12x − 4y − 11 = 0。P 與 L₁ 及 L₂ 等距，求軌跡方程。',
       opts: ['8x − 24y − 17 = 0', '8x − 24y + 17 = 0', '24x − 8y − 17 = 0', '24x − 8y + 17 = 0'],
@@ -413,6 +507,10 @@ export const QUIZ_BANK = [
       opts: ['8x − 24y − 17 = 0', '8x − 24y + 17 = 0', '24x − 8y − 17 = 0', '24x − 8y + 17 = 0'],
       explain: 'Align coefficients first: L₁×4 gives 12x−4y+28=0. Mid-line averages constants: (28−11)/2 = 17/2 ⇒ 24x − 8y + 17 = 0.',
     },
+    markingPoints: {
+      zh: ['1M: 將 L₁ 乘 4 對齊 (A, B) = (12, −4) 後取常數平均 (28 + (−11))/2', '1A: 化簡得 24x − 8y + 17 = 0'],
+      en: ['1M: Scale L₁ by 4 to align (12, −4), then average constant terms', '1A: Simplify to 24x − 8y + 17 = 0'],
+    },
     ans: 3,
   },
   {
@@ -422,6 +520,8 @@ export const QUIZ_BANK = [
     beatIdx: 1,
     presetId: 's6-circle',
     sourceBadge: '2021 DSE P2 Q25 (36%)',
+    level: 'NF',
+    marks: 'P2 MC · 1M+1A',
     zh: {
       q: '站 5 [2021 P2 Q25 · 36%]：已知 M(5, 7) 及 N(6, 8)。動點 P 滿足 PM = MN，求 P 的軌跡方程。',
       opts: ['x − y + 2 = 0', 'x + y − 13 = 0', 'x² + y² − 10x − 14y + 72 = 0', 'x² + y² − 12x − 16y + 98 = 0'],
@@ -432,6 +532,10 @@ export const QUIZ_BANK = [
       opts: ['x − y + 2 = 0', 'x + y − 13 = 0', 'x² + y² − 10x − 14y + 72 = 0', 'x² + y² − 12x − 16y + 98 = 0'],
       explain: 'MN = √2 is constant, so PM = √2 gives a circle centred at M(5, 7) with radius √2: (x−5)²+(y−7)² = 2.',
     },
+    markingPoints: {
+      zh: ['1M: 計算定長 MN² = (6−5)² + (8−7)² = 2，列 (x−5)² + (y−7)² = 2', '1A: 展開得一般式 x² + y² − 10x − 14y + 72 = 0'],
+      en: ['1M: Compute constant radius² = 2 and write (x−5)² + (y−7)² = 2', '1A: Expand to x² + y² − 10x − 14y + 72 = 0'],
+    },
     ans: 2,
   },
   {
@@ -440,6 +544,8 @@ export const QUIZ_BANK = [
     stationIdx: 0,
     beatIdx: 2,
     presetId: 's0-neg',
+    level: 'F',
+    marks: 'P1 · 1M+1A',
     zh: {
       q: '開場（聯立與實物定義域）：方案 A 為 y = 60x，方案 B 為 y = 200 + 100x（數據用量 x ≥ 0 GB）。兩方案有幾多個實際打和點？',
       opts: ['1 個（x = 5 GB）', '0 個（代數交點 x = −5 < 0 不適用）', '無限多個', '1 個（x = 20 GB）'],
@@ -450,6 +556,10 @@ export const QUIZ_BANK = [
       opts: ['1 point (x = 5 GB)', '0 points (algebraic x = −5 < 0 is invalid)', 'Infinitely many', '1 point (x = 20 GB)'],
       explain: 'Solving 60x = 200 + 100x gives x = −5, which violates the practical domain x ≥ 0. Hence Plan A and B never tie in real usage!',
     },
+    markingPoints: {
+      zh: ['1M: 解 60x = 200 + 100x 得代數根 x = −5', '1A: 因實際用量須 x ≥ 0 捨去負根，結論 0 個實際打和點'],
+      en: ['1M: Solve 60x = 200 + 100x ⇒ x = −5', '1A: Reject negative root under x ≥ 0 domain ⇒ 0 practical tie points'],
+    },
     ans: 1,
   },
   {
@@ -458,6 +568,8 @@ export const QUIZ_BANK = [
     stationIdx: 5,
     beatIdx: 0,
     presetId: 's5-exp-semilog',
+    level: 'NF',
+    marks: 'P1 · 1M+1A',
     zh: {
       q: '站 4（指數對數直線化 · NF）：將指數關係 y = 3 · 2ˣ 轉換為「log₁₀ y 對 x」直線圖時，所得直線的斜率與縱截距分別為？',
       opts: ['斜率 = 3、截距 = log₁₀ 2', '斜率 = 2、截距 = 3', '斜率 = log₁₀ 2、截距 = log₁₀ 3', '必須畫 log y 對 log x 先成直線'],
@@ -468,6 +580,10 @@ export const QUIZ_BANK = [
       opts: ['Slope = 3, intercept = log₁₀ 2', 'Slope = 2, intercept = 3', 'Slope = log₁₀ 2, intercept = log₁₀ 3', 'Must plot log y vs log x instead'],
       explain: 'Taking log₁₀ gives log₁₀ y = (log₁₀ 2)x + log₁₀ 3. Semi-log (log y vs x) linearizes y = k·aˣ (and x = 0 is valid!).',
     },
+    markingPoints: {
+      zh: ['1M: 兩邊取常對數 log₁₀ y = log₁₀ 3 + x log₁₀ 2', '1A: 讀出斜率 = log₁₀ 2、截距 = log₁₀ 3'],
+      en: ['1M: Take log₁₀ on both sides: log₁₀ y = (log₁₀ 2)x + log₁₀ 3', '1A: Identify slope = log₁₀ 2 and intercept = log₁₀ 3'],
+    },
     ans: 2,
   },
   {
@@ -476,6 +592,8 @@ export const QUIZ_BANK = [
     stationIdx: 6,
     beatIdx: 1,
     presetId: 's6-parallel',
+    level: 'NF',
+    marks: 'P1 · 1M+1A',
     zh: {
       q: '站 5（軌跡 · NF）：動點 P 與水平線 y = 2 恆保持固定距離 2，P 的軌跡方程為？',
       opts: ['只有 y = 4', 'y = 4 及 y = 0（兩條平行線）', 'x = 2 及 x = −2', 'y = 2'],
@@ -486,6 +604,10 @@ export const QUIZ_BANK = [
       opts: ['y = 4 only', 'y = 4 and y = 0 (two parallel lines)', 'x = 2 and x = −2', 'y = 2'],
       explain: '|y − 2| = 2 gives y − 2 = ±2, producing TWO parallel horizontal lines: y = 4 above and y = 0 below.',
     },
+    markingPoints: {
+      zh: ['1M: 建立距離方程 |y − 2| = 2（顧及 ±2 兩側）', '1A: 完整寫出 y = 4 及 y = 0'],
+      en: ['1M: Form distance condition |y − 2| = 2 for both sides', '1A: State both equations y = 4 and y = 0'],
+    },
     ans: 1,
   },
   {
@@ -494,6 +616,8 @@ export const QUIZ_BANK = [
     stationIdx: 7,
     beatIdx: 1,
     presetId: 's7-vert-tangent',
+    level: 'NF',
+    marks: 'P1 · 1M+1A',
     zh: {
       q: '站 6（圓與垂直切線 · NF）：已知圓 x² + y² = 25，考慮垂直線 x = 5。以下邊項正確描述兩者關係？',
       opts: ['割線（2 個交點）', '垂直線斜率無定義，故必不相交', '相切於 (5, 0)（圓心距離 d = r = 5）', '外離（0 個交點）'],
@@ -503,6 +627,10 @@ export const QUIZ_BANK = [
       q: 'Station 6 (Circle & Vertical Tangent · NF): For circle x² + y² = 25 and vertical line x = 5, which statement holds?',
       opts: ['Secant (2 intersections)', 'Vertical slope is undefined so no intersection', 'Tangent at (5, 0) since distance d = r = 5', 'External (0 intersections)'],
       explain: 'General-form / distance test works even without slope m: d = |0 − 5| = 5 = r, giving unique point of contact (5, 0).',
+    },
+    markingPoints: {
+      zh: ['1M: 計算圓心 (0,0) 至 x = 5 的垂直距離 d = 5 = r（或代入 x = 5 得 y² = 0）', '1A: 判別為相切且切點為 (5, 0)'],
+      en: ['1M: Compute centre-to-line distance d = 5 = r (or sub x = 5 ⇒ y² = 0)', '1A: Conclude tangent with point of contact (5, 0)'],
     },
     ans: 2,
   },

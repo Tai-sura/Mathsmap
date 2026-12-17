@@ -86,6 +86,9 @@ const NUMERIC_ALLOWLIST = {
   cx: [-8, 14],
   cy: [-8, 14],
   constrStep: [0, 7],
+  base: [2, 10],
+  selected: [1, 4],
+  euler: [0, 1],
 };
 
 const ENUM_ALLOWLIST = {
@@ -183,6 +186,7 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
     subFull: false,
     quiz: false,
     glossary: false,
+    speed: null,
     stateOverrides: {},
   };
 
@@ -211,6 +215,11 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
   const preset = q.get('preset');
   if (preset && /^[a-z0-9_-]{2,40}$/i.test(preset)) out.preset = preset;
 
+  if (q.has('speed')) {
+    const sp = Number(q.get('speed'));
+    if (sp === 0.5 || sp === 1 || sp === 1.5 || sp === 2) out.speed = sp;
+  }
+
   if (q.get('teacher') === '1') out.teacher = true;
   if (q.get('theatre') === '1') out.theatre = true;
   if (q.get('paused') === '1') out.paused = true;
@@ -222,7 +231,13 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
     if (!q.has(key)) continue;
     const val = Number(q.get(key));
     if (Number.isFinite(val)) {
-      out.stateOverrides[key] = Math.max(min, Math.min(max, val));
+      let clamped = Math.max(min, Math.min(max, val));
+      if (key === 'base') clamped = clamped === 2 ? 2 : 10;
+      else if (key === 'euler') clamped = clamped >= 0.5 ? 1 : 0;
+      else if (key === 'selected') clamped = clampInt(clamped, 1, 4);
+      else if (key === 'constrStep') clamped = clampInt(clamped, 1, 7);
+      else if (key === 'leadCoeff' && Math.abs(clamped) < 1e-9) clamped = 1;
+      out.stateOverrides[key] = clamped;
     }
   }
 
@@ -242,14 +257,18 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
   return out;
 }
 
-export function buildDeepLink({ origin = '', pathname = '/', sceneIdx, beatIdx, lang, teacher, theatre, paused, st }) {
+export function buildDeepLink({ origin = '', pathname = '/', sceneIdx, beatIdx, lang, teacher, theatre, paused, speed, st }) {
   const q = new URLSearchParams();
   q.set('s', String(sceneIdx));
   if (beatIdx != null) q.set('b', String(beatIdx));
   q.set('lang', lang === 'en' ? 'en' : 'zh-HK');
+  if (st && typeof st.activePreset === 'string' && /^[a-z0-9_-]{2,40}$/i.test(st.activePreset)) {
+    q.set('preset', st.activePreset);
+  }
   if (teacher) q.set('teacher', '1');
   if (theatre) q.set('theatre', '1');
   if (paused) q.set('paused', '1');
+  if (speed && [0.5, 1.5, 2].includes(speed)) q.set('speed', String(speed));
   if (st && typeof st === 'object') {
     for (const key of Object.keys(ENUM_ALLOWLIST)) {
       if (typeof st[key] === 'string' && ENUM_ALLOWLIST[key].includes(st[key])) {

@@ -9,7 +9,6 @@ import http.server
 import json
 import os
 import re
-import socketserver
 import threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -28,7 +27,8 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 
 def start_server():
-    httpd = socketserver.TCPServer(("127.0.0.1", 0), QuietHandler)
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+    httpd.daemon_threads = True
     port = httpd.server_address[1]
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
@@ -388,6 +388,110 @@ def main():
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 post_reset_reload = page.evaluate("() => window.__sim.getState()")
                 assert post_reset_reload["quizAnswers"][0] is None, f"Reset progress did not clear localStorage: {post_reset_reload['quizAnswers']}"
+
+                # 11c. Verify V2.3 Features (S8 O/I/G/H constructions, S7 tangent square, Deep Link speed/base, Quiz diagnostics/retry-wrong, Voice, Shortcuts, Share/iframe)
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.goto(f"{base_url}?lang=zh&s=8&preset=s8-obtuse&phase=construct&active=H&constrStep=5&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                dl8 = page.evaluate("() => window.__sim.getState()")
+                assert dl8["sceneIdx"] == 8 and dl8["st"]["phase"] == "construct" and dl8["st"]["active"] == "H" and dl8["st"]["constrStep"] == 5, f"S8 construct H Deep Link fail: {dl8}"
+                assert page.evaluate("() => window.__sim.getPlotMetrics().equalAspect") is True
+                page.locator("#controls button.btn", has_text=re.compile(r"^▶$")).click()
+                page.wait_for_timeout(80)
+                assert page.evaluate("() => window.__sim.getState().st.constrStep") == 6
+                assert page.evaluate("() => window.scrollY") == 0, "AUD-V23-003 page scrolled after clicking ▶ in S8 construct!"
+                assert_layout_clean(page, f"{browser_name}-s8-construct-H")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "16_desktop_s8_construct_H.png"))
+
+                page.locator("#controls button.btn", has_text="內心 I").click()
+                page.locator("#controls button.btn", has_text=re.compile(r"^▶$")).click()
+                page.wait_for_timeout(80)
+                dl8_i = page.evaluate("() => window.__sim.getState()")
+                assert dl8_i["st"]["active"] == "I" and dl8_i["st"]["constrStep"] == 7, f"S8 construct I switch fail: {dl8_i}"
+                assert page.evaluate("() => window.scrollY") == 0, "AUD-V23-003 page scrolled in S8 construct I!"
+                assert_layout_clean(page, f"{browser_name}-s8-construct-I")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "17_desktop_s8_construct_I.png"))
+
+                page.goto(f"{base_url}?lang=zh&s=7&b=1&preset=s7-vert-tangent&lineKind=vertical&xVert=5&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                dl7 = page.evaluate("() => window.__sim.getState()")
+                assert dl7["sceneIdx"] == 7 and dl7["st"]["lineKind"] == "vertical" and dl7["st"]["xVert"] == 5
+                assert page.evaluate("() => window.__sim.getPlotMetrics().equalAspect") is True
+                assert page.evaluate("() => document.querySelector('.bar').getBoundingClientRect().bottom <= window.innerHeight + 1"), "AUD-V23-003 desktop S7 control bar clipped below fold!"
+                assert_layout_clean(page, f"{browser_name}-s7-vert-tangent")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "18_desktop_s7_tangent_perp.png"))
+
+                page.goto(f"{base_url}?s=5&preset=s5-base2&base=2&speed=1.5&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                dl5 = page.evaluate("() => window.__sim.getState()")
+                assert dl5["sceneIdx"] == 5 and dl5["st"]["base"] == 2 and dl5["speed"] == 1.5, f"S5 base/speed Deep Link fail: {dl5}"
+                assert page.text_content("#btn-speed").strip() == "1.5×"
+
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.click("#btn-quiz")
+                page.click("#btn-quiz-reset-progress")
+                page.locator("#quiz-modal .q-opts .q-opt").nth(1).click()  # q1 correct
+                assert page.locator("#quiz-modal .q-explain").count() == 1
+                assert page.locator("#quiz-modal .q-marking li").count() >= 1, "Marking points missing after answering q1!"
+                page.locator("#quiz-modal .q-nav button", has_text=re.compile(r"^→$")).click()
+                page.locator("#quiz-modal .q-opts .q-opt").nth(0).click()  # q2 wrong
+                assert page.locator("#quiz-modal .q-dot.ok").count() == 1 and page.locator("#quiz-modal .q-dot.bad").count() == 1
+                page.locator("#quiz-modal [data-quiz-filter='wrong']").click()
+                assert page.locator("#quiz-modal .q-dot").count() == 1, "Mistakes filter should show 1 dot!"
+                page.click("#btn-quiz-report")
+                assert page.locator("#quiz-modal .q-report-grid .q-stat").count() == 3
+                assert page.locator("#quiz-modal .q-st-list .q-st-row").count() >= 5
+                rep_txt = page.text_content("#quiz-modal .q-report-grid")
+                assert "done" not in rep_txt and "已完成" in rep_txt, f"AUD-V23-005 zh report leaked English 'done': {rep_txt}"
+                assert_layout_clean(page, f"{browser_name}-quiz-report")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "19_desktop_quiz_report.png"))
+                page.click("#btn-quiz-retry-wrong")
+                after_retry = page.evaluate("() => window.__sim.getState()")
+                assert after_retry["quizAnswers"][0] == 1 and after_retry["quizAnswers"][1] is None, f"Retry Mistakes partial clear fail: {after_retry['quizAnswers']}"
+                # AUD-V23-001: Answering retried Q2 inside todo filter keeps feedback & markingPoints visible
+                page.locator("#quiz-modal .q-opts .q-opt").nth(1).click()
+                assert page.locator("#quiz-modal .q-dot.cur").text_content().strip() == "2", "AUD-V23-001 jumped away after answering retried Q2!"
+                assert page.locator("#quiz-modal .q-explain").count() == 1 and page.locator("#quiz-modal .q-marking li").count() >= 1
+                page.click("#btn-quiz-close")
+                assert page.evaluate("() => window.__sim.getState().stackDepth") == 0
+
+                # Voice toggle + Keyboard shortcuts even while button focused (AUD-V23-002) + Share/Embed modal
+                page.click("#btn-voice")
+                assert page.get_attribute("#btn-voice", "aria-pressed") == "true"
+                assert page.evaluate("() => window.__sim.getState().voiceOn") is True
+                page.keyboard.press("KeyL")
+                assert page.evaluate("() => document.documentElement.lang") == "en"
+                assert "Voice: ON" in page.text_content("#btn-voice")
+                page.keyboard.press("KeyL")
+                assert page.evaluate("() => document.documentElement.lang") == "zh-HK"
+                page.click("#btn-voice")
+                assert page.get_attribute("#btn-voice", "aria-pressed") == "false"
+                page.keyboard.press("Digit3")
+                page.keyboard.press("KeyT")
+                st_sc = page.evaluate("() => window.__sim.getState()")
+                assert st_sc["sceneIdx"] == 3 and st_sc["teacherMode"] is True, f"Keyboard shortcut fail with focused button: {st_sc}"
+                page.keyboard.press("KeyT")
+
+                page.click("#btn-share")
+                assert page.locator("#share-modal.open").count() == 1
+                url_val = page.input_value("#share-url-box")
+                emb_val = page.input_value("#share-embed-box")
+                assert "s=3" in url_val and "<iframe src=" in emb_val, f"Share modal outputs invalid: url={url_val}, emb={emb_val}"
+                page.click("#share-opt-teacher")
+                page.wait_for_timeout(50)
+                assert "teacher=1" in page.input_value("#share-url-box") and "teacher=1" in page.input_value("#share-embed-box")
+                page.click("#btn-copy-embed")
+                assert len(page.text_content("#share-status").strip()) > 0
+                assert_layout_clean(page, f"{browser_name}-share-modal")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "20_desktop_share_modal.png"))
+                page.keyboard.press("Escape")
+                assert page.locator("#share-modal.open").count() == 0 and page.evaluate("() => window.__sim.getState().stackDepth") == 0
 
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")

@@ -1,6 +1,6 @@
-# Uni+《一個點嘅旅程》V2.2 Interactive Mathsmap Playbook
+# Uni+《一個點嘅旅程》V2.3 Interactive Mathsmap Playbook
 
-> **Document Purpose**: End-to-end engineering, curriculum, QA, and deployment playbook for **Uni+《一個點嘅旅程》(`Mathsmap`) V2.2** — built on the Uni+ Interactive STEM Learning Engine V2.1 contract.
+> **Document Purpose**: End-to-end engineering, curriculum, QA, and deployment playbook for **Uni+《一個點嘅旅程》(`Mathsmap`) V2.3** — built on the Uni+ Interactive STEM Learning Engine V2.1 contract.
 >
 > **Baseline Preservation Rule**: Never modify or delete `一個點嘅旅程.html` (V1 baseline), `3D-EAR-AI-AGENT-REFERENCE.md`, `3d-eye-simulator-playbook.md`, or `PROJECTILE_MOTION_PLAYBOOK.md`.
 
@@ -10,20 +10,20 @@
 
 | File | Role | Contract Highlights |
 |---|---|---|
-| `src/mathEngine.js` | Zero-DOM Mathematical SSOT | Pure IEEE-754 internal arithmetic with `PRECISION_POLICY`, general-form lines `Ax+By+C=0`, `perpendicularThroughPoint`, `analyzeGarden`, `transformPoint`, `analyzeLogDataset`, `evaluateLocus` (`bisector`, `circle`, `angle`, `parallel`), `analyzeGeneralCircle`, `analyzeTriangleCentres`. |
+| `src/mathEngine.js` | Zero-DOM Mathematical SSOT | Pure IEEE-754 internal arithmetic with `PRECISION_POLICY`, general-form lines `Ax+By+C=0`, `perpendicularThroughPoint`, `footOfPerpendicular`, `analyzeGarden`, `transformPoint`, `analyzeLogDataset`, `evaluateLocus` (`bisector`, `circle`, `angle`, `parallel`), `analyzeGeneralCircle`, `analyzeTriangleCentres`. |
 | `src/plotEngine.js` | 2D Neon Blackboard Canvas Engine | `Plot` class enforcing equal aspect ratio `sx === sy` on geometric scenes (`square: true`), neon glow primitives, Rise/Run & right-angle glyphs, and clamped canvas telemetry (`panelR`). |
-| `src/stateManager.js` | Allowlist Deep Link, Progress & Stack | Explicit `NUMERIC_ALLOWLIST`, `ENUM_ALLOWLIST`, `BOOL_ALLOWLIST` URL validation (never unvalidated `JSON.parse`), `SessionStateStack` (`quiz` / `teacher`), and `localStorage` progress store (`uniplus_point_journey_v2_progress`). |
-| `src/mathmapBridge.js` | HKDSE Bilingual Bridge | Parity-checked `UI_TEXT` (`zh-HK` / `en`), `ROUTES` (`R1`–`R4`), 15-item `QUIZ_BANK` synced to live presets, `GLOSSARY` with HKDSE Foundation (`F`) / Non-Foundation (`NF`) tags and station jumps. |
-| `src/tourAudioEngine.js` | Audio-Master Timeline Engine | Three decoupled clocks (`narrationTime`, `simTime`, `pulseTime`) scaled cleanly by playback rate, supporting WebAudio `blob:` preloading and graceful fallback when audio assets await human Stop Point 3 review. |
-| `src/scenes.js` | Bilingual Interactive Stations (`S0`–`S9`) | 10 stations covering tariffs, simultaneous equations, straight lines & two-point perpendiculars, quadratics & Garden PiP, transformations & `P -> P'`, log linearization, locus, circles, triangle centres, and interactive constellation map. |
-| `src/app.js` | Shell Controller & Verification API | Playback speed cycling (`1×` / `1.5×` / `2×` / `0.5×`), telemetry drawer, modals, canvas hit/drag & constellation `goto` navigation, and controlled verification handle `window.__sim`. |
-| `index.html` | Responsive Layout & Styles | Flex shell (`#app`), `.bar` / `.timeline` / `.speed-btn`, `44px` minimum touch targets, Mobile Theatre Mode (`>= 68%` clear canvas + `76px` bottom-right WhatsApp safe zone), `prefers-reduced-motion` support. |
+| `src/stateManager.js` | Allowlist Deep Link, Progress & Stack | Explicit `NUMERIC_ALLOWLIST` (including `base`, `selected`, `euler`), `ENUM_ALLOWLIST`, `BOOL_ALLOWLIST`, `speed` & `preset` serialization, `SessionStateStack` (`quiz` / `glossary` / `teacher` / `share`), and `localStorage` progress store (`uniplus_point_journey_v2_progress`). |
+| `src/mathmapBridge.js` | HKDSE Bilingual Bridge | Parity-checked `UI_TEXT` (`zh-HK` / `en`), `ROUTES` (`R1`–`R4`), 15-item `QUIZ_BANK` synced to live presets with `level` (`F`/`NF`), `marks`, and bilingual `markingPoints`, plus `GLOSSARY` with `F`/`NF` filter & station jumps. |
+| `src/tourAudioEngine.js` | Audio-Master Timeline Engine | Three decoupled clocks (`narrationTime`, `simTime`, `pulseTime`) scaled cleanly by playback rate, WebAudio `blob:` preloading, plus optional Web Speech API narration fallback (`speakFallback` / `stopSpeech`). |
+| `src/scenes.js` | Bilingual Interactive Stations (`S0`–`S9`) | 10 stations covering tariffs, simultaneous equations, straight lines & two-point perpendiculars, quadratics & Garden PiP, transformations & `P -> P'`, log linearization, locus, circles with tangent perpendicularity marker, 4-centre `O/I/G/H` constructions, and clickable constellation map. |
+| `src/app.js` | Shell Controller & Verification API | Playback speed cycling (`1×` / `1.5×` / `2×` / `0.5×`), `#btn-voice` toggle, Quiz filters/diagnostics/retry-wrong, `#share-modal` Deep Link + `<iframe>` generator, keyboard shortcuts (`Space`, `←/→`, `T/L/R/0–9`, `Esc`), and controlled verification handle `window.__sim`. |
+| `index.html` | Responsive Layout & Styles | Flex shell (`#app`), `.bar` / `.timeline` / `.speed-btn`, `44px` minimum touch targets, Quiz & Share modals, Mobile Theatre Mode (`>= 68%` clear canvas + `76px` bottom-right WhatsApp safe zone), `prefers-reduced-motion` support. |
 
 ---
 
-## 2. Historical V1 Bug Fixes & V2.2 Expansions
+## 2. Historical V1 Bug Fixes & V2.2 / V2.3 Expansions
 
-### 2.1 Eight V1 -> V2.0 Bug Fixes (Preserved in V2.2)
+### 2.1 Eight V1 -> V2.0 Bug Fixes (Preserved)
 
 1. **Bug 1 (Station 1 Dead Quiz Branch)**: Explicitly set `phase: 'q'` so selecting candidate lines A/B/C renders line `L₂` live with perpendicular right-angle indicator when `m₁m₂ = -1`.
 2. **Bug 2 (Station 5 Locus Drag Lock & Missing Angle Bisector)**: Enabled true free dragging across the entire coordinate plane (`snapToLocus` defaults OFF) and rendered **both** perpendicular angle bisectors `y = x` and `y = -x`.
@@ -36,16 +36,19 @@
 
 ### 2.2 V2.2 Expansion Highlights
 
-- **`S2` Station 1 Two-Point Form & Perpendicular Through `P₁`**: Added `s2-twopoint` preset (`twopoint` beat at `beats[5]`, preserving indices `0..4`), canvas-draggable `P₁` & `P₂` (`0.5` grid snap), fraction & decimal slope readout, general form `Ax + By + C = 0`, Rise/Run triangle, and `perpendicularThroughPoint(L, P₁)` toggle with right-angle square.
-- **`S4` Station 3 Transformation Expansion**: Added `s4-cubic` (`f(x) = x³/4`, `refX = 2`, `P(2, 2)`) and `s4-hv-compare` presets plus direct canvas dragging of reference point `P` (`refX ∈ [-5, 5]`).
+- **`S2` Station 1 Two-Point Form & Perpendicular Through `P₁`**: Added `s2-twopoint` preset (`twopoint` beat at `beats[5]`), canvas-draggable `P₁` & `P₂` (`0.5` grid snap), fraction & decimal slope readout, general form `Ax + By + C = 0`, Rise/Run triangle, and `perpendicularThroughPoint(L, P₁)` toggle with right-angle square.
+- **`S4` Station 3 Transformation Expansion**: Added `s4-cubic` (`f(x) = x³/4`, `refX = 2`) and `s4-hv-compare` presets plus direct canvas dragging of reference point `P` (`refX ∈ [-5, 5]`).
 - **`S5` Station 4 Exponential Semilog & Domain Guard**: Powered telemetry and plot via `M.analyzeLogDataset`, adding `s5-exp-semilog` (`y = 3·2ˣ`) dataset toggle and explicit warning pills when `(0, 3)` is excluded under `log(x)` due to `x > 0`.
-- **`S6` Station 5 Parallel Equidistant Locus**: Added `parallel` mode and `s6-parallel` preset (`y = 4` and `y = 0` equidistant `d = 2` from `y = 2`) plus `snapToLocus` support.
-- **`S7` Station 6 Vertical Tangent Preset**: Exposed `s7-vert-tangent` (`x = 5` tangent to `x² + y² = 25`) inside `lineCtrl`.
-- **`S9` Finale Interactive Constellation**: Made all 9 constellation nodes clickable (`action: 'goto'`) to jump directly to `S0..S8`.
-- **Platform UX & Pedagogy**:
-  - Playback speed cycling (`1×` -> `1.5×` -> `2×` -> `0.5×`) without overflowing the 2-row Mobile Theatre control bar.
-  - Persistent `localStorage` progress (mastery rank + quiz answers) with safe schema validation and `#btn-quiz-reset-progress`.
-  - Expanded 15-question bilingual `QUIZ_BANK` synced to live presets (including `q12`–`q15`), Glossary `All` / `F` / `NF` HKDSE level filter with direct station jump buttons, and bilingual footer + `activePreset` clearing on manual slider/drag divergence.
+- **`S6` Station 5 Parallel & Vertical Tangent Extensions**: Added `parallel` mode (`s6-parallel`) and `s7-vert-tangent` (`x = 5` tangent to `x² + y² = 25`), plus clickable `S9` constellation nodes.
+
+### 2.3 V2.3 Upgrade Highlights
+
+- **`footOfPerpendicular` SSOT & `S7` Tangent Square**: Exported `M.footOfPerpendicular(P, A, B)` (`{ valid, x, y, t, dist, onSegment }`) in `src/mathEngine.js`; rendered exact `p.rightAngle(...)` perpendicularity marker at the point of tangency when `res.relation === 'tangent'` in `S7`.
+- **`S8` 4-Centre Step-by-Step Constructions (`O / I / G / H`)**: Extended `construct` mode (`S8_CONSTRUCT_STEPS`, 7 bilingual steps each) for Circumcentre `O` (perpendicular bisectors + circumcircle), Incentre `I` (angle bisectors + `footOfPerpendicular` feet + incircle), Centroid `G` (medians + `2:1` balance), and Orthocentre `H` (altitudes via `footOfPerpendicular` + obtuse side extensions + right-angle markers), preserving `st.active` across mode tabs.
+- **Exam-Grade Quiz Mode**: Added `All` / `Mistakes` / `Unanswered` filters, HKDSE `F`/`NF` + `marks` badge, `markingPoints` breakdown inside revealed explanations, a live **Diagnostic Report** (`#btn-quiz-report`, F vs NF + per-station breakdown), and partial mistake retry (`#btn-quiz-retry-wrong`) that clears only wrong answers (錯題).
+- **Cantonese Web Speech Fallback (`#btn-voice`)**: Replaced passive status pill with interactive `#btn-voice` toggle (`aria-pressed`), speaking subtitles at current `speed` and stopping cleanly on pause, Teacher Mode, modal open, and Escape.
+- **Teacher Share & Squarespace Embed Modal (`#share-modal`)**: Replaced one-click toast with an interactive dialog offering live checkboxes (Teacher Mode, Start Paused, Mobile Theatre), Deep Link URL (`preset` + `speed` + `base`/`euler`/`selected` serialized cleanly), and copyable responsive Squarespace `<iframe>` snippet, backed by `SessionStateStack` (`'share'` layer).
+- **Classroom Keyboard Shortcuts**: Added `KeyT` (Teacher Mode), `KeyL` (`zh-HK` ↔ `en`), `KeyR` (Reset Station), and `Digit0`–`Digit9` (jump directly to `S0`–`S9`) alongside `Space`, `←/→`, and `Esc`.
 
 ---
 
@@ -56,15 +59,16 @@ All parameters are validated against allowlists in `src/stateManager.js`:
 - `lang`: `'zh'` | `'en'` (accepts `'zh-HK'`)
 - `s`: station index `0..9`
 - `b`: beat index within selected station
-- `preset`: valid preset ID in target station (e.g. `s2-twopoint`, `s4-cubic`, `s5-exp-semilog`, `s6-parallel`, `s7-vert-tangent`, `s8-obtuse`)
+- `preset`: valid preset ID in target station (e.g. `s2-twopoint`, `s4-cubic`, `s5-exp-semilog`, `s5-base2`, `s6-parallel`, `s7-vert-tangent`, `s8-obtuse`)
+- `speed`: `'0.5'` | `'1'` | `'1.5'` | `'2'`
 - `paused`: `'1'` | `'0'`
-- `teacher`: `'1'` | `'0'`
-- Bounded numeric overrides (`NUMERIC_ALLOWLIST`), enums (`phase`, `family`, `mode`, `dataset`, `lineKind`), and booleans (`showPerp`, `snapToLocus`, `hideIntersection`)
+- `teacher` / `theatre`: `'1'` | `'0'`
+- Bounded numeric overrides (`NUMERIC_ALLOWLIST`, including `base: [2, 10]`, `selected: [1, 4]`, `euler: [0, 1]`), enums (`phase`, `family`, `mode`, `dataset`, `lineKind`, `active`), and booleans (`showPerp`, `snapToLocus`, `hideIntersection`)
 
 **Example Deep Links**:
-- Two-Point Perpendicular (`zh-HK`): `?lang=zh&s=2&b=5&preset=s2-twopoint&paused=1`
-- Exp Semilog Domain Guard (`en`): `?lang=en&s=5&preset=s5-exp-semilog&paused=1`
-- Parallel Locus (`zh-HK`): `?lang=zh&s=6&b=1&preset=s6-parallel&paused=1`
+- 4-Centre Orthocentre Construction (Obtuse `H`, step 4): `?lang=zh&s=8&preset=s8-obtuse&phase=construct&active=H&constrStep=4&paused=1`
+- Exp Semilog Domain Guard (`en`, base 2, `1.5×`): `?lang=en&s=5&preset=s5-exp-semilog&base=2&speed=1.5&paused=1`
+- Vertical Tangent Square (`zh-HK`): `?lang=zh&s=7&b=1&preset=s7-vert-tangent&lineKind=vertical&xVert=5&paused=1`
 
 ---
 
@@ -81,16 +85,16 @@ Verified on Chromium and WebKit across desktop (`1440×900`, `1180×740`), table
 
 ## 5. Three-Layer Verification Commands
 
-1. **Layer 1 — Zero-DOM Math & Content Regression**:
+1. **Layer 1 — Zero-DOM Math & Content Regression (`39` checks + QUIZ_BANK `markingPoints`)**:
    ```bash
    node scripts/test_math_engine.mjs && node scripts/verify_content_regression.mjs
    ```
-2. **Layer 2 — Cross-Browser Playwright Matrix (Chromium + WebKit)**:
+2. **Layer 2 — Cross-Browser Playwright Matrix (Chromium + WebKit, 20 screenshots `01`–`20`)**:
    ```bash
    python3 scripts/verify_point_journey_v2.py
    ```
 3. **Layer 3 — Read-Only Red-Team Visual & Code Audit**:
-   - Dedicated `red-team-auditor` reviews all rendered screenshots (`01`–`15`) and code diff with strict 0 P0 / P1 / P2 tolerance before merging into `main`.
+   - Dedicated `red-team-auditor` reviews all rendered screenshots (`01`–`20`) and code diff with strict 0 P0 / P1 / P2 tolerance before merging into `main`.
 
 ---
 

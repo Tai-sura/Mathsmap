@@ -76,6 +76,18 @@ for (const q of bridgeMod.QUIZ_BANK) {
     console.error(`FAIL [mathmapBridge.js]: incomplete bilingual quiz item ${q.id}`);
     failures++;
   }
+  if (q.level !== 'F' && q.level !== 'NF') {
+    console.error(`FAIL [mathmapBridge.js]: quiz item ${q.id} missing valid F/NF level`);
+    failures++;
+  }
+  if (typeof q.marks !== 'string' || !q.marks.trim()) {
+    console.error(`FAIL [mathmapBridge.js]: quiz item ${q.id} missing marks field`);
+    failures++;
+  }
+  if (!Array.isArray(q.markingPoints?.zh) || q.markingPoints.zh.length < 1 || !Array.isArray(q.markingPoints?.en) || q.markingPoints.en.length < 1) {
+    console.error(`FAIL [mathmapBridge.js]: quiz item ${q.id} missing bilingual markingPoints`);
+    failures++;
+  }
 }
 for (const slot of bridgeMod.PAST_PAPER_SLOTS) {
   if (slot.level !== 'F' && slot.level !== 'NF') {

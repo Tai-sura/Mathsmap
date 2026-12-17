@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>一個點嘅旅程 V2 · Uni+ HKDSE 互動數學之旅</title>
+<title>一個點嘅旅程 V2.3 · Uni+ HKDSE 互動數學之旅</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%2322d3ee'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -53,10 +53,6 @@ body {
   display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
 }
 .hint { font-size: 11px; color: var(--dim); width: 100%; }
-.audio-pill {
-  font-size: 11px; color: var(--dim); padding: 4px 9px;
-  border: 1px solid var(--line); border-radius: 999px; background: rgba(10, 18, 34, .8);
-}
 
 .player { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .stage {
@@ -199,8 +195,39 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .q-opt { text-align: left; white-space: normal; }
 .q-right { border-color: var(--green) !important; background: rgba(52, 211, 153, .2) !important; }
 .q-wrong { border-color: var(--pink) !important; background: rgba(244, 114, 182, .2) !important; }
-.q-explain { font-size: 13px; color: #d5e6fb; background: rgba(15, 28, 52, .8); padding: 10px 12px; border-radius: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.q-filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.q-badge {
+  display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, .45); color: var(--amber); margin-left: 6px; vertical-align: middle;
+}
+.q-explain {
+  font-size: 13px; color: #d5e6fb; background: rgba(15, 28, 52, .8); padding: 10px 12px;
+  border-radius: 10px; display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+}
+.q-exp-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; line-height: 1.5; }
+.q-marking { border-top: 1px solid rgba(125, 180, 255, .2); padding-top: 6px; font-size: 12.5px; color: #cbe6ff; }
+.q-marking-title { font-weight: 700; color: var(--amber); margin-bottom: 3px; }
+.q-marking ul { margin: 2px 0 0 18px; padding: 0; }
+.q-report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.q-stat { background: rgba(14, 24, 46, .88); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 12.5px; }
+.q-stat b { font-size: 18px; color: var(--cyan); display: block; margin-top: 2px; }
+.q-st-list { display: flex; flex-direction: column; gap: 6px; }
+.q-st-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 7px 10px; background: rgba(12, 20, 38, .85); border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px;
+}
+.q-empty-msg {
+  font-size: 13px; color: var(--dim); padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px;
+}
 .q-nav { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.share-sec { display: flex; flex-direction: column; gap: 6px; }
+.share-label { font-size: 12.5px; font-weight: 700; color: var(--cyan); }
+.share-opts { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; color: #dbeafe; }
+.share-opts label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.share-box {
+  width: 100%; background: #050a14; color: #dbeafe; border: 1px solid var(--line);
+  border-radius: 10px; padding: 8px 10px; font: 12px/1.45 ui-monospace, Consolas, monospace; resize: vertical;
+}
 .glossary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .g-card { background: rgba(14, 24, 46, .85); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .g-zh { font-weight: 700; font-size: 13px; color: var(--cyan); }
@@ -211,10 +238,18 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .p-head { display: flex; justify-content: space-between; color: var(--cyan); margin-bottom: 3px; }
 .p-refs { color: var(--amber); margin-top: 3px; font-size: 11.5px; }
 
+/* Desktop (>= 860px): keep header, stage, controls & bar above the fold */
+@media (min-width: 860px) {
+  body:not(.theatre-mode) .stage {
+    aspect-ratio: auto;
+    height: clamp(360px, 56dvh, 550px);
+  }
+}
+
 /* Mobile (< 860px) redesigned compact UX & WhatsApp 76px safe zone */
 @media (max-width: 859px) {
   #app { padding: 8px 10px 18px; }
-  .hint, .audio-pill { display: none; }
+  .hint { display: none; }
   .stage { aspect-ratio: 4 / 4.2; }
   .hud { left: 10px; top: 8px; max-width: calc(100% - 24px); }
   .stitle { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -305,21 +340,21 @@ body.theatre-mode .bar-left { gap: 5px; }
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1 id="brand-title">一個點嘅旅程 · V2 互動數學之旅</h1>
+        <h1 id="brand-title">一個點嘅旅程 · V2.3 互動數學之旅</h1>
         <p id="brand-sub">由聯立方程到三角形四心 · HKDSE 必修課程</p>
       </div>
     </div>
     <div class="top-actions">
-      <span class="audio-pill" id="audio-status">靜音導覽（計時模式）</span>
+      <button class="btn" id="btn-voice" aria-pressed="false" aria-label="Cantonese Narration Toggle">粵語朗讀：關</button>
       <button class="btn" id="btn-lang" aria-label="Switch Language">EN</button>
       <button class="btn" id="btn-theatre" aria-label="Theatre Mode">劇院模式</button>
       <button class="btn" id="btn-teacher" aria-label="Teacher Mode">教師模式</button>
       <button class="btn" id="btn-glossary" aria-label="Glossary and Past Papers">雙語詞彙／真題</button>
       <button class="btn" id="btn-quiz" aria-label="DSE Quiz">DSE 小測 (15)</button>
-      <button class="btn" id="btn-share" aria-label="Copy Deep Link">複製教案連結</button>
+      <button class="btn" id="btn-share" aria-label="Share or Embed">分享／嵌入</button>
       <button class="btn" id="btn-reset" aria-label="Reset Station">重設本站</button>
     </div>
-    <span class="hint" id="top-hint">圖上拖點 · 下方滑桿／預設 · 空格＝播放／暫停 · ← →＝上一句／下一句 · Esc＝還原</span>
+    <span class="hint" id="top-hint">圖上拖點 · 下方滑桿／預設 · 空格＝播放／暫停 · ← →＝上一句／下一句 · T/L/R/0–9＝快捷鍵 · Esc＝還原</span>
   </header>
 
   <div class="drawer-toggle-row">
@@ -356,7 +391,7 @@ body.theatre-mode .bar-left { gap: 5px; }
       <div class="sceneinfo" id="sceneinfo"></div>
     </div>
     <div class="stamps" id="stamps"></div>
-    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.2（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
+    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.3（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
   </main>
 </div>
 
@@ -381,6 +416,17 @@ body.theatre-mode .bar-left { gap: 5px; }
       <button class="btn" id="btn-glossary-close">關閉 / Close</button>
     </div>
     <div id="glossary-body"></div>
+  </div>
+</div>
+
+<!-- Share Deep Link & Squarespace Embed Modal -->
+<div class="modal" id="share-modal" role="dialog" aria-modal="true" aria-hidden="true">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="share-title">分享教案深連結與嵌入碼</h2>
+      <button class="btn" id="btn-share-close">關閉</button>
+    </div>
+    <div id="share-body"></div>
   </div>
 </div>
 

@@ -30,7 +30,8 @@ export function initApp() {
   const errEl = $('err');
   const telemetryBarEl = $('mobile-telemetry');
   const telemetryToggleBtn = $('btn-telemetry-toggle');
-  const audioStatusEl = $('audio-status');
+  const voiceBtn = $('btn-voice');
+  const shareModal = $('share-modal');
 
   const stack = new SessionStateStack();
   const audioEngine = new TourAudioEngine();
@@ -61,8 +62,13 @@ export function initApp() {
     drag: null,
     teacherMode: false,
     theatreMode: false,
+    voiceOn: false,
     mobileDrawerOpen: false,
     glossaryFilter: 'all',
+    quizFilter: 'all',
+    quizView: 'question',
+    quizStickyIdx: null,
+    shareOpts: { teacher: false, paused: true, theatre: false },
     mastery: {},
     quizIndex: 0,
     quizAnswers: Array(QUIZ_BANK.length).fill(null),
@@ -114,6 +120,12 @@ export function initApp() {
     if (subEl) subEl.textContent = instant ? s : '';
   }
 
+  function speakNow(text = E.subFull) {
+    if (!E.voiceOn || !text) return;
+    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || (shareModal && shareModal.classList.contains('open'))) return;
+    audioEngine.speakFallback(text, { lang: E.lang, rate: E.speed });
+  }
+
   function setFeedback(msg, kind) {
     if (!fbEl) return;
     fbEl.textContent = msg || '';
@@ -133,6 +145,11 @@ export function initApp() {
     $('btn-theatre').textContent = E.theatreMode ? tUi('theatreExit') : tUi('theatreEnter');
     $('btn-teacher').textContent = E.teacherMode ? tUi('teacherOn') : tUi('teacherOff');
     $('btn-teacher').classList.toggle('on', E.teacherMode);
+    if (voiceBtn) {
+      voiceBtn.textContent = E.voiceOn ? tUi('voiceOn') : tUi('voiceOff');
+      voiceBtn.classList.toggle('on', E.voiceOn);
+      voiceBtn.setAttribute('aria-pressed', E.voiceOn ? 'true' : 'false');
+    }
     $('btn-glossary').textContent = tUi('glossaryBtn');
     $('btn-quiz').textContent = tUi('quizBtn');
     $('btn-reset').textContent = tUi('resetBtn');
@@ -148,7 +165,6 @@ export function initApp() {
     if (footEl) {
       footEl.innerHTML = `${tUi('footerHtmlPrefix')}<a href="./一個點嘅旅程.html" style="color:var(--cyan)">${tUi('footerBaselineLink')}</a>${tUi('footerSuffix')}`;
     }
-    if (audioStatusEl) audioStatusEl.textContent = tUi('audioSilentLabel');
     if (telemetryToggleBtn) {
       telemetryToggleBtn.textContent = E.mobileDrawerOpen ? tUi('mobileDrawerClose') : tUi('mobileDrawerOpen');
     }
@@ -188,6 +204,7 @@ export function initApp() {
     E.waiting = Boolean(b.wait) && !E.teacherMode;
     applySets(b.set || {}, b);
     setSubtitle(b.say || '');
+    speakNow();
     clearFeedback();
     buildControls();
     updateTimeline();
@@ -257,6 +274,7 @@ export function initApp() {
       E.finished = true;
       E.playing = false;
       E.waiting = false;
+      audioEngine.stopSpeech();
       buildControls(true);
       updatePlayBtn();
     }
@@ -273,6 +291,7 @@ export function initApp() {
     E.waiting = false;
     E.goalDone = true;
     setSubtitle(it.doneSay || '');
+    speakNow();
     E.t = 0;
     E.durOverride = it.doneDur || 3.4;
     E.st.mood = 'happy';
@@ -526,10 +545,12 @@ export function initApp() {
     updateChrome();
     const b = E.sc && E.sc.beats[E.beatIdx];
     if (b) setSubtitle(b.say || '');
+    if (E.voiceOn && b) speakNow();
     buildControls(E.finished);
     updateTimeline();
     renderGlossaryModal();
     renderQuizModal();
+    if (shareModal && shareModal.classList.contains('open')) renderShareModal();
   }
 
   function toggleTheatre(force) {
@@ -548,6 +569,7 @@ export function initApp() {
       stack.push('teacher', { playing: E.playing, waiting: E.waiting });
       E.playing = false;
       E.waiting = false;
+      audioEngine.stopSpeech();
     } else if (!next && E.teacherMode) {
       const snap = stack.pop('teacher');
       if (snap) {
@@ -564,7 +586,16 @@ export function initApp() {
     draw();
   }
 
-  /* ---------- Modals (Quiz + Glossary) with SessionStateStack ---------- */
+  function toggleVoice(force) {
+    const next = typeof force === 'boolean' ? force : !E.voiceOn;
+    E.voiceOn = next;
+    audioEngine.setVoiceEnabled(next);
+    if (next) speakNow();
+    else audioEngine.stopSpeech();
+    syncHtmlLang();
+  }
+
+  /* ---------- Modals (Quiz + Glossary + Share) with SessionStateStack ---------- */
   const quizModal = $('quiz-modal');
   const glossaryModal = $('glossary-modal');
 
@@ -579,6 +610,7 @@ export function initApp() {
       });
     }
     E.playing = false;
+    audioEngine.stopSpeech();
     updatePlayBtn();
     renderQuizModal();
     quizModal.classList.add('open');
@@ -586,6 +618,7 @@ export function initApp() {
   }
 
   function closeQuizModal({ restore = true } = {}) {
+    E.quizStickyIdx = null;
     quizModal.classList.remove('open');
     quizModal.setAttribute('aria-hidden', 'true');
     const snap = stack.pop('quiz');
@@ -605,34 +638,193 @@ export function initApp() {
     }
   }
 
+  function retryWrongQuiz() {
+    E.quizStickyIdx = null;
+    let firstCleared = -1;
+    QUIZ_BANK.forEach((q, idx) => {
+      const ans = E.quizAnswers[idx];
+      if (ans != null && ans !== q.ans) {
+        E.quizAnswers[idx] = null;
+        E.quizRevealed[idx] = false;
+        if (firstCleared < 0) firstCleared = idx;
+      }
+    });
+    if (firstCleared >= 0) {
+      E.quizIndex = firstCleared;
+      E.quizFilter = 'todo';
+      E.quizView = 'question';
+    }
+    saveProgress(E.mastery, E.quizAnswers);
+    renderQuizModal();
+  }
+
   function renderQuizModal() {
     const container = $('quiz-body');
     if (!container) return;
     const lang = E.lang;
-    const item = QUIZ_BANK[E.quizIndex];
-    const qData = item[lang] || item.zh;
-    const chosen = E.quizAnswers[E.quizIndex];
-    const revealed = E.quizRevealed[E.quizIndex] || (!E.teacherMode && chosen != null);
-    const totalScore = E.quizAnswers.reduce((acc, val, idx) => acc + (val === QUIZ_BANK[idx].ans ? 1 : 0), 0);
+    const wrongIndices = [];
+    const todoIndices = [];
+    let totalScore = 0;
+    QUIZ_BANK.forEach((q, idx) => {
+      const a = E.quizAnswers[idx];
+      if (a == null) todoIndices.push(idx);
+      else if (a === q.ans) totalScore++;
+      else wrongIndices.push(idx);
+    });
 
     $('quiz-title').textContent = tUi('quizTitle');
     $('quiz-score').textContent = `${tUi('quizScorePrefix')}: ${totalScore} / ${QUIZ_BANK.length}`;
     $('btn-quiz-close').textContent = tUi('quizClose');
 
     container.innerHTML = '';
+
+    // Filter + Diagnostic Report toolbar
+    const filterBar = document.createElement('div');
+    filterBar.className = 'q-filter';
+    [
+      ['all', `${tUi('quizFilterAll')} (${QUIZ_BANK.length})`],
+      ['wrong', `${tUi('quizFilterWrong')} (${wrongIndices.length})`],
+      ['todo', `${tUi('quizFilterTodo')} (${todoIndices.length})`],
+    ].forEach(([fk, label]) => {
+      const b = document.createElement('button');
+      b.className = 'btn' + (E.quizView === 'question' && E.quizFilter === fk ? ' on' : '');
+      b.dataset.quizFilter = fk;
+      b.textContent = label;
+      b.onclick = () => {
+        E.quizStickyIdx = null;
+        E.quizView = 'question';
+        E.quizFilter = fk;
+        renderQuizModal();
+      };
+      filterBar.append(b);
+    });
+
+    const reportBtn = document.createElement('button');
+    reportBtn.id = 'btn-quiz-report';
+    reportBtn.className = 'btn' + (E.quizView === 'report' ? ' on' : '');
+    reportBtn.style.setProperty('--bc', 'var(--violet)');
+    reportBtn.textContent = E.quizView === 'report' ? tUi('quizBackBtn') : tUi('quizReportBtn');
+    reportBtn.onclick = () => {
+      E.quizStickyIdx = null;
+      E.quizView = E.quizView === 'report' ? 'question' : 'report';
+      renderQuizModal();
+    };
+    filterBar.append(reportBtn);
+
+    const retryBtn = document.createElement('button');
+    retryBtn.id = 'btn-quiz-retry-wrong';
+    retryBtn.className = 'btn';
+    retryBtn.style.setProperty('--bc', 'var(--pink)');
+    retryBtn.textContent = tUi('quizRetryWrong');
+    retryBtn.disabled = wrongIndices.length === 0;
+    retryBtn.onclick = () => retryWrongQuiz();
+    filterBar.append(retryBtn);
+
+    container.append(filterBar);
+
+    if (E.quizView === 'report') {
+      const fItems = QUIZ_BANK.map((q, i) => ({ q, i })).filter(({ q }) => (q.level || 'F') === 'F');
+      const nfItems = QUIZ_BANK.map((q, i) => ({ q, i })).filter(({ q }) => q.level === 'NF');
+      const fOk = fItems.filter(({ q, i }) => E.quizAnswers[i] === q.ans).length;
+      const nfOk = nfItems.filter(({ q, i }) => E.quizAnswers[i] === q.ans).length;
+      const answeredCount = QUIZ_BANK.length - todoIndices.length;
+
+      const grid = document.createElement('div');
+      grid.className = 'q-report-grid';
+      [
+        [lang === 'en' ? 'Answered / Score' : '已答／總分', `${totalScore} / ${QUIZ_BANK.length} (${answeredCount} ${lang === 'en' ? 'done' : '已完成'})`],
+        [lang === 'en' ? 'Foundation (F)' : '基礎課程 (F)', `${fOk} / ${fItems.length}`],
+        [lang === 'en' ? 'Non-Foundation (NF)' : '非基礎課程 (NF)', `${nfOk} / ${nfItems.length}`],
+      ].forEach(([lbl, val]) => {
+        const card = document.createElement('div');
+        card.className = 'q-stat';
+        const lSpan = document.createElement('span');
+        lSpan.textContent = lbl;
+        const bEl = document.createElement('b');
+        bEl.textContent = val;
+        card.append(lSpan, bEl);
+        grid.append(card);
+      });
+
+      const stList = document.createElement('div');
+      stList.className = 'q-st-list';
+      const byStation = new Map();
+      QUIZ_BANK.forEach((q, idx) => {
+        if (!byStation.has(q.stationIdx)) byStation.set(q.stationIdx, []);
+        byStation.get(q.stationIdx).push({ q, idx });
+      });
+      [...byStation.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .forEach(([stIdx, entries]) => {
+          const sc = SCENES[stIdx];
+          const okC = entries.filter(({ q, idx }) => E.quizAnswers[idx] === q.ans).length;
+          const badC = entries.filter(({ q, idx }) => E.quizAnswers[idx] != null && E.quizAnswers[idx] !== q.ans).length;
+          const row = document.createElement('div');
+          row.className = 'q-st-row';
+          const title = document.createElement('span');
+          const chap = sc && (sc.chapter[lang] || sc.chapter.zh);
+          const sh = sc && (sc.short[lang] || sc.short.zh);
+          title.textContent = sc ? (chap === sh ? chap : `${chap} · ${sh}`) : `Station ${stIdx}`;
+          const stat = document.createElement('span');
+          stat.style.color = badC > 0 ? 'var(--pink)' : 'var(--green)';
+          stat.textContent = `${okC} / ${entries.length}` + (badC > 0 ? ` (${badC} ${lang === 'en' ? 'wrong' : '錯'})` : '');
+          const jmp = document.createElement('button');
+          jmp.className = 'btn';
+          jmp.style.padding = '3px 10px';
+          jmp.style.fontSize = '11.5px';
+          jmp.textContent = tUi('jumpStationShort');
+          jmp.onclick = () => { closeQuizModal({ restore: false }); startScene(stIdx); };
+          row.append(title, stat, jmp);
+          stList.append(row);
+        });
+      container.append(grid, stList);
+      return;
+    }
+
+    const baseIndices = E.quizFilter === 'wrong'
+      ? wrongIndices
+      : (E.quizFilter === 'todo' ? todoIndices : QUIZ_BANK.map((_, i) => i));
+    const visibleIndices = (E.quizStickyIdx != null && !baseIndices.includes(E.quizStickyIdx))
+      ? [...baseIndices, E.quizStickyIdx].sort((a, b) => a - b)
+      : baseIndices;
+
+    if (visibleIndices.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'q-empty-msg';
+      empty.textContent = E.quizFilter === 'wrong' ? tUi('quizNoWrong') : tUi('quizNoTodo');
+      const backAll = document.createElement('button');
+      backAll.className = 'btn';
+      backAll.textContent = `${tUi('quizFilterAll')} (${QUIZ_BANK.length})`;
+      backAll.onclick = () => { E.quizStickyIdx = null; E.quizFilter = 'all'; renderQuizModal(); };
+      container.append(empty, backAll);
+      return;
+    }
+
+    if (!visibleIndices.includes(E.quizIndex)) E.quizIndex = visibleIndices[0];
+    const item = QUIZ_BANK[E.quizIndex];
+    const qData = item[lang] || item.zh;
+    const chosen = E.quizAnswers[E.quizIndex];
+    const revealed = E.quizRevealed[E.quizIndex] || (!E.teacherMode && chosen != null);
+
     const dots = document.createElement('div');
     dots.className = 'q-dots';
-    QUIZ_BANK.forEach((q, idx) => {
+    visibleIndices.forEach((idx) => {
+      const q = QUIZ_BANK[idx];
       const d = document.createElement('button');
       d.className = 'q-dot' + (idx === E.quizIndex ? ' cur' : '') + (E.quizAnswers[idx] != null ? (E.quizAnswers[idx] === q.ans ? ' ok' : ' bad') : '');
       d.textContent = String(idx + 1);
-      d.onclick = () => { E.quizIndex = idx; renderQuizModal(); };
+      d.onclick = () => { E.quizStickyIdx = null; E.quizIndex = idx; renderQuizModal(); };
       dots.append(d);
     });
 
     const qText = document.createElement('div');
     qText.className = 'q-prompt';
-    qText.textContent = qData.q + (item.sourceBadge ? ` [${item.sourceBadge}]` : '');
+    const qMain = document.createElement('span');
+    qMain.textContent = qData.q + (item.sourceBadge ? ` [${item.sourceBadge}]` : '');
+    const qBadge = document.createElement('span');
+    qBadge.className = 'q-badge';
+    qBadge.textContent = `${item.level || 'F'} · ${item.marks || '1A'}`;
+    qText.append(qMain, qBadge);
 
     const optsWrap = document.createElement('div');
     optsWrap.className = 'q-opts';
@@ -650,6 +842,7 @@ export function initApp() {
         if (E.quizAnswers[E.quizIndex] == null) {
           E.quizAnswers[E.quizIndex] = i;
           if (!E.teacherMode) E.quizRevealed[E.quizIndex] = true;
+          E.quizStickyIdx = E.quizIndex;
           const targetScene = SCENES[item.stationIdx];
           if (targetScene) {
             upgradeMastery(E.mastery, targetScene.id, i === item.ans ? 'mastered' : 'applied');
@@ -666,26 +859,49 @@ export function initApp() {
     if (E.teacherMode && !E.quizRevealed[E.quizIndex]) {
       expBox = document.createElement('div');
       expBox.className = 'q-explain';
+      const topRow = document.createElement('div');
+      topRow.className = 'q-exp-top';
       const hint = document.createElement('span');
       hint.textContent = tUi('teacherHiddenAnswer');
       const revBtn = document.createElement('button');
       revBtn.className = 'btn';
       revBtn.textContent = tUi('revealBtn');
       revBtn.onclick = () => { E.quizRevealed[E.quizIndex] = true; renderQuizModal(); };
-      expBox.append(hint, revBtn);
+      topRow.append(hint, revBtn);
+      expBox.append(topRow);
     } else if (revealed) {
       expBox = document.createElement('div');
       expBox.className = 'q-explain';
-      expBox.textContent = qData.explain;
+      const expTop = document.createElement('div');
+      expTop.className = 'q-exp-top';
+      expTop.textContent = qData.explain;
+      expBox.append(expTop);
+      const pts = item.markingPoints && (item.markingPoints[lang] || item.markingPoints.zh);
+      if (pts && pts.length) {
+        const mkBox = document.createElement('div');
+        mkBox.className = 'q-marking';
+        const mkTitle = document.createElement('div');
+        mkTitle.className = 'q-marking-title';
+        mkTitle.textContent = `${tUi('quizMarkingLabel')} (${item.marks || '1A'})`;
+        const ul = document.createElement('ul');
+        pts.forEach((pt) => {
+          const li = document.createElement('li');
+          li.textContent = pt;
+          ul.append(li);
+        });
+        mkBox.append(mkTitle, ul);
+        expBox.append(mkBox);
+      }
     }
 
+    const pos = visibleIndices.indexOf(E.quizIndex);
     const navRow = document.createElement('div');
     navRow.className = 'q-nav';
     const prevQ = document.createElement('button');
     prevQ.className = 'btn';
     prevQ.textContent = '←';
-    prevQ.disabled = E.quizIndex === 0;
-    prevQ.onclick = () => { E.quizIndex = Math.max(0, E.quizIndex - 1); renderQuizModal(); };
+    prevQ.disabled = pos <= 0;
+    prevQ.onclick = () => { if (pos > 0) { E.quizStickyIdx = null; E.quizIndex = visibleIndices[pos - 1]; renderQuizModal(); } };
 
     const jumpBtn = document.createElement('button');
     jumpBtn.className = 'btn';
@@ -712,8 +928,8 @@ export function initApp() {
     const nextQ = document.createElement('button');
     nextQ.className = 'btn';
     nextQ.textContent = '→';
-    nextQ.disabled = E.quizIndex === QUIZ_BANK.length - 1;
-    nextQ.onclick = () => { E.quizIndex = Math.min(QUIZ_BANK.length - 1, E.quizIndex + 1); renderQuizModal(); };
+    nextQ.disabled = pos >= visibleIndices.length - 1;
+    nextQ.onclick = () => { if (pos < visibleIndices.length - 1) { E.quizStickyIdx = null; E.quizIndex = visibleIndices[pos + 1]; renderQuizModal(); } };
 
     navRow.append(prevQ, jumpBtn, nextQ);
     container.append(dots, qText, optsWrap);
@@ -726,6 +942,7 @@ export function initApp() {
       stack.push('glossary', { playing: E.playing });
     }
     E.playing = false;
+    audioEngine.stopSpeech();
     updatePlayBtn();
     renderGlossaryModal();
     glossaryModal.classList.add('open');
@@ -740,6 +957,144 @@ export function initApp() {
       E.playing = snap.playing;
       updatePlayBtn();
     }
+  }
+
+  function computeShareStrings() {
+    const opts = E.shareOpts || { teacher: E.teacherMode, paused: true, theatre: E.theatreMode };
+    const url = buildDeepLink({
+      origin: location.origin,
+      pathname: location.pathname,
+      sceneIdx: E.sceneIdx,
+      beatIdx: E.beatIdx,
+      lang: E.lang,
+      teacher: Boolean(opts.teacher),
+      theatre: Boolean(opts.theatre),
+      paused: Boolean(opts.paused),
+      speed: E.speed,
+      st: E.st,
+    });
+    const iframeCode = `<iframe src="${url}" width="100%" height="720" style="border:0;border-radius:16px;background:#03050a;" loading="lazy" allow="fullscreen" allowfullscreen title="Uni+ Mathsmap"></iframe>`;
+    return { url, iframeCode };
+  }
+
+  function openShareModal() {
+    if (!shareModal) return;
+    if (!stack.has('share')) {
+      stack.push('share', { playing: E.playing });
+    }
+    E.playing = false;
+    audioEngine.stopSpeech();
+    updatePlayBtn();
+    E.shareOpts = {
+      teacher: E.teacherMode,
+      paused: true,
+      theatre: E.theatreMode,
+    };
+    renderShareModal();
+    shareModal.classList.add('open');
+    shareModal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeShareModal() {
+    if (!shareModal) return;
+    shareModal.classList.remove('open');
+    shareModal.setAttribute('aria-hidden', 'true');
+    const snap = stack.pop('share');
+    if (snap) {
+      E.playing = snap.playing;
+      updatePlayBtn();
+    }
+  }
+
+  function renderShareModal() {
+    const body = $('share-body');
+    if (!body) return;
+    $('share-title').textContent = tUi('shareTitle');
+    $('btn-share-close').textContent = tUi('shareClose');
+    body.innerHTML = '';
+
+    const optsRow = document.createElement('div');
+    optsRow.className = 'share-opts';
+    const syncBoxes = () => {
+      const { url, iframeCode } = computeShareStrings();
+      const ub = $('share-url-box');
+      const eb = $('share-embed-box');
+      if (ub) ub.value = url;
+      if (eb) eb.value = iframeCode;
+    };
+    [
+      ['teacher', 'share-opt-teacher', tUi('shareOptTeacher')],
+      ['paused', 'share-opt-paused', tUi('shareOptPaused')],
+      ['theatre', 'share-opt-theatre', tUi('shareOptTheatre')],
+    ].forEach(([key, id, labelText]) => {
+      const lbl = document.createElement('label');
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.id = id;
+      chk.checked = Boolean(E.shareOpts && E.shareOpts[key]);
+      chk.onchange = () => {
+        E.shareOpts[key] = chk.checked;
+        syncBoxes();
+      };
+      lbl.append(chk, document.createTextNode(labelText));
+      optsRow.append(lbl);
+    });
+
+    const { url, iframeCode } = computeShareStrings();
+    const statusEl = document.createElement('div');
+    statusEl.className = 'mini';
+    statusEl.id = 'share-status';
+
+    const linkSec = document.createElement('div');
+    linkSec.className = 'share-sec';
+    const linkLbl = document.createElement('div');
+    linkLbl.className = 'share-label';
+    linkLbl.textContent = tUi('shareCopyLink');
+    const urlBox = document.createElement('textarea');
+    urlBox.id = 'share-url-box';
+    urlBox.className = 'share-box';
+    urlBox.rows = 2;
+    urlBox.readOnly = true;
+    urlBox.value = url;
+    const copyBoxText = (box, msg) => {
+      try {
+        box.select();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(box.value).catch(() => {});
+        } else if (document.execCommand) {
+          document.execCommand('copy');
+        }
+      } catch (_) {}
+      statusEl.textContent = msg;
+      setFeedback(msg, 'good');
+    };
+    const copyLinkBtn = document.createElement('button');
+    copyLinkBtn.id = 'btn-copy-link';
+    copyLinkBtn.className = 'btn';
+    copyLinkBtn.textContent = tUi('shareCopyLink');
+    copyLinkBtn.onclick = () => copyBoxText(urlBox, tUi('copied'));
+    linkSec.append(linkLbl, urlBox, copyLinkBtn);
+
+    const embSec = document.createElement('div');
+    embSec.className = 'share-sec';
+    const embLbl = document.createElement('div');
+    embLbl.className = 'share-label';
+    embLbl.textContent = tUi('shareCopyEmbed');
+    const embBox = document.createElement('textarea');
+    embBox.id = 'share-embed-box';
+    embBox.className = 'share-box';
+    embBox.rows = 4;
+    embBox.readOnly = true;
+    embBox.value = iframeCode;
+    const copyEmbBtn = document.createElement('button');
+    copyEmbBtn.id = 'btn-copy-embed';
+    copyEmbBtn.className = 'btn';
+    copyEmbBtn.style.setProperty('--bc', 'var(--amber)');
+    copyEmbBtn.textContent = tUi('shareCopyEmbed');
+    copyEmbBtn.onclick = () => copyBoxText(embBox, tUi('shareCopiedEmbed'));
+    embSec.append(embLbl, embBox, copyEmbBtn);
+
+    body.append(optsRow, linkSec, embSec, statusEl);
   }
 
   function renderGlossaryModal() {
@@ -910,6 +1265,10 @@ export function initApp() {
     SCENES.forEach((sc) => { E.mastery[sc.id] = 'unvisited'; });
     E.quizAnswers = Array(QUIZ_BANK.length).fill(null);
     E.quizRevealed = Array(QUIZ_BANK.length).fill(false);
+    E.quizIndex = 0;
+    E.quizFilter = 'all';
+    E.quizView = 'question';
+    E.quizStickyIdx = null;
     if (E.sc) upgradeMastery(E.mastery, E.sc.id, 'visited');
     updateStamps();
     if (quizModal.classList.contains('open')) renderQuizModal();
@@ -920,6 +1279,8 @@ export function initApp() {
   playBtn.addEventListener('click', () => {
     if (E.finished) { startScene(0); return; }
     E.playing = !E.playing;
+    if (E.playing) speakNow();
+    else audioEngine.stopSpeech();
     updatePlayBtn();
   });
   if (speedBtn) {
@@ -935,6 +1296,7 @@ export function initApp() {
   $('btn-next-beat').addEventListener('click', () => stepBeat(1));
   $('btn-replay').addEventListener('click', () => startScene(E.sceneIdx));
 
+  if (voiceBtn) voiceBtn.addEventListener('click', () => toggleVoice());
   $('btn-lang').addEventListener('click', () => setLanguage(E.lang === 'zh' ? 'en' : 'zh'));
   $('btn-theatre').addEventListener('click', () => toggleTheatre());
   $('btn-theatre-exit').addEventListener('click', () => toggleTheatre(false));
@@ -955,38 +1317,46 @@ export function initApp() {
     });
   }
 
-  $('btn-share').addEventListener('click', async () => {
-    const url = buildDeepLink({
-      origin: location.origin,
-      pathname: location.pathname,
-      sceneIdx: E.sceneIdx,
-      beatIdx: E.beatIdx,
-      lang: E.lang,
-      teacher: E.teacherMode,
-      theatre: E.theatreMode,
-      paused: !E.playing,
-      st: E.st,
+  $('btn-share').addEventListener('click', () => openShareModal());
+  const shareCloseBtn = $('btn-share-close');
+  if (shareCloseBtn) shareCloseBtn.addEventListener('click', () => closeShareModal());
+  if (shareModal) {
+    shareModal.addEventListener('click', (ev) => {
+      if (ev.target === shareModal) closeShareModal();
     });
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
-      setFeedback(tUi('copied') + ' ' + url, 'good');
-    } catch (_) {
-      setFeedback(url, 'good');
-    }
-  });
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
+      if (shareModal && shareModal.classList.contains('open')) { closeShareModal(); return; }
       if (quizModal.classList.contains('open')) { closeQuizModal({ restore: true }); return; }
       if (glossaryModal.classList.contains('open')) { closeGlossaryModal(); return; }
+      if (E.voiceOn) audioEngine.stopSpeech();
       if (E.theatreMode) { toggleTheatre(false); return; }
       if (E.teacherMode) { toggleTeacher(false); return; }
     }
     const tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'BUTTON' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (e.code === 'Space') { e.preventDefault(); playBtn.click(); }
+    const isEditable = (e.target && e.target.isContentEditable) || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+    if (isEditable) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const anyModal = (shareModal && shareModal.classList.contains('open'))
+      || quizModal.classList.contains('open')
+      || glossaryModal.classList.contains('open');
+    if (anyModal) return;
+    if (e.code === 'Space') {
+      if (tag === 'BUTTON') return;
+      e.preventDefault();
+      playBtn.click();
+    }
     else if (e.code === 'ArrowRight') stepBeat(1);
     else if (e.code === 'ArrowLeft') stepBeat(-1);
+    else if (e.code === 'KeyT') toggleTeacher();
+    else if (e.code === 'KeyL') setLanguage(E.lang === 'zh' ? 'en' : 'zh');
+    else if (e.code === 'KeyR') startScene(E.sceneIdx);
+    else if (/^Digit[0-9]$/.test(e.code)) {
+      const idx = Number(e.code.slice(5));
+      if (idx >= 0 && idx < SCENES.length) startScene(idx);
+    }
   });
 
   /* ---------- Bootstrap + Saved Progress + Whitelisted Deep Link ---------- */
@@ -1023,9 +1393,10 @@ export function initApp() {
     buildControls();
     updateTelemetryBar();
   }
+  if (link.speed) setSpeed(link.speed);
   if (link.teacher) toggleTeacher(true);
   if (link.theatre) toggleTheatre(true);
-  if (link.paused) { E.playing = false; E.subT = 99; updatePlayBtn(); }
+  if (link.paused) { E.playing = false; audioEngine.stopSpeech(); E.subT = 99; updatePlayBtn(); }
   if (link.subFull) E.subT = 99;
   if (link.quiz) openQuizModal();
   else if (link.glossary) openGlossaryModal();
@@ -1040,8 +1411,11 @@ export function initApp() {
       st: clone(E.st),
       teacherMode: E.teacherMode,
       theatreMode: E.theatreMode,
+      voiceOn: E.voiceOn,
       playing: E.playing,
       speed: E.speed,
+      quizFilter: E.quizFilter,
+      quizView: E.quizView,
       mastery: { ...E.mastery },
       quizAnswers: [...E.quizAnswers],
       stackDepth: stack.stack.length,
@@ -1061,6 +1435,15 @@ export function initApp() {
     getTelemetry: () => (E.sc && typeof E.sc.getTelemetry === 'function' ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode }) : []),
     setLanguage: (l) => setLanguage(l),
     setSpeed: (s) => setSpeed(s),
+    toggleVoice: (on) => toggleVoice(on),
+    openShareModal: () => openShareModal(),
+    closeShareModal: () => closeShareModal(),
+    setQuizView: (view, filter) => {
+      if (view === 'question' || view === 'report') E.quizView = view;
+      if (filter === 'all' || filter === 'wrong' || filter === 'todo') E.quizFilter = filter;
+      renderQuizModal();
+    },
+    retryWrongQuiz: () => retryWrongQuiz(),
     resetProgress: () => resetProgress(),
     goTo: (si, bi = 0, overrides = null) => {
       startScene(si);
@@ -1100,6 +1483,7 @@ export function initApp() {
     answerQuiz: (idx) => {
       E.quizAnswers[E.quizIndex] = idx;
       E.quizRevealed[E.quizIndex] = true;
+      E.quizStickyIdx = E.quizIndex;
       saveProgress(E.mastery, E.quizAnswers);
       renderQuizModal();
     },
@@ -1113,8 +1497,8 @@ export function initApp() {
     jumpToBeat,
     checkGoal,
     stepBeat,
-    play() { E.playing = true; updatePlayBtn(); },
-    pause() { E.playing = false; updatePlayBtn(); },
+    play() { E.playing = true; speakNow(); updatePlayBtn(); },
+    pause() { E.playing = false; audioEngine.stopSpeech(); updatePlayBtn(); },
     tick(dt) { update(dt || 0.05, dt || 0.05); },
     draw() { draw(); },
     scenes: SCENES,

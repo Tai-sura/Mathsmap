@@ -27,6 +27,45 @@ export class TourAudioEngine {
     this.presentationTime = 0;
     this.scientificTime = 0;
     this.loadNonce = 0;
+    this.voiceEnabled = false;
+  }
+
+  setVoiceEnabled(on) {
+    this.voiceEnabled = Boolean(on);
+    if (!this.voiceEnabled) this.stopSpeech();
+  }
+
+  stopSpeech() {
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (_) {}
+  }
+
+  speakFallback(text, { lang = 'zh', rate = 1 } = {}) {
+    if (!this.voiceEnabled || !text) return false;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+      return false;
+    }
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(text));
+      const targetLang = lang === 'en' ? 'en-GB' : 'zh-HK';
+      u.lang = targetLang;
+      u.rate = Math.max(0.5, Math.min(2, rate || 1));
+      const voices = typeof window.speechSynthesis.getVoices === 'function' ? window.speechSynthesis.getVoices() : [];
+      if (voices && voices.length) {
+        const prefix = lang === 'en' ? 'en' : 'zh';
+        const exact = voices.find((v) => v.lang && v.lang.toLowerCase() === targetLang.toLowerCase());
+        const loose = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
+        if (exact || loose) u.voice = exact || loose;
+      }
+      window.speechSynthesis.speak(u);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   resetMonotonicClock(nowMs = performance.now()) {
@@ -63,6 +102,7 @@ export class TourAudioEngine {
   stop() {
     this.loadNonce++;
     this.waitFrozen = false;
+    this.stopSpeech();
     if (this.audio) {
       try {
         this.audio.pause();
@@ -183,6 +223,7 @@ export class TourAudioEngine {
 
   dispose() {
     this.stop();
+    this.stopSpeech();
     for (const url of this.blobCache.values()) {
       try {
         URL.revokeObjectURL(url);

@@ -1647,15 +1647,19 @@ const S7 = {
     if (st.phase === 'general') {
       const c = M.analyzeGeneralCircle(st.D, st.E, st.F, st.leadCoeff);
       const statusText =
-        c.status === 'real_circle'
-          ? (lang === 'en' ? `Real Circle: Centre (${fmtN(c.h)}, ${fmtN(c.k)}), r = ${fmtN(c.r)}` : `實圓：圓心 (${fmtN(c.h)}, ${fmtN(c.k)})，r = ${fmtN(c.r)}`)
-          : c.status === 'point_circle'
-            ? (lang === 'en' ? `Point Circle (r²=0): single point (${fmtN(c.h)}, ${fmtN(c.k)})` : `點圓 (r² = 0)：退化為單一點 (${fmtN(c.h)}, ${fmtN(c.k)})`)
-            : (lang === 'en' ? 'No Real Locus (r² < 0): Empty!' : '虛圓 (r² < 0)：平面上無實數點！');
+        c.status === 'invalid'
+          ? (lang === 'en' ? 'Invalid coeff k = 0 (not a quadratic circle!)' : '二次項係數 k = 0：並非圓方程！')
+          : c.status === 'real_circle'
+            ? (lang === 'en' ? `Real Circle: Centre (${fmtN(c.h)}, ${fmtN(c.k)}), r = ${fmtN(c.r)}` : `實圓：圓心 (${fmtN(c.h)}, ${fmtN(c.k)})，r = ${fmtN(c.r)}`)
+            : c.status === 'point_circle'
+              ? (lang === 'en' ? `Point Circle (r²=0): single point (${fmtN(c.h)}, ${fmtN(c.k)})` : `點圓 (r² = 0)：退化為單一點 (${fmtN(c.h)}, ${fmtN(c.k)})`)
+              : (lang === 'en' ? 'No Real Locus (r² < 0): Empty!' : '虛圓 (r² < 0)：平面上無實數點！');
       const col = c.status === 'real_circle' ? PAL.green : c.status === 'point_circle' ? PAL.amber : PAL.pink;
       return [
         { t: M.formatGeneralCircle(st.leadCoeff, st.D, st.E, st.F), color: PAL.cyan, size: 13.5, bold: true, mono: true },
-        st.leadCoeff !== 1 ? { t: `÷ ${fmtN(st.leadCoeff)}: d=${fmtN(c.d)}, e=${fmtN(c.e)}, f=${fmtN(c.f)}`, color: PAL.amber, size: 13, bold: true, mono: true } : { t: `r² = (d²+e²)/4 − f = ${fmtN(c.rSquared)}`, color: col, size: 14, bold: true, mono: true },
+        c.status === 'invalid'
+          ? { t: lang === 'en' ? 'Requires non-zero x² + y² term' : '需要非零 x² + y² 係數', color: col, size: 13.5, bold: true }
+          : st.leadCoeff !== 1 ? { t: `÷ ${fmtN(st.leadCoeff)}: d=${fmtN(c.d)}, e=${fmtN(c.e)}, f=${fmtN(c.f)}`, color: PAL.amber, size: 13, bold: true, mono: true } : { t: `r² = (d²+e²)/4 − f = ${fmtN(c.rSquared)}`, color: col, size: 14, bold: true, mono: true },
         { t: statusText, color: col, size: 13.5, bold: true },
       ];
     }
@@ -1682,7 +1686,9 @@ const S7 = {
       const p = (this._p = new Plot(c, W, H, -8, 12, -8, 12, { square: true, reserveRight: compact ? 0 : 290 }));
       p.grid(10, 10).axes({ stepX: 2, stepY: 2 });
       const ci = M.analyzeGeneralCircle(st.D, st.E, st.F, st.leadCoeff);
-      if (ci.status === 'real_circle') {
+      if (ci.status === 'invalid') {
+        txt(c, lang === 'en' ? 'k = 0: Linear equation (not a circle)' : 'k = 0：退化為直線（並非圓方程）', p.X(2), p.Y(10), { size: 15, color: PAL.pink, align: 'center', bold: true, pill: true });
+      } else if (ci.status === 'real_circle') {
         p.arc(ci.h, ci.k, ci.r, PAL.cyan, { w: 3 });
         p.seg(ci.h, ci.k, ci.h + ci.r, ci.k, PAL.green, { dash: [5, 5], w: 1.6 });
         p.dot(ci.h, ci.k, PAL.amber, 6, { label: `(${fmtN(ci.h)}, ${fmtN(ci.k)}), r=${fmtN(ci.r)}`, dx: 8, dy: -14 });
@@ -1704,6 +1710,16 @@ const S7 = {
     const res = M.intersectCircleGeneralLine({ h: 0, k: 0, r: 5 }, L);
     if (res.foot) {
       p.seg(0, 0, res.foot.x, res.foot.y, PAL.amber, { dash: [4, 4], w: 1.5 });
+      if (res.relation === 'tangent') {
+        const lenF = Math.hypot(res.foot.x, res.foot.y) || 1;
+        const lenL = Math.hypot(L.A, L.B) || 1;
+        p.rightAngle(
+          res.foot.x, res.foot.y,
+          { x: -res.foot.x / lenF, y: -res.foot.y / lenF },
+          { x: -L.B / lenL, y: L.A / lenL },
+          PAL.amber, 0.55
+        );
+      }
     }
     for (const pt of res.points) {
       p.dot(pt.x, pt.y, res.relation === 'tangent' ? PAL.amber : PAL.green, 7, {
@@ -1715,8 +1731,91 @@ const S7 = {
 };
 
 /* ============================================================================
- * 8 | Station 7: Triangle Four Centres + Construction + Constraint + Obtuse O/H + Equilateral Guard (MVP 3)
+ * 8 | Station 7: Triangle Four Centres + Construction (O/I/G/H) + Constraint + Obtuse O/H + Equilateral Guard (MVP 3)
  * ============================================================================ */
+const S8_CONSTRUCT_STEPS = {
+  O: {
+    zh: [
+      '1. 選定 △ABC 三頂點',
+      '2. 找邊 AB 中點 M₁',
+      '3. 作 AB 垂直平分線（⊥＋平分）',
+      '4. 再作 BC 中點 M₂ 及垂直平分線',
+      '5. 兩線交點＝外心 O（到三頂點等距）',
+      '6. 驗證 OA = OB = OC = R',
+      '7. 畫出外接圓！',
+    ],
+    en: [
+      '1. Triangle △ABC vertices',
+      '2. Find midpoint M₁ of AB',
+      '3. Draw perpendicular bisector of AB',
+      '4. Find midpoint M₂ of BC & perp. bisector',
+      '5. Intersection = Circumcentre O',
+      '6. Verify OA = OB = OC = R',
+      '7. Draw Circumcircle!',
+    ],
+  },
+  I: {
+    zh: [
+      '1. 選定 △ABC 三頂點',
+      '2. 標出內角 ∠A 與 ∠B',
+      '3. 作 ∠A 角平分線（到 AB, AC 等距）',
+      '4. 作 ∠B 角平分線（到 AB, BC 等距）',
+      '5. 兩線交點＝內心 I',
+      '6. 過 I 向三邊作垂足（半徑 r 相等）',
+      '7. 畫出內切圓（切三邊）！',
+    ],
+    en: [
+      '1. Triangle △ABC vertices',
+      '2. Highlight interior ∠A & ∠B',
+      '3. Draw angle bisector of ∠A',
+      '4. Draw angle bisector of ∠B',
+      '5. Intersection = Incentre I',
+      '6. Drop perpendiculars to 3 sides (equal r)',
+      '7. Draw Incircle (tangent to all sides)!',
+    ],
+  },
+  G: {
+    zh: [
+      '1. 選定 △ABC 三頂點',
+      '2. 找邊 BC 中點 M_BC',
+      '3. 連接頂點 A 至 M_BC（第一中線）',
+      '4. 找 AC 中點 M_AC 並連 B（第二中線）',
+      '5. 兩中線交點＝重心 G',
+      '6. 補第三中線 CM_AB，顯示 AG:GM = 2:1',
+      '7. 三等分面積平衡點（恆在形內）！',
+    ],
+    en: [
+      '1. Triangle △ABC vertices',
+      '2. Find midpoint M_BC of BC',
+      '3. Draw median from A to M_BC',
+      '4. Find midpoint M_AC & median from B',
+      '5. Intersection = Centroid G',
+      '6. Add 3rd median CM_AB & 2:1 ratio',
+      '7. Equal-area balance point (always inside)!',
+    ],
+  },
+  H: {
+    zh: [
+      '1. 選定 △ABC 三頂點',
+      '2. 確定邊 BC 所在直線（鈍角需延長）',
+      '3. 過 A 作 BC 垂線，垂足為 D',
+      '4. 過 B 作 AC 垂線，垂足為 E',
+      '5. 兩高交點＝垂心 H（鈍角出界！）',
+      '6. 補第三高 CF（含鈍角延長線）',
+      '7. 鎖定垂心 H（與 O, G 共線於歐拉線）！',
+    ],
+    en: [
+      '1. Triangle △ABC vertices',
+      '2. Identify base line BC (extend if obtuse)',
+      '3. Drop altitude A ⊥ BC (foot D)',
+      '4. Drop altitude B ⊥ AC (foot E)',
+      '5. Intersection = Orthocentre H',
+      '6. Add 3rd altitude CF (+ obtuse extensions)',
+      '7. Lock Orthocentre H (Euler line with O, G)!',
+    ],
+  },
+};
+
 const S8 = {
   id: 's8',
   chapter: { zh: '站 7', en: 'Station 7' },
@@ -1782,30 +1881,45 @@ const S8 = {
         'div', { cls: 'seg-group' },
         [
           ['free', lang === 'en' ? 'Explore' : '探索四心'],
-          ['construct', lang === 'en' ? 'Construction (O)' : '作圖步步睇 (O)'],
+          ['construct', lang === 'en' ? 'Construction (O/I/G/H)' : '作圖步步睇 (O/I/G/H)'],
           ['constraint', lang === 'en' ? 'Pick Condition' : '條件鎖定模式'],
         ].map(([ph, lbl]) =>
           el('button', {
             cls: 'seg' + (st.phase === ph ? ' on' : ''),
             text: lbl,
-            onclick: () => { st.phase = ph; if (ph === 'construct') st.active = 'O'; api.explore(); api.refresh(); },
+            onclick: () => {
+              st.phase = ph;
+              if (ph === 'construct' && !['O', 'I', 'G', 'H'].includes(st.active)) st.active = 'O';
+              api.explore();
+              api.refresh();
+            },
           })
         )
       );
 
       if (st.phase === 'construct') {
-        const stepLabelsZh = [
-          '1. 選定 △ABC', '2. 找邊 AB 中點', '3. 作 AB 垂直平分線',
-          '4. 作 BC 垂直平分線', '5. 兩線交點＝外心 O', '6. 驗證 OA=OB=OC', '7. 畫出外接圓！',
+        const cAct = ['O', 'I', 'G', 'H'].includes(st.active) ? st.active : 'O';
+        const centreItems = [
+          { k: 'O', t: lang === 'en' ? 'O (Circum)' : '外心 O', c: PAL.cyan },
+          { k: 'I', t: lang === 'en' ? 'I (In)' : '內心 I', c: PAL.green },
+          { k: 'G', t: lang === 'en' ? 'G (Centr)' : '重心 G', c: PAL.amber },
+          { k: 'H', t: lang === 'en' ? 'H (Ortho)' : '垂心 H', c: PAL.pink },
         ];
-        const stepLabelsEn = [
-          '1. Triangle △ABC', '2. Midpoint of AB', '3. Perp. bisector of AB',
-          '4. Perp. bisector of BC', '5. Intersection = O', '6. Verify OA=OB=OC', '7. Draw Circumcircle!',
-        ];
-        const prev = choiceBtn('◀', () => { st.constrStep = Math.max(1, st.constrStep - 1); api.refresh(); });
-        const next = choiceBtn('▶', () => { st.constrStep = Math.min(7, st.constrStep + 1); api.refresh(); }, { color: 'var(--cyan)' });
-        const lbl = el('span', { cls: 'mini', text: (lang === 'en' ? stepLabelsEn : stepLabelsZh)[st.constrStep - 1] });
-        return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, modeTabs, prev, lbl, next));
+        const centreRow = el('div', { cls: 'row' }, centreItems.map((it) =>
+          choiceBtn(it.t, () => {
+            st.active = it.k;
+            st['seen' + it.k] = true;
+            api.explore();
+            api.check();
+            api.refresh();
+          }, { cls: cAct === it.k ? 'on' : '', color: it.c })
+        ));
+        const stepsArr = (S8_CONSTRUCT_STEPS[cAct] && S8_CONSTRUCT_STEPS[cAct][lang === 'en' ? 'en' : 'zh']) || S8_CONSTRUCT_STEPS.O.zh;
+        const idx = Math.max(0, Math.min(stepsArr.length - 1, (st.constrStep || 1) - 1));
+        const prev = choiceBtn('◀', () => { st.constrStep = Math.max(1, (st.constrStep || 1) - 1); api.refresh(); });
+        const next = choiceBtn('▶', () => { st.constrStep = Math.min(7, (st.constrStep || 1) + 1); api.refresh(); }, { color: 'var(--cyan)' });
+        const lbl = el('span', { cls: 'mini', text: stepsArr[idx] });
+        return el('div', { cls: 'ctrl-stack' }, prBar, centreRow, el('div', { cls: 'row' }, modeTabs, prev, lbl, next));
       }
 
       if (st.phase === 'constraint') {
@@ -1952,6 +2066,16 @@ const S8 = {
         color: PAL.pink, size: 12.5, bold: true,
       });
     }
+    if (st.phase === 'construct') {
+      const cAct = ['O', 'I', 'G', 'H'].includes(st.active) ? st.active : 'O';
+      const stepsArr = (S8_CONSTRUCT_STEPS[cAct] && S8_CONSTRUCT_STEPS[cAct][lang === 'en' ? 'en' : 'zh']) || S8_CONSTRUCT_STEPS.O.zh;
+      const idx = Math.max(0, Math.min(stepsArr.length - 1, (st.constrStep || 1) - 1));
+      const colMap = { O: PAL.cyan, I: PAL.green, G: PAL.amber, H: PAL.pink };
+      lines.push({
+        t: `${lang === 'en' ? 'Construct' : '作圖'} ${cAct} · ${stepsArr[idx]}`,
+        color: colMap[cAct] || PAL.cyan, size: 12.5, bold: true,
+      });
+    }
     return lines;
   },
   render(c, W, H, st, _time, lang) {
@@ -1983,19 +2107,121 @@ const S8 = {
     c.restore();
 
     if (st.phase === 'construct') {
-      const s = st.constrStep;
-      const mAB = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
-      const mBC = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 };
-      if (s >= 2) p.dot(mAB.x, mAB.y, PAL.amber, 5, { label: 'M_AB', dx: 6, dy: 12 });
-      if (s >= 3) p.longLine(mAB.x, mAB.y, -(B.y - A.y), B.x - A.x, 'rgba(34,211,238,.55)', { dash: [5, 5], w: 1.8 });
-      if (s >= 4) p.longLine(mBC.x, mBC.y, -(C.y - B.y), C.x - B.x, 'rgba(34,211,238,.55)', { dash: [5, 5], w: 1.8 });
-      if (s >= 5) p.dot(t.O.x, t.O.y, PAL.cyan, 7, { label: 'O', dx: 10, dy: -12, glow: 16 });
-      if (s >= 6) {
-        p.seg(t.O.x, t.O.y, A.x, A.y, PAL.green, { dash: [4, 4], w: 1.5 });
-        p.seg(t.O.x, t.O.y, B.x, B.y, PAL.green, { dash: [4, 4], w: 1.5 });
-        p.seg(t.O.x, t.O.y, C.x, C.y, PAL.green, { dash: [4, 4], w: 1.5 });
+      const s = Math.max(1, Math.min(7, st.constrStep || 1));
+      const cAct = ['O', 'I', 'G', 'H'].includes(st.active) ? st.active : 'O';
+      const unit = (vx, vy) => {
+        const len = Math.hypot(vx, vy);
+        return len > 1e-6 ? { x: vx / len, y: vy / len } : null;
+      };
+      if (cAct === 'O') {
+        const mAB = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+        const mBC = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 };
+        const uAB = unit(B.x - A.x, B.y - A.y);
+        const uBC = unit(C.x - B.x, C.y - B.y);
+        if (s >= 2) p.dot(mAB.x, mAB.y, PAL.amber, 5, { label: 'M₁', dx: 6, dy: 12 });
+        if (s >= 3) {
+          p.longLine(mAB.x, mAB.y, -(B.y - A.y), B.x - A.x, 'rgba(34,211,238,.6)', { dash: [5, 5], w: 1.8 });
+          if (uAB) p.rightAngle(mAB.x, mAB.y, uAB, { x: -uAB.y, y: uAB.x }, PAL.cyan, 0.4);
+        }
+        if (s >= 4) {
+          p.dot(mBC.x, mBC.y, PAL.amber, 4.5, { label: 'M₂', dx: 6, dy: 12 });
+          p.longLine(mBC.x, mBC.y, -(C.y - B.y), C.x - B.x, 'rgba(34,211,238,.6)', { dash: [5, 5], w: 1.8 });
+          if (uBC) p.rightAngle(mBC.x, mBC.y, uBC, { x: -uBC.y, y: uBC.x }, PAL.cyan, 0.4);
+        }
+        if (s >= 6) {
+          p.seg(t.O.x, t.O.y, A.x, A.y, PAL.green, { dash: [4, 4], w: 1.5 });
+          p.seg(t.O.x, t.O.y, B.x, B.y, PAL.green, { dash: [4, 4], w: 1.5 });
+          p.seg(t.O.x, t.O.y, C.x, C.y, PAL.green, { dash: [4, 4], w: 1.5 });
+        }
+        if (s >= 7) p.arc(t.O.x, t.O.y, t.R, 'rgba(34,211,238,.82)', { w: 2.2, dash: [6, 6] });
+        if (s >= 5) {
+          const outTag = t.outside.O ? (lang === 'en' ? ' (OUT)' : ' (形外)') : '';
+          p.dot(t.O.x, t.O.y, PAL.cyan, 7, { label: `O${outTag}`, dx: 10, dy: -12, glow: 16 });
+        }
+      } else if (cAct === 'I') {
+        if (s >= 2) {
+          p.dot(A.x, A.y, PAL.green, 7.5, { glow: 10 });
+          p.dot(B.x, B.y, PAL.green, 7.5, { glow: 10 });
+        }
+        if (s >= 3) p.longLine(A.x, A.y, t.I.x - A.x, t.I.y - A.y, 'rgba(52,211,153,.62)', { dash: [5, 5], w: 1.8 });
+        if (s >= 4) p.longLine(B.x, B.y, t.I.x - B.x, t.I.y - B.y, 'rgba(52,211,153,.62)', { dash: [5, 5], w: 1.8 });
+        if (s >= 6) {
+          for (const [P1, P2] of [[A, B], [B, C], [C, A]]) {
+            const ft = M.footOfPerpendicular(t.I, P1, P2);
+            if (ft.valid) {
+              p.seg(t.I.x, t.I.y, ft.x, ft.y, PAL.amber, { dash: [4, 4], w: 1.6 });
+              p.dot(ft.x, ft.y, PAL.amber, 4);
+              const uR = unit(t.I.x - ft.x, t.I.y - ft.y);
+              const uS = unit(P2.x - P1.x, P2.y - P1.y);
+              if (uR && uS) p.rightAngle(ft.x, ft.y, uR, uS, PAL.amber, 0.36);
+            }
+          }
+        }
+        if (s >= 7) p.arc(t.I.x, t.I.y, t.r, 'rgba(52,211,153,.82)', { w: 2.2, dash: [6, 6] });
+        if (s >= 5) p.dot(t.I.x, t.I.y, PAL.green, 7, { label: 'I', dx: 10, dy: -12, glow: 16 });
+      } else if (cAct === 'G') {
+        const mBC = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 };
+        const mAC = { x: (A.x + C.x) / 2, y: (A.y + C.y) / 2 };
+        const mAB = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+        if (s >= 2) p.dot(mBC.x, mBC.y, PAL.amber, 5, { label: 'M_BC', dx: 6, dy: 12 });
+        if (s >= 3) p.seg(A.x, A.y, mBC.x, mBC.y, 'rgba(251,191,36,.7)', { dash: [5, 5], w: 1.9 });
+        if (s >= 4) {
+          p.dot(mAC.x, mAC.y, PAL.amber, 5, { label: 'M_AC', dx: 6, dy: -12 });
+          p.seg(B.x, B.y, mAC.x, mAC.y, 'rgba(251,191,36,.7)', { dash: [5, 5], w: 1.9 });
+        }
+        if (s >= 6) {
+          p.dot(mAB.x, mAB.y, PAL.amber, 4.5, { label: 'M_AB', dx: 6, dy: 12 });
+          p.seg(C.x, C.y, mAB.x, mAB.y, 'rgba(251,191,36,.55)', { dash: [4, 4], w: 1.6 });
+          txt(c, '2 : 1', p.X((A.x + t.G.x) / 2), p.Y((A.y + t.G.y) / 2) - 10, { size: 11.5, color: PAL.amber, align: 'center', bold: true, pill: true });
+        }
+        if (s >= 7) {
+          p.seg(t.G.x, t.G.y, A.x, A.y, PAL.green, { dash: [4, 4], w: 1.4 });
+          p.seg(t.G.x, t.G.y, B.x, B.y, PAL.green, { dash: [4, 4], w: 1.4 });
+          p.seg(t.G.x, t.G.y, C.x, C.y, PAL.green, { dash: [4, 4], w: 1.4 });
+        }
+        if (s >= 5) p.dot(t.G.x, t.G.y, PAL.amber, 7, { label: 'G', dx: 10, dy: -12, glow: 16 });
+      } else {
+        const fD = M.footOfPerpendicular(A, B, C);
+        const fE = M.footOfPerpendicular(B, A, C);
+        const fF = M.footOfPerpendicular(C, A, B);
+        const drawAlt = (V, S1, S2, ft, lbl, showLine, dyOff = 12) => {
+          if (!ft.valid) return;
+          if (!ft.onSegment) {
+            const anchor = Math.hypot(ft.x - S1.x, ft.y - S1.y) <= Math.hypot(ft.x - S2.x, ft.y - S2.y) ? S1 : S2;
+            p.seg(anchor.x, anchor.y, ft.x, ft.y, 'rgba(148,163,184,.58)', { dash: [4, 4], w: 1.4 });
+          }
+          p.seg(V.x, V.y, ft.x, ft.y, PAL.pink, { w: 2 });
+          if (showLine) p.longLine(V.x, V.y, -(S2.y - S1.y), S2.x - S1.x, 'rgba(244,114,182,.45)', { dash: [5, 5], w: 1.4 });
+          p.dot(ft.x, ft.y, PAL.amber, 4.5, { label: lbl, dx: 6, dy: dyOff });
+          const uAlt = unit(V.x - ft.x, V.y - ft.y);
+          const uSide = unit(S2.x - S1.x, S2.y - S1.y);
+          if (uAlt && uSide) p.rightAngle(ft.x, ft.y, uAlt, uSide, PAL.amber, 0.4);
+        };
+        if (s >= 2) {
+          p.longLine(B.x, B.y, C.x - B.x, C.y - B.y, 'rgba(148,163,184,.38)', { dash: [5, 6], w: 1.3 });
+          if (fD.valid && !fD.onSegment) {
+            const anchor = Math.hypot(fD.x - B.x, fD.y - B.y) <= Math.hypot(fD.x - C.x, fD.y - C.y) ? B : C;
+            p.seg(anchor.x, anchor.y, fD.x, fD.y, 'rgba(251,191,36,.65)', { dash: [4, 4], w: 1.5 });
+          }
+        }
+        if (s >= 3) drawAlt(A, B, C, fD, 'D', s >= 5, 12);
+        if (s >= 4) drawAlt(B, A, C, fE, 'E', s >= 5, 12);
+        if (s >= 6) {
+          const fDy = (fE.valid && fF.valid && Math.hypot(fF.x - fE.x, fF.y - fE.y) < 0.4) ? -14 : 12;
+          drawAlt(C, A, B, fF, 'F', true, fDy);
+        }
+        if (s >= 7) {
+          p.dot(t.O.x, t.O.y, PAL.cyan, 4.5, { label: 'O', dx: -12, dy: -10 });
+          p.dot(t.G.x, t.G.y, PAL.amber, 4.5, { label: 'G', dx: 8, dy: -10 });
+          if (t.eulerLineValid) {
+            p.longLine(t.O.x, t.O.y, t.H.x - t.O.x, t.H.y - t.O.y, 'rgba(251,191,36,.72)', { dash: [6, 5], w: 1.7 });
+          }
+        }
+        if (s >= 5) {
+          const outTag = t.outside.H ? (lang === 'en' ? ' (OUT)' : ' (形外)') : '';
+          p.dot(t.H.x, t.H.y, PAL.pink, 7, { label: `H${outTag}`, dx: 10, dy: 14, glow: 16 });
+        }
       }
-      if (s >= 7) p.arc(t.O.x, t.O.y, t.R, 'rgba(34,211,238,.8)', { w: 2.2, dash: [6, 6] });
     } else {
       const act = st.active;
       const sides = [[A, B, C], [B, C, A], [C, A, B]];
