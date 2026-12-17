@@ -59,6 +59,11 @@ const NUMERIC_ALLOWLIST = {
   m2: [-8, 8],
   c2: [-12, 12],
   x0: [-10, 10],
+  x1: [-6, 6],
+  y1: [-6, 6],
+  x2: [-6, 6],
+  y2: [-6, 6],
+  refX: [-5, 5],
   m: [5, 200],
   c: [-50, 1000],
   a: [-5, 5],
@@ -84,8 +89,9 @@ const NUMERIC_ALLOWLIST = {
 };
 
 const ENUM_ALLOWLIST = {
-  phase: ['mc', 'perp', 'q', 'garden', 'vertex', 'delta', 'build', 'order', 'general', 'line', 'free', 'construct', 'constraint'],
-  mode: ['bisector', 'circle', 'angle'],
+  phase: ['mc', 'perp', 'q', 'twopoint', 'garden', 'vertex', 'delta', 'build', 'order', 'general', 'line', 'free', 'construct', 'constraint'],
+  mode: ['bisector', 'circle', 'angle', 'parallel'],
+  dataset: ['power', 'exp'],
   family: ['quad', 'abs', 'cubic', 'asym'],
   sx: ['lin', 'log'],
   sy: ['lin', 'log'],
@@ -93,7 +99,73 @@ const ENUM_ALLOWLIST = {
   lineKind: ['slope', 'vertical'],
 };
 
-const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection'];
+const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection', 'showPerp'];
+
+export const STORAGE_KEY = 'uniplus_point_journey_v2_progress';
+
+export function loadProgress(sceneIds = [], quizLen = 15) {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
+    const mastery = {};
+    const validIds = new Set(sceneIds);
+    if (parsed.mastery && typeof parsed.mastery === 'object' && !Array.isArray(parsed.mastery)) {
+      for (const id of Object.keys(parsed.mastery)) {
+        if (!validIds.has(id)) continue;
+        const lvl = parsed.mastery[id];
+        if (typeof lvl === 'string' && Object.prototype.hasOwnProperty.call(MASTERY_RANK, lvl)) {
+          mastery[id] = lvl;
+        }
+      }
+    }
+
+    const quizAnswers = Array(quizLen).fill(null);
+    if (Array.isArray(parsed.quizAnswers) && parsed.quizAnswers.length === quizLen) {
+      for (let i = 0; i < quizLen; i++) {
+        const a = parsed.quizAnswers[i];
+        if (a === 0 || a === 1 || a === 2 || a === 3) quizAnswers[i] = a;
+      }
+    }
+    return { mastery, quizAnswers };
+  } catch (_) {
+    return null;
+  }
+}
+
+export function saveProgress(mastery, quizAnswers) {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const safeMastery = {};
+    if (mastery && typeof mastery === 'object') {
+      for (const [k, v] of Object.entries(mastery)) {
+        if (typeof v === 'string' && Object.prototype.hasOwnProperty.call(MASTERY_RANK, v)) {
+          safeMastery[k] = v;
+        }
+      }
+    }
+    const safeAnswers = Array.isArray(quizAnswers)
+      ? quizAnswers.map((v) => (v === 0 || v === 1 || v === 2 || v === 3 ? v : null))
+      : [];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ mastery: safeMastery, quizAnswers: safeAnswers }));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export function clearProgress() {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    localStorage.removeItem(STORAGE_KEY);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 /**
  * Strictly parses whitelisted query and hash parameters.

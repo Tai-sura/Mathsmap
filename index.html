@@ -34,8 +34,8 @@ body {
   max-width: 1240px;
   margin: 0 auto;
   padding: 12px 14px 24px;
-  display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 .top {
@@ -148,7 +148,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   display: flex; align-items: center; justify-content: center;
 }
 .pbtn.play { background: rgba(34, 211, 238, .18); border-color: rgba(34, 211, 238, .6); }
-.timeline { display: flex; gap: 3px; flex: 1; min-width: 120px; height: 24px; align-items: center; }
+.speed-btn { min-width: 44px; padding: 0 8px; font-size: 12px; font-weight: 700; color: var(--amber); }
+.timeline { display: flex; gap: 3px; flex: 1; min-width: 84px; height: 24px; align-items: center; }
 .tseg { flex: 1; height: 10px; border: 0; padding: 0; background: rgba(125, 180, 255, .18); border-radius: 999px; overflow: hidden; position: relative; cursor: pointer; }
 .tseg .tfill { position: absolute; inset: 0; background: var(--cyan); transform-origin: left; transform: scaleX(0); }
 .tseg.done { background: rgba(34, 211, 238, .48); }
@@ -225,7 +226,13 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 }
 
 @media (max-height: 450px) and (max-width: 920px) {
-  body:not(.theatre-mode) .stage { aspect-ratio: auto; height: 68dvh; max-height: 290px; }
+  body:not(.theatre-mode) #app { padding: 4px 10px 12px; gap: 4px; }
+  body:not(.theatre-mode) .top { padding-bottom: 2px; gap: 4px 8px; }
+  body:not(.theatre-mode) .brand p { display: none; }
+  body:not(.theatre-mode) .brand h1 { font-size: 14px; }
+  body:not(.theatre-mode) .top .btn { padding: 4px 9px; font-size: 12px; min-height: 36px; }
+  body:not(.theatre-mode) .drawer-toggle-row .btn { min-height: 36px; padding: 4px 10px; }
+  body:not(.theatre-mode) .stage { aspect-ratio: auto; height: 58dvh; max-height: 225px; }
 }
 
 /* Mobile Theatre Mode: >= 68-72% unobstructed canvas + 76px bottom-right WhatsApp safe zone */
@@ -308,7 +315,7 @@ body.theatre-mode .bar-left { gap: 5px; }
       <button class="btn" id="btn-theatre" aria-label="Theatre Mode">劇院模式</button>
       <button class="btn" id="btn-teacher" aria-label="Teacher Mode">教師模式</button>
       <button class="btn" id="btn-glossary" aria-label="Glossary and Past Papers">雙語詞彙／真題</button>
-      <button class="btn" id="btn-quiz" aria-label="DSE Quiz">DSE 小測 (11)</button>
+      <button class="btn" id="btn-quiz" aria-label="DSE Quiz">DSE 小測 (15)</button>
       <button class="btn" id="btn-share" aria-label="Copy Deep Link">複製教案連結</button>
       <button class="btn" id="btn-reset" aria-label="Reset Station">重設本站</button>
     </div>
@@ -344,11 +351,12 @@ body.theatre-mode .bar-left { gap: 5px; }
         <button class="pbtn" id="btn-replay" title="重播本場" aria-label="Replay Station">↻</button>
         <button class="pbtn" id="btn-next-scene" title="下一站" aria-label="Next Station">⏭</button>
       </div>
+      <button class="pbtn speed-btn" id="btn-speed" title="播放速度" aria-label="Playback Speed">1×</button>
       <div class="timeline" id="timeline"></div>
       <div class="sceneinfo" id="sceneinfo"></div>
     </div>
     <div class="stamps" id="stamps"></div>
-    <p class="foot">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
+    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.2（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
   </main>
 </div>
 
@@ -358,6 +366,7 @@ body.theatre-mode .bar-left { gap: 5px; }
     <div class="modal-head">
       <h2 id="quiz-title">HKDSE 綜合小測</h2>
       <span id="quiz-score" class="mini"></span>
+      <button class="btn skip" id="btn-quiz-reset-progress">重設進度</button>
       <button class="btn" id="btn-quiz-close">關閉並還原</button>
     </div>
     <div id="quiz-body"></div>

@@ -29,6 +29,7 @@ const SCAN_FILES = [
   'src/scenes.js',
   'src/app.js',
   'docs/CANTONESE-TOUR-SCRIPTS-MVP.md',
+  'docs/POINT-JOURNEY-V2-PLAYBOOK.md',
 ];
 
 let failures = 0;
@@ -52,7 +53,7 @@ for (const rel of SCAN_FILES) {
       failures++;
     }
   }
-  if (/\bBug\s*\d/i.test(stripped)) {
+  if (rel !== 'docs/POINT-JOURNEY-V2-PLAYBOOK.md' && /\bBug\s*\d/i.test(stripped)) {
     console.error(`FAIL [${rel}]: leaked debug tag matching /\\bBug\\s*\\d/i detected`);
     failures++;
   }
@@ -66,9 +67,19 @@ if (JSON.stringify(zhKeys) !== JSON.stringify(enKeys)) {
   console.error('FAIL [mathmapBridge.js]: UI_TEXT zh and en keys differ!');
   failures++;
 }
+if (bridgeMod.QUIZ_BANK.length !== 15) {
+  console.error(`FAIL [mathmapBridge.js]: expected 15 quiz items, got ${bridgeMod.QUIZ_BANK.length}`);
+  failures++;
+}
 for (const q of bridgeMod.QUIZ_BANK) {
   if (!q.zh?.q || !q.en?.q || q.zh.opts.length !== 4 || q.en.opts.length !== 4 || !q.zh.explain || !q.en.explain) {
     console.error(`FAIL [mathmapBridge.js]: incomplete bilingual quiz item ${q.id}`);
+    failures++;
+  }
+}
+for (const slot of bridgeMod.PAST_PAPER_SLOTS) {
+  if (slot.level !== 'F' && slot.level !== 'NF') {
+    console.error(`FAIL [mathmapBridge.js]: past paper slot missing valid F/NF level: ${slot.id}`);
     failures++;
   }
 }
