@@ -1,0 +1,40 @@
+{
+  "project": "Uni+ 一個點嘅旅程 V2 (HKDSE Interactive Mathematics Journey)",
+  "updatedAt": "2026-12-16",
+  "assets": [
+    {
+      "assetId": "point-journey-v2-core",
+      "path": "index.html",
+      "kind": "code",
+      "source": "Uni+ Education 薈進教育 (Upgraded from 一個點嘅旅程.html baseline)",
+      "license": "Proprietary — Uni+ Education",
+      "modified": true,
+      "attributionRequired": true,
+      "attributionText": "Uni+ Education 薈進教育 · HKDSE Interactive Mathematics Journey",
+      "shareAlikeReviewRequired": false,
+      "commercialUseReview": "approved"
+    },
+    {
+      "assetId": "mathmap-curriculum-bridge",
+      "path": "src/mathmapBridge.js",
+      "kind": "code",
+      "source": "Ported from Tai-sura/MATHMAP (src/mathMapData.js & src/pastPapers.js)",
+      "sourceUrl": "https://github.com/Tai-sura/MATHMAP",
+      "license": "Proprietary — Uni+ Education",
+      "modified": true,
+      "attributionRequired": false,
+      "shareAlikeReviewRequired": false,
+      "commercialUseReview": "approved"
+    },
+    {
+      "assetId": "system-ui-cjk-fonts",
+      "path": "index.html",
+      "kind": "font",
+      "source": "OS System Fonts (PingFang HK, Microsoft JhengHei, Noto Sans TC, system-ui)",
+      "license": "OS Bundled / Zero External Network Font Requests",
+      "modified": false,
+      "attributionRequired": false,
+      "notes": "Avoids 404 external TTF preloads flagged in Projectile Motion postmortem."
+    }
+  ]
+}

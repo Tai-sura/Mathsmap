@@ -1,0 +1,1900 @@
+/**
+ * Uni+ `一個點嘅旅程` V2 — Bilingual Scene Definitions (s0..s9)
+ * All math derives strictly from `src/mathEngine.js` (SSOT).
+ * Fixes all 8 real V1 bugs and deeply upgrades MVP 1 (s0,s1,s2), MVP 2 (s3), and MVP 3 (s6,s7,s8).
+ */
+import * as M from './mathEngine.js';
+import { PAL, Plot, bg, dot, fmtN, neon, panelR, txt } from './plotEngine.js';
+import { ROUTES } from './mathmapBridge.js';
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  if (attrs) {
+    for (const k in attrs) {
+      const v = attrs[k];
+      if (k === 'cls') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k === 'style' && v && typeof v === 'object') {
+        for (const sk in v) {
+          if (sk.startsWith('--')) e.style.setProperty(sk, v[sk]);
+          else e.style[sk] = v[sk];
+        }
+      } else if (k.startsWith('on') && typeof v === 'function') {
+        e.addEventListener(k.slice(2), v);
+      } else if (v !== false && v != null) {
+        e.setAttribute(k, v === true ? '' : String(v));
+      }
+    }
+  }
+  const add = (kid) => {
+    if (kid == null) return;
+    if (Array.isArray(kid)) kid.forEach(add);
+    else e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  };
+  kids.forEach(add);
+  return e;
+}
+
+function sliderCtrl(o) {
+  const fmt = o.fmt || ((v) => M.fmtNum(v, { dp: 2 }));
+  const out = el('span', { cls: 'sval' });
+  const input = el('input', {
+    type: 'range',
+    min: o.min,
+    max: o.max,
+    step: o.step,
+    value: o.value,
+    'aria-label': o.ariaLabel || o.label,
+  });
+  input.addEventListener('input', () => {
+    const v = parseFloat(input.value);
+    out.textContent = fmt(v);
+    o.onInput(v);
+  });
+  out.textContent = fmt(parseFloat(input.value));
+  const wrap = el('label', { cls: 'slider' }, el('span', { cls: 'slabel', text: o.label }), input, out);
+  return {
+    wrap,
+    input,
+    out,
+    set(v) {
+      input.value = v;
+      out.textContent = fmt(v);
+    },
+  };
+}
+
+function choiceBtn(label, onClick, opt = {}) {
+  return el('button', {
+    cls: 'btn ' + (opt.cls || ''),
+    text: label,
+    style: opt.color ? { '--bc': opt.color } : null,
+    onclick: onClick,
+  });
+}
+
+function presetBar(presets, api, onSelect) {
+  if (!presets || !presets.length) return null;
+  const lang = api.lang;
+  return el(
+    'div',
+    { cls: 'preset-row' },
+    el('span', { cls: 'slabel', text: lang === 'en' ? 'Presets:' : '預設：' }),
+    presets.map((pr) =>
+      el('button', {
+        cls: 'seg' + (api.st.activePreset === pr.id ? ' on' : ''),
+        text: pr.label[lang],
+        onclick: () => {
+          api.set('activePreset', pr.id);
+          onSelect(pr);
+          api.explore();
+          api.check();
+          api.refresh();
+        },
+      })
+    )
+  );
+}
+
+/* ============================================================================
+ * 0 | Opening: Two Tariff Plans (MVP 1)
+ * ============================================================================ */
+const S0 = {
+  id: 's0',
+  chapter: { zh: '開場', en: 'Prologue 0' },
+  short: { zh: '開場', en: 'Plans' },
+  title: { zh: '兩個 Plan 嘅戰爭（實物定義域 x ≥ 0）', en: 'Battle of Two Mobile Plans (Domain x ≥ 0)' },
+  isGeometric: false,
+  presets: [
+    { id: 's0-default', label: { zh: 'P1 標準 (10 GB 打和)', en: 'P1 Standard (10 GB Tie)' }, vals: { rateA: 100, baseB: 400, rateB: 60, x: 10, hideIntersection: false } },
+    { id: 's0-predict', label: { zh: 'P3 隱藏交點預測', en: 'P3 Hide Intersection' }, vals: { rateA: 100, baseB: 400, rateB: 60, x: 4, hideIntersection: true } },
+    { id: 's0-neg', label: { zh: 'P4 負數交點陷阱', en: 'P4 Negative x Trap' }, vals: { rateA: 60, baseB: 200, rateB: 100, x: 5, hideIntersection: false } },
+  ],
+  init() {
+    return {
+      x: 0,
+      rateA: 100,
+      baseB: 400,
+      rateB: 60,
+      pA: 1,
+      pB: 1,
+      showX: 1,
+      hideIntersection: false,
+      choice: 0,
+      activePreset: 's0-default',
+      mood: 'idle',
+    };
+  },
+  beats: [
+    { say: { zh: '你有冇諗過，兩張電訊收費表可以畫成兩條直線？', en: 'Ever noticed two phone tariff plans form two straight lines?' }, dur: 3.8, set: { mood: 'think', x: 2, pA: 1, pB: 1 } },
+    { say: { zh: 'Plan A：$100 × 用量（GB）；Plan B：$400 + $60 × 用量。', en: 'Plan A: $100x; Plan B: $400 + $60x.' }, dur: 3.8, set: { pA: 1, pB: 1 } },
+    { say: { zh: '試下拖動用量 x：邊個用量兩個 Plan 一樣價？亦可以改月費睇負數陷阱！', en: 'Drag usage x to find where both plans cost the same (remember x ≥ 0!).' }, dur: 999, ctrl: 'usage', wait: 'hit10', mood: 'think' },
+    { say: { zh: '交叉點係 (10 GB, $1000)——就係聯立方程嘅解。', en: 'Intersection (10 GB, $1000) is the simultaneous solution.' }, dur: 4.0, set: { showX: 1, hideIntersection: false } },
+    { say: { zh: '小預測：邊一句正確描述兩條線？', en: 'Quick Check: Which statement describes the two plans?' }, dur: 999, ctrl: 'predict', wait: 'predict', mood: 'think' },
+    { say: { zh: '100x = 400 + 60x ⇒ x = 10（記住現實用量 x ≥ 0，負數交點唔適用）。', en: '100x = 400 + 60x ⇒ x = 10 (always check practical domain x ≥ 0!).' }, dur: 4.8, set: { mood: 'happy' } },
+  ],
+  ints: {
+    hit10: {
+      goal: (st) => {
+        const res = M.solvePlans(st.rateA, st.baseB, st.rateB, st.x);
+        return res.intersection.classification === 'valid_practical' && Math.abs(st.x - res.intersection.x) < 0.15;
+      },
+      hint: { zh: '拖用量滑桿，令 Plan A 與 Plan B 打和', en: 'Drag usage slider until Plan A equals Plan B' },
+      doneSay: { zh: '打和喇！兩個 Plan 喺交叉點價錢完全相同。', en: 'Break-even reached! Both plans cost the exact same at the intersection.' },
+      doneDur: 3.8,
+    },
+    predict: {
+      goal: (st) => st.choice === 3,
+      hint: { zh: '睇清楚兩條線喺某個用量點樣相遇', en: 'Look at how the two lines cross at a specific usage' },
+      doneSay: { zh: '啱：交叉嗰點就係聯立方程嘅解。', en: 'Correct: the intersection point is the simultaneous solution.' },
+      doneDur: 3.4,
+    },
+  },
+  ctrls: {
+    usage(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const info = el('span', { cls: 'mini' });
+      const upd = () => {
+        const res = M.solvePlans(st.rateA, st.baseB, st.rateB, st.x);
+        const cheaperStr =
+          res.cheaper === 'tie'
+            ? lang === 'en' ? 'Tie!' : '打和！'
+            : lang === 'en'
+              ? `Plan ${res.cheaper} cheaper by $${M.fmtNum(Math.abs(res.diff), { dp: 0 })}`
+              : `Plan ${res.cheaper} 平 $${M.fmtNum(Math.abs(res.diff), { dp: 0 })}`;
+        info.textContent = `A: $${Math.round(res.yA)} · B: $${Math.round(res.yB)} (${cheaperStr})`;
+      };
+      const sX = sliderCtrl({
+        label: lang === 'en' ? 'Usage x (GB)' : '用量 x（GB）',
+        min: 0, max: 20, step: 0.25, value: st.x,
+        fmt: (v) => `${fmtN(v)} GB`,
+        onInput: (v) => { api.set('x', v); upd(); api.explore(); api.check(); },
+      });
+      const sBase = sliderCtrl({
+        label: lang === 'en' ? 'Plan B Base ($)' : 'Plan B 月費 ($)',
+        min: 0, max: 700, step: 50, value: st.baseB,
+        fmt: (v) => `$${fmtN(v)}`,
+        onInput: (v) => { api.set('baseB', v); upd(); api.explore(); api.check(); },
+      });
+      const sRateB = sliderCtrl({
+        label: lang === 'en' ? 'Plan B $/GB' : 'Plan B 每 GB ($)',
+        min: 20, max: 140, step: 10, value: st.rateB,
+        fmt: (v) => `$${fmtN(v)}`,
+        onInput: (v) => { api.set('rateB', v); upd(); api.explore(); api.check(); },
+      });
+      const hideBtn = choiceBtn(
+        st.hideIntersection
+          ? (lang === 'en' ? 'Show Intersection' : '顯示交點')
+          : (lang === 'en' ? 'Hide Intersection (Predict)' : '隱藏交點（預測）'),
+        () => { api.set('hideIntersection', !st.hideIntersection); api.explore(); api.refresh(); },
+        { cls: st.hideIntersection ? 'on' : '', color: 'var(--amber)' }
+      );
+      const prBar = presetBar(S0.presets, api, (pr) => Object.assign(st, pr.vals));
+      upd();
+      return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, sX.wrap, sBase.wrap, sRateB.wrap, hideBtn, info));
+    },
+    predict(api) {
+      const lang = api.lang;
+      const opts = lang === 'en'
+        ? ['Plan A is always more expensive', 'Plan B is always more expensive', 'They cost the same at one specific usage']
+        : ['A 永遠貴過 B', 'B 永遠貴過 A', '兩個 Plan 喺某個用量價錢一樣'];
+      return el('div', { cls: 'choices' }, opts.map((t, i) =>
+        choiceBtn(t, () => {
+          api.set('choice', i + 1);
+          if (i + 1 !== 3) api.feedback(lang === 'en' ? 'Look where the two lines cross!' : '再睇下兩條線喺邊度相遇？', 'bad');
+          else api.feedback(lang === 'en' ? 'Correct! The crossing point is the solution.' : '啱！交叉點就係答案。', 'good');
+          api.check();
+          api.refresh();
+        }, { cls: api.st.choice === i + 1 ? 'on' : '' })
+      ));
+    },
+  },
+  getTelemetry(st, lang) {
+    const res = M.solvePlans(st.rateA, st.baseB, st.rateB, st.x);
+    const inter = res.intersection;
+    const lines = [
+      { t: `Plan A: y = ${fmtN(st.rateA)}x`, color: PAL.amber, size: 15, bold: true, mono: true },
+      { t: `Plan B: y = ${fmtN(st.baseB)} + ${fmtN(st.rateB)}x`, color: PAL.pink, size: 15, bold: true, mono: true },
+      {
+        t: `x=${fmtN(st.x)} GB: A=$${Math.round(res.yA)} | B=$${Math.round(res.yB)}`,
+        color: PAL.cyan, size: 13, bold: true, mono: true,
+      },
+      {
+        t: res.cheaper === 'tie'
+          ? (lang === 'en' ? 'Break-even (diff = $0)' : '兩者打和（差額 $0）')
+          : (lang === 'en' ? `Cheaper: Plan ${res.cheaper} (Δ=$${Math.round(Math.abs(res.diff))})` : `較平：Plan ${res.cheaper}（慳 $${Math.round(Math.abs(res.diff))}）`),
+        color: PAL.green, size: 13, bold: true,
+      },
+    ];
+    if (st.hideIntersection) {
+      lines.push({ t: lang === 'en' ? 'Intersection hidden — predict x!' : '交點已隱藏 — 請先預測！', color: PAL.amber, size: 13, bold: true });
+    } else if (inter.classification === 'negative_algebraic_only') {
+      lines.push({
+        t: lang === 'en' ? `Algebraic x=${fmtN(inter.x)} < 0 (invalid for x≥0!)` : `代數交點 x=${fmtN(inter.x)} < 0（不符 x≥0！）`,
+        color: PAL.amber, size: 12.5, bold: true,
+      });
+    } else if (inter.classification === 'valid_practical') {
+      lines.push({
+        t: lang === 'en' ? `Break-even: (${fmtN(inter.x)} GB, $${fmtN(inter.y)})` : `打和點：(${fmtN(inter.x)} GB, $${fmtN(inter.y)})`,
+        color: PAL.green, size: 13, bold: true, mono: true,
+      });
+    } else {
+      lines.push({
+        t: inter.classification === 'coincident' ? (lang === 'en' ? 'Same tariff (coincident)' : '完全同價（重合）') : (lang === 'en' ? 'Parallel (never tie)' : '斜率相同（永不打和）'),
+        color: PAL.violet, size: 13, bold: true,
+      });
+    }
+    return lines;
+  },
+  render(c, W, H, st, _time, lang) {
+    bg(c, W, H);
+    const compact = W < 860;
+    const p = (this._p = new Plot(c, W, H, 0, 20, 0, 2400, { reserveRight: compact ? 0 : 290 }));
+    p.grid(10, 8).axes({ xLabel: lang === 'en' ? 'Usage (GB)' : '用量（GB）', yLabel: lang === 'en' ? 'Fee ($)' : '月費（$）', stepX: 2, stepY: 400 });
+    const res = M.solvePlans(st.rateA, st.baseB, st.rateB, st.x);
+    p.line(st.rateA, 0, PAL.amber, { progress: st.pA, w: 3, label: 'A', labelX: 4 });
+    p.line(st.rateB, st.baseB, PAL.pink, { progress: st.pB, w: 3, label: 'B', labelX: 16 });
+    p.seg(st.x, 0, st.x, Math.max(res.yA, res.yB), 'rgba(148,180,220,.35)', { dash: [4, 6], w: 1.4 });
+    p.dot(st.x, res.yA, PAL.amber, 5.5);
+    p.dot(st.x, res.yB, PAL.pink, 5.5);
+    if (!st.hideIntersection && st.showX > 0 && res.intersection.classification === 'valid_practical' && res.intersection.x <= 20) {
+      const ix = res.intersection.x;
+      const iy = res.intersection.y;
+      dot(c, p.X(ix), p.Y(iy), PAL.green, 7, 18);
+      p.dot(ix, iy, PAL.green, 5.5, { label: `(${fmtN(ix)} GB, $${fmtN(iy)})`, dx: -12, dy: -16, align: 'right', pill: true });
+    } else if (res.intersection.classification === 'negative_algebraic_only') {
+      txt(c, lang === 'en' ? 'No break-even for x ≥ 0 (algebraic x < 0)' : 'x ≥ 0 範圍內無打和點（代數交點為負）', p.X(10), p.Y(2150), {
+        size: compact ? 12 : 14, color: PAL.amber, align: 'center', bold: true,
+      });
+    }
+    panelR(c, W, 80, this.getTelemetry(st, lang));
+  },
+};
+
+/* ============================================================================
+ * 1 | Prologue: Simultaneous Equations + Vertical Line Ax+By+C=0 (MVP 1)
+ * ============================================================================ */
+const S1 = {
+  id: 's1',
+  chapter: { zh: '序幕', en: 'Prologue' },
+  short: { zh: '序幕', en: 'Simult.' },
+  title: { zh: '聯立方程：一般式 Ax + By + C = 0 三結局', en: 'Simultaneous Equations: General Form Ax + By + C = 0' },
+  isGeometric: true,
+  presets: [
+    { id: 's1-int', label: { zh: 'P1 相交 (1解)', en: 'P1 Intersect (1)' }, vals: { lineKind: 'slope', m2: -1, c2: 4, x0: 2 } },
+    { id: 's1-par', label: { zh: 'P2 平行 (無解)', en: 'P2 Parallel (0)' }, vals: { lineKind: 'slope', m2: 1, c2: -2, x0: 2 } },
+    { id: 's1-coincident', label: { zh: 'P3 重合 (∞解)', en: 'P3 Coincident (∞)' }, vals: { lineKind: 'slope', m2: 1, c2: 2, x0: 2 } },
+    { id: 's1-vert', label: { zh: 'P4 垂直線 x = 3', en: 'P4 Vertical x = 3' }, vals: { lineKind: 'vertical', m2: 1, c2: 2, x0: 3 } },
+  ],
+  init() {
+    return {
+      lineKind: 'slope',
+      m2: -1,
+      c2: 4,
+      x0: 3,
+      seenInt: false,
+      seenPar: false,
+      seenCo: false,
+      choice: 0,
+      activePreset: 's1-int',
+      mood: 'idle',
+    };
+  },
+  beats: [
+    { say: { zh: '今次固定第一條線 y = x + 2（即 x − y + 2 = 0），拖第二條線！', en: 'Fix L₁: y = x + 2 (x − y + 2 = 0), and adjust L₂!' }, dur: 3.6 },
+    { say: { zh: '試齊相交、平行、重合三種結局，亦可以切換垂直線 x = k！', en: 'Try intersecting, parallel, coincident, or vertical line x = k!' }, dur: 999, ctrl: 'line2', wait: 'three', mood: 'think' },
+    { say: { zh: '平行（斜率相同、截距不同）嘅時候，聯立方程有幾個解？', en: 'When two distinct lines are parallel, how many solutions exist?' }, dur: 999, ctrl: 'predict', wait: 'predict', mood: 'think' },
+    { say: { zh: '0 個解——平行線永遠唔相交。一般式連垂直線 x = k 都處理到！', en: '0 solutions! General form Ax+By+C=0 also handles vertical lines x = k cleanly.' }, dur: 4.2, set: { mood: 'happy' } },
+  ],
+  ints: {
+    three: {
+      goal: (st) => st.seenInt && st.seenPar && st.seenCo,
+      hint: { zh: '試齊相交、平行、重合三種結局（可撳預設或拖滑桿）', en: 'Trigger unique, parallel, and coincident cases' },
+      doneSay: { zh: '三結局齊全：相交一點、平行無解、重合無限多解。', en: 'All 3 outcomes seen: unique, parallel (0), and coincident (infinite).' },
+      doneDur: 4.0,
+    },
+    predict: {
+      goal: (st) => st.choice === 2,
+      hint: { zh: '兩條平行線會唔會相交？', en: 'Can two distinct parallel lines ever cross?' },
+      doneSay: { zh: '啱：0 個解（無解）。', en: 'Correct: 0 solutions.' },
+      doneDur: 3.4,
+    },
+  },
+  ctrls: {
+    line2(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const recordStatus = () => {
+        const L1 = M.lineGeneralFromSlopeIntercept(1, 2);
+        const L2 = st.lineKind === 'vertical' ? M.verticalLine(st.x0) : M.lineGeneralFromSlopeIntercept(st.m2, st.c2);
+        const res = M.classifyGeneralLines(L1, L2);
+        if (res.classification === 'unique') st.seenInt = true;
+        if (res.classification === 'parallel') st.seenPar = true;
+        if (res.classification === 'coincident') st.seenCo = true;
+        api.explore();
+        api.check();
+      };
+      const prBar = presetBar(S1.presets, api, (pr) => {
+        Object.assign(st, pr.vals);
+        recordStatus();
+      });
+      const modeBtn = choiceBtn(
+        st.lineKind === 'vertical'
+          ? (lang === 'en' ? 'Mode: Vertical x = x₀' : '模式：垂直線 x = x₀')
+          : (lang === 'en' ? 'Mode: y = m₂x + c₂' : '模式：斜截式 y = m₂x + c₂'),
+        () => {
+          st.lineKind = st.lineKind === 'vertical' ? 'slope' : 'vertical';
+          recordStatus();
+          api.refresh();
+        },
+        { cls: 'on', color: 'var(--violet)' }
+      );
+      if (st.lineKind === 'vertical') {
+        const sX0 = sliderCtrl({
+          label: 'x₀', min: -5, max: 5, step: 0.5, value: st.x0,
+          onInput: (v) => { st.x0 = v; recordStatus(); },
+        });
+        return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, modeBtn, sX0.wrap));
+      }
+      const ms = sliderCtrl({ label: 'm₂', min: -4, max: 4, step: 0.5, value: st.m2, onInput: (v) => { st.m2 = v; recordStatus(); } });
+      const cs = sliderCtrl({ label: 'c₂', min: -4, max: 4, step: 0.5, value: st.c2, onInput: (v) => { st.c2 = v; recordStatus(); } });
+      return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, modeBtn, ms.wrap, cs.wrap));
+    },
+    predict(api) {
+      const lang = api.lang;
+      const opts = lang === 'en' ? ['1 solution', '0 solutions (None)', 'Infinitely many solutions'] : ['1 個解', '0 個解（無解）', '無限多個解'];
+      return el('div', { cls: 'choices' }, opts.map((t, i) =>
+        choiceBtn(t, () => {
+          api.set('choice', i + 1);
+          if (i + 1 !== 2) api.feedback(lang === 'en' ? 'Parallel lines never intersect!' : '平行線永遠唔會相交！', 'bad');
+          else api.feedback(lang === 'en' ? 'Correct: 0 solutions.' : '啱：0 個解。', 'good');
+          api.check();
+          api.refresh();
+        }, { cls: api.st.choice === i + 1 ? 'on' : '' })
+      ));
+    },
+  },
+  getTelemetry(st, lang) {
+    const L1 = M.lineGeneralFromSlopeIntercept(1, 2);
+    const L2 = st.lineKind === 'vertical' ? M.verticalLine(st.x0) : M.lineGeneralFromSlopeIntercept(st.m2, st.c2);
+    const res = M.classifyGeneralLines(L1, L2);
+    const l2Str = st.lineKind === 'vertical' ? `x = ${fmtN(st.x0)}` : M.formatSlopeIntercept(st.m2, st.c2);
+    const statusLabel =
+      res.classification === 'unique'
+        ? (lang === 'en' ? `1 intersection: (${fmtN(res.intersection.x)}, ${fmtN(res.intersection.y)})` : `相交一點：(${fmtN(res.intersection.x)}, ${fmtN(res.intersection.y)})`)
+        : res.classification === 'parallel'
+          ? (lang === 'en' ? 'Parallel (0 solutions)' : '平行（無解）')
+          : (lang === 'en' ? 'Coincident (Infinite solutions)' : '重合（無限多解）');
+    const col = res.classification === 'unique' ? PAL.green : res.classification === 'parallel' ? PAL.amber : PAL.violet;
+    return [
+      { t: 'L₁: y = x + 2  (x − y + 2 = 0)', color: PAL.cyan, size: 14, bold: true, mono: true },
+      { t: `L₂: ${l2Str}  (${M.formatLinearGeneral(L2.A, L2.B, L2.C)})`, color: PAL.pink, size: 14, bold: true, mono: true },
+      { t: statusLabel, color: col, size: 14, bold: true },
+      { t: res.perpendicular ? (lang === 'en' ? 'Perpendicular (A₁A₂+B₁B₂=0) ✓' : '兩線垂直 ✓') : 'Ax + By + C = 0', color: res.perpendicular ? PAL.green : PAL.dim, size: 12.5, bold: true },
+    ];
+  },
+  render(c, W, H, st, _time, lang) {
+    bg(c, W, H);
+    const compact = W < 860;
+    const p = (this._p = new Plot(c, W, H, -6, 6, -6, 6, { square: true, reserveRight: compact ? 0 : 290 }));
+    p.grid(12, 12).axes({ stepX: 2, stepY: 2 });
+    const L1 = M.lineGeneralFromSlopeIntercept(1, 2);
+    const L2 = st.lineKind === 'vertical' ? M.verticalLine(st.x0) : M.lineGeneralFromSlopeIntercept(st.m2, st.c2);
+    p.generalLine(L1.A, L1.B, L1.C, PAL.cyan, { w: 3, label: 'L₁' });
+    p.generalLine(L2.A, L2.B, L2.C, PAL.pink, { w: 3, label: 'L₂' });
+    const res = M.classifyGeneralLines(L1, L2);
+    if (res.classification === 'unique') {
+      p.dot(res.intersection.x, res.intersection.y, PAL.green, 6.5, {
+        label: `(${fmtN(res.intersection.x)}, ${fmtN(res.intersection.y)})`, dx: 10, dy: -14,
+      });
+    } else {
+      txt(
+        c,
+        res.classification === 'parallel'
+          ? (lang === 'en' ? 'Parallel: 0 solutions' : '平行：無解')
+          : (lang === 'en' ? 'Coincident: ∞ solutions' : '重合：無限多解'),
+        p.X(0), p.Y(4.8),
+        { size: 15, color: res.classification === 'parallel' ? PAL.amber : PAL.violet, align: 'center', bold: true }
+      );
+    }
+    panelR(c, W, 80, this.getTelemetry(st, lang));
+  },
+};
+
+/* ============================================================================
+ * 2 | Station 1: Straight Lines, Rise/Run & Fixed Quiz Dead Branch (Bug 1 Fix!)
+ * ============================================================================ */
+const S2 = {
+  id: 's2',
+  chapter: { zh: '站 1', en: 'Station 1' },
+  short: { zh: '直線', en: 'Lines' },
+  title: { zh: '直線：斜率 Rise/Run 與垂直條件 m₁m₂ = −1', en: 'Straight Lines: Slope & Perpendicularity m₁m₂ = −1' },
+  isGeometric(st) { return st ? st.phase !== 'mc' : true; },
+  presets: [
+    { id: 's2-perp', label: { zh: 'P1 垂直 m₂=−2', en: 'P1 Perp m₂=−2' }, vals: { phase: 'perp', m2: -2, hvPair: false } },
+    { id: 's2-trap', label: { zh: 'P3 只加負號陷阱', en: 'P3 Sign-Flip Trap' }, vals: { phase: 'perp', m2: -0.5, hvPair: false } },
+    { id: 's2-hv', label: { zh: 'P4 水平⊥垂直線', en: 'P4 Horiz ⊥ Vert' }, vals: { phase: 'perp', hvPair: true } },
+  ],
+  init() {
+    return { phase: 'mc', m: 40, c: 500, m2: -0.5, hvPair: false, qChoice: 0, activePreset: 's2-trap', mood: 'idle' };
+  },
+  beats: [
+    { say: { zh: '仲記得 Plan B 嘅月費公式嗎？m 係斜率，c 係 y-截距。', en: 'Recall Plan B: m is the slope (rate), c is the y-intercept.' }, dur: 3.0, set: { phase: 'mc' } },
+    { say: { zh: '拖動 m 同 c 砌返 y = 60x + 400（留意 Rise/Run 斜率三角形）。', en: 'Set m = 60 and c = 400 to match y = 60x + 400.' }, dur: 999, ctrl: 'mc', wait: 'planB', mood: 'think' },
+    { say: { zh: '兩條線幾時會垂直？睇清楚 m₁ × m₂！', en: 'When are two lines perpendicular? Watch m₁ × m₂!' }, dur: 3.4, set: { phase: 'perp', hvPair: false, m2: -0.5, mood: 'think' } },
+    { say: { zh: '固定 L₁ (m₁ = 0.5)，拖動 m₂ 令乘積 m₁ × m₂ = −1。', en: 'With L₁ fixed (m₁ = 0.5), adjust m₂ until m₁ × m₂ = −1.' }, dur: 999, ctrl: 'm2', wait: 'perp', mood: 'think' },
+    // Explicitly set phase: 'q' so selecting A/B/C renders candidate line L2 on canvas
+    { say: { zh: '小測試：邊條線與 y = 0.5x + 1 垂直？（選後畫布即時畫出！）', en: 'Quick Check: Which line is ⊥ to y = 0.5x + 1? (Plots live on selection!)' }, dur: 999, ctrl: 'q', wait: 'q', set: { phase: 'q', qChoice: 0 }, mood: 'think' },
+    { say: { zh: '0.5 × (−2) = −1！另留意水平線 y=c 與垂直線 x=k 垂直但斜率乘積無定義。', en: '0.5 × (−2) = −1! Horizontal ⊥ vertical is checked via A₁A₂ + B₁B₂ = 0.' }, dur: 4.4, set: { mood: 'happy' } },
+  ],
+  ints: {
+    planB: {
+      goal: (st) => Math.abs(st.m - 60) < 0.1 && Math.abs(st.c - 400) < 0.1,
+      hint: { zh: '將 m 調到 60、c 調到 400', en: 'Set m = 60 and c = 400' },
+      doneSay: { zh: 'm = 60 係每 GB 斜率；c = 400 係起跑截距。', en: 'm = 60 is the rate per GB; c = 400 is the y-intercept.' },
+      doneDur: 3.8,
+    },
+    perp: {
+      goal: (st) => st.hvPair || Math.abs(0.5 * st.m2 + 1) < 0.06,
+      hint: { zh: '令 m₁ × m₂ = −1（即 m₂ = −2）', en: 'Make m₁ × m₂ = −1 (m₂ = −2)' },
+      doneSay: { zh: '垂直條件：m₁m₂ = −1，唔係「加個負號」咁簡單！', en: 'Perpendicularity requires m₁m₂ = −1, not just negating the slope!' },
+      doneDur: 3.8,
+    },
+    q: {
+      goal: (st) => st.qChoice === 2,
+      hint: { zh: '揀一條斜率與 0.5 相乘等於 −1 嘅直線', en: 'Pick the line whose slope times 0.5 equals −1' },
+      doneSay: { zh: '啱！B：0.5 × (−2) = −1，直角記號即時亮起。', en: 'Correct! B gives 0.5 × (−2) = −1 and shows the right-angle square.' },
+      doneDur: 3.8,
+    },
+  },
+  ctrls: {
+    mc(api) {
+      const lang = api.lang;
+      const ms = sliderCtrl({
+        label: lang === 'en' ? 'm (slope)' : 'm（斜率）',
+        min: 20, max: 120, step: 5, value: api.st.m,
+        onInput: (v) => { api.set('m', v); api.explore(); api.check(); },
+      });
+      const cs = sliderCtrl({
+        label: lang === 'en' ? 'c (y-intercept)' : 'c（截距）',
+        min: 0, max: 800, step: 50, value: api.st.c,
+        onInput: (v) => { api.set('c', v); api.explore(); api.check(); },
+      });
+      return el('div', { cls: 'row' }, ms.wrap, cs.wrap);
+    },
+    m2(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const prBar = presetBar(S2.presets, api, (pr) => Object.assign(st, pr.vals));
+      const s = sliderCtrl({
+        label: lang === 'en' ? 'Slope m₂' : '第二條線斜率 m₂',
+        min: -4, max: 4, step: 0.25, value: st.m2,
+        onInput: (v) => { st.hvPair = false; st.m2 = v; api.explore(); api.check(); },
+      });
+      return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, s.wrap));
+    },
+    q(api) {
+      const lang = api.lang;
+      const opts = ['A: y = 0.5x − 3', 'B: y = −2x + 4', 'C: y = 2x + 1'];
+      return el('div', { cls: 'choices' }, opts.map((t, i) =>
+        choiceBtn(t, () => {
+          api.set('phase', 'q');
+          api.set('qChoice', i + 1);
+          if (i + 1 !== 2) api.feedback(lang === 'en' ? 'Multiply 0.5 by that slope — is it −1?' : '計下 0.5 × 呢條線嘅 m 係咪 −1？', 'bad');
+          else api.feedback(lang === 'en' ? 'Right! 0.5 × (−2) = −1 (90°).' : '啱：0.5 × (−2) = −1（90°）。', 'good');
+          api.check();
+          api.refresh();
+        }, { cls: api.st.qChoice === i + 1 ? 'on' : '' })
+      ));
+    },
+  },
+  getTelemetry(st, lang, opts = {}) {
+    if (st.phase === 'mc') {
+      const ok = Math.abs(st.m - 60) < 0.1 && Math.abs(st.c - 400) < 0.1;
+      return [
+        { t: 'y = mx + c', color: PAL.dim, size: 13, bold: true, mono: true },
+        { t: M.formatSlopeIntercept(st.m, st.c), color: PAL.cyan, size: 17, bold: true, mono: true },
+        {
+          t: ok
+            ? 'Plan B ✓'
+            : opts.teacherMode
+              ? (lang === 'en' ? 'Teacher Mode: Target hidden' : '教師模式：目標已隱藏')
+              : (lang === 'en' ? 'Target: y = 60x + 400' : '目標：y = 60x + 400'),
+          color: ok ? PAL.green : PAL.amber, size: 13, bold: true,
+        },
+      ];
+    }
+    if (st.hvPair) {
+      return [
+        { t: 'L₁: y = 2  (m₁ = 0)', color: PAL.cyan, size: 14, bold: true, mono: true },
+        { t: lang === 'en' ? 'L₂: x = 1  (m₂ undefined)' : 'L₂：x = 1（斜率無定義）', color: PAL.pink, size: 14, bold: true, mono: true },
+        { t: 'A₁A₂ + B₁B₂ = 0 ⇒ ⊥ ✓', color: PAL.green, size: 13.5, bold: true },
+      ];
+    }
+    const m2 = st.phase === 'q' ? (st.qChoice === 1 ? 0.5 : st.qChoice === 2 ? -2 : st.qChoice === 3 ? 2 : st.m2) : st.m2;
+    const c2 = st.phase === 'q' ? (st.qChoice === 1 ? -3 : st.qChoice === 2 ? 4 : 1) : 1;
+    const L1 = M.lineGeneralFromSlopeIntercept(0.5, 1);
+    const L2 = M.lineGeneralFromSlopeIntercept(m2, c2);
+    const cls = M.classifyGeneralLines(L1, L2);
+    const prod = 0.5 * m2;
+    return [
+      { t: 'L₁: y = 0.5x + 1', color: PAL.cyan, size: 15, bold: true, mono: true },
+      { t: st.phase === 'q' && !st.qChoice ? (lang === 'en' ? 'L₂: Pick an option below' : 'L₂：請揀下方選項') : `L₂: ${M.formatSlopeIntercept(m2, c2)}`, color: PAL.pink, size: 15, bold: true, mono: true },
+      { t: `m₁ × m₂ = 0.5 × ${fmtN(m2)} = ${fmtN(prod)}`, color: cls.perpendicular ? PAL.green : PAL.amber, size: 14, bold: true, mono: true },
+      { t: cls.perpendicular ? (lang === 'en' ? 'Perpendicular (90°) ✓' : '垂直 (90°) ✓') : (lang === 'en' ? 'Need m₁m₂ = −1' : '垂直條件：m₁m₂ = −1'), color: cls.perpendicular ? PAL.green : PAL.dim, size: 13, bold: true },
+    ];
+  },
+  render(c, W, H, st, _time, lang, opts = {}) {
+    bg(c, W, H);
+    const compact = W < 860;
+    if (st.phase === 'mc') {
+      const p = (this._p = new Plot(c, W, H, 0, 20, 0, 2400, { reserveRight: compact ? 0 : 290 }));
+      p.grid(10, 8).axes({ xLabel: 'x (GB)', yLabel: 'y ($)', stepX: 2, stepY: 400 });
+      p.dashed((x) => 60 * x + 400, 'rgba(244,114,182,.5)');
+      p.line(st.m, st.c, PAL.cyan, { w: 3 });
+      // Rise / Run triangle between x=4 and x=10
+      const xA = 4, xB = 10, yA = st.m * xA + st.c, yB = st.m * xB + st.c;
+      p.seg(xA, yA, xB, yA, PAL.amber, { dash: [4, 4], w: 1.8 });
+      p.seg(xB, yA, xB, yB, PAL.green, { dash: [4, 4], w: 1.8 });
+      txt(c, `${lang === 'en' ? 'Run' : '橫距'} = 6`, (p.X(xA) + p.X(xB)) / 2, p.Y(yA) + 14, { size: 11.5, color: PAL.amber, align: 'center', pill: true });
+      txt(c, `${lang === 'en' ? 'Rise' : '縱距'} = ${fmtN(yB - yA)}`, p.X(xB) + 8, (p.Y(yA) + p.Y(yB)) / 2, { size: 11.5, color: PAL.green, pill: true });
+      p.dot(0, st.c, PAL.amber, 6, { label: `c = ${fmtN(st.c)}`, dx: 10, dy: -12 });
+      panelR(c, W, 80, this.getTelemetry(st, lang, opts));
+      return;
+    }
+
+    const p = (this._p = new Plot(c, W, H, -6, 6, -6, 6, { square: true, reserveRight: compact ? 0 : 290 }));
+    p.grid(12, 12).axes({ stepX: 2, stepY: 2 });
+    if (st.hvPair) {
+      const L1 = M.lineGeneralFromSlopeIntercept(0, 2);
+      const L2 = M.verticalLine(1);
+      p.generalLine(L1.A, L1.B, L1.C, PAL.cyan, { w: 3, label: 'y = 2' });
+      p.generalLine(L2.A, L2.B, L2.C, PAL.pink, { w: 3, label: 'x = 1' });
+      p.dot(1, 2, PAL.green, 5.5);
+      p.rightAngle(1, 2, { x: 1, y: 0 }, { x: 0, y: 1 }, PAL.green, 0.55);
+      panelR(c, W, 80, this.getTelemetry(st, lang, opts));
+      return;
+    }
+
+    const L1 = M.lineGeneralFromSlopeIntercept(0.5, 1);
+    p.generalLine(L1.A, L1.B, L1.C, PAL.cyan, { w: 3, label: 'L₁' });
+    const hasLine2 = st.phase !== 'q' || st.qChoice > 0;
+    if (hasLine2) {
+      const m2 = st.phase === 'q' ? (st.qChoice === 1 ? 0.5 : st.qChoice === 2 ? -2 : 2) : st.m2;
+      const c2 = st.phase === 'q' ? (st.qChoice === 1 ? -3 : st.qChoice === 2 ? 4 : 1) : 1;
+      const L2 = M.lineGeneralFromSlopeIntercept(m2, c2);
+      p.generalLine(L2.A, L2.B, L2.C, PAL.pink, { w: 3, label: 'L₂' });
+      const cls = M.classifyGeneralLines(L1, L2);
+      if (cls.intersection) {
+        p.dot(cls.intersection.x, cls.intersection.y, PAL.green, 5.5);
+        if (cls.perpendicular) {
+          const n1 = Math.hypot(1, 0.5), n2 = Math.hypot(1, m2);
+          p.rightAngle(cls.intersection.x, cls.intersection.y, { x: 1 / n1, y: 0.5 / n1 }, { x: 1 / n2, y: m2 / n2 }, PAL.green, 0.55);
+        }
+      }
+    }
+    panelR(c, W, 80, this.getTelemetry(st, lang, opts));
+  },
+};
+
+/* ============================================================================
+ * 3 | Station 2: Quadratics, Garden PiP + Practical Domain + a=0 Guard (MVP 2)
+ * ============================================================================ */
+const S3 = {
+  id: 's3',
+  chapter: { zh: '站 2', en: 'Station 2' },
+  short: { zh: '二次', en: 'Quadratic' },
+  title: { zh: '二次函數：花園 PiP、定義域與頂點', en: 'Quadratics: Garden PiP, Domain (0<x<12) & Vertex' },
+  isGeometric: false,
+  presets: [
+    { id: 's3-garden', label: { zh: 'P1 花園同步 PiP', en: 'P1 Garden PiP' }, vals: { phase: 'garden', x: 3 } },
+    { id: 's3-max', label: { zh: 'P2 最大面積 x=6', en: 'P2 Max Area x=6' }, vals: { phase: 'garden', x: 6, showFactor: 1 } },
+    { id: 's3-domain', label: { zh: 'P3 超出定義域 x=12.5', en: 'P3 Domain Trap x=12.5' }, vals: { phase: 'garden', x: 12.5 } },
+    { id: 's3-vertex', label: { zh: 'P2 頂點 (2, 3)', en: 'P2 Vertex (2, 3)' }, vals: { phase: 'vertex', a: -1, h: 2, k: 3 } },
+    { id: 's3-a0', label: { zh: 'P4 退化直線 a=0', en: 'P4 Degenerate a=0' }, vals: { phase: 'vertex', a: 0, h: 2, k: 3 } },
+  ],
+  init() {
+    return { phase: 'garden', x: 3, trace: [], showEq: 1, showFactor: 1, a: 1, h: -1, k: 0, L: 2, activePreset: 's3-garden', mood: 'idle' };
+  },
+  beats: [
+    { say: { zh: '去圍一個靠牆長方形花園：總圍欄 24 m，闊 x，長 24 − 2x。', en: 'Fencing a rectangular garden against a wall: 24 m total fence, width x.' }, dur: 3.8, set: { phase: 'garden', showEq: 1 } },
+    { say: { zh: '拖動闊度 x：睇實實物花園點樣同面積拋物線同步連動（實際須 0 < x < 12）！', en: 'Drag width x: watch the real garden PiP sync with A(x) (domain 0 < x < 12)!' }, dur: 999, ctrl: 'gx', wait: 'maxArea', mood: 'think' },
+    { say: { zh: '試下整出開口向下、頂點喺 (2, 3) 嘅拋物線（試拖 a=0 睇退化情況）。', en: 'Build a downward parabola with vertex (2, 3) — also try a = 0!' }, dur: 999, ctrl: 'vertex', wait: 'vertexGoal', mood: 'think', set: { phase: 'vertex', a: 1, h: -1, k: 0 } },
+    { say: { zh: '判別式 Δ：拖水平線 y = L 或按「一鍵相切」驗證 Δ = 0！', en: 'Discriminant Δ: drag y = L or click Snap Tangent (Δ = 0)!' }, dur: 999, ctrl: 'delta', wait: 'tangent', mood: 'think', set: { phase: 'delta', L: 2 } },
+    { say: { zh: '配方法頂點、定義域同判別式——同一條拋物線嘅三大工具。', en: 'Completing the square, domain, and discriminant all describe one curve.' }, dur: 4.0, set: { mood: 'happy' } },
+  ],
+  ints: {
+    maxArea: {
+      goal: (st) => Math.abs(st.x - 6) < 0.05,
+      hint: { zh: '拖動闊度 x 到面積最高點 (6 m)', en: 'Drag width x to maximum area (6 m)' },
+      doneSay: { zh: '頂點 (6, 72)：x = 6 m 時圍到最大面積 72 m²。', en: 'Vertex (6, 72): x = 6 m gives max area 72 m².' },
+      doneDur: 4.0,
+    },
+    vertexGoal: {
+      goal: (st) => st.a < -0.05 && Math.abs(st.h - 2) < 0.05 && Math.abs(st.k - 3) < 0.05,
+      hint: { zh: '設定 a < 0、h = 2、k = 3', en: 'Set a < 0, h = 2, k = 3' },
+      doneSay: { zh: 'y = a(x − h)² + k：頂點 (h, k) = (2, 3)，開口向下。', en: 'y = a(x − h)² + k puts vertex at (2, 3), opening downwards.' },
+      doneDur: 4.0,
+    },
+    tangent: {
+      goal: (st) => Math.abs(st.L + 1) < 0.05,
+      hint: { zh: '拖水平線至 y = −1（或按一鍵相切）', en: 'Move y = L to −1 (or click Snap Tangent)' },
+      doneSay: { zh: '相切：Δ = 0，只有一個交點 (2, −1)。', en: 'Tangent: Δ = 0 with a single point of contact (2, −1).' },
+      doneDur: 4.0,
+    },
+  },
+  ctrls: {
+    gx(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const prBar = presetBar(S3.presets.slice(0, 3), api, (pr) => Object.assign(st, pr.vals));
+      const s = sliderCtrl({
+        label: lang === 'en' ? 'Width x (m)' : '闊度 x（m）',
+        min: -1, max: 13, step: 0.5, value: st.x,
+        fmt: (v) => `${fmtN(v)} m`,
+        onInput: (v) => {
+          st.x = v;
+          const k = Math.round(v * 10) / 10;
+          if (v >= 0 && v <= 12 && !st.trace.includes(k)) st.trace.push(k);
+          api.explore();
+          api.check();
+        },
+      });
+      return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, s.wrap));
+    },
+    vertex(api) {
+      const st = api.st;
+      const prBar = presetBar(S3.presets.slice(3, 5), api, (pr) => Object.assign(st, pr.vals));
+      const a = sliderCtrl({ label: 'a', min: -2, max: 2, step: 0.5, value: st.a, onInput: (v) => { st.a = v; api.explore(); api.check(); } });
+      const h = sliderCtrl({ label: 'h', min: -4, max: 4, step: 0.5, value: st.h, onInput: (v) => { st.h = v; api.explore(); api.check(); } });
+      const k = sliderCtrl({ label: 'k', min: -4, max: 8, step: 0.5, value: st.k, onInput: (v) => { st.k = v; api.explore(); api.check(); } });
+      return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, a.wrap, h.wrap, k.wrap));
+    },
+    delta(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const s = sliderCtrl({ label: 'y = L', min: -3, max: 4, step: 0.25, value: st.L, fmt: (v) => `L = ${fmtN(v)}`, onInput: (v) => { st.L = v; api.explore(); api.check(); } });
+      const snapBtn = choiceBtn(lang === 'en' ? '✨ Snap Tangent (Δ = 0)' : '✨ 一鍵相切 (Δ = 0)', () => {
+        st.L = -1;
+        api.explore();
+        api.check();
+        api.refresh();
+      }, { cls: Math.abs(st.L + 1) < 0.02 ? 'on' : '', color: 'var(--amber)' });
+      return el('div', { cls: 'row' }, s.wrap, snapBtn);
+    },
+  },
+  getTelemetry(st, lang) {
+    if (st.phase === 'garden') {
+      const g = M.analyzeGarden(24, st.x);
+      return [
+        { t: 'A = x(24 − 2x) = −2(x − 6)² + 72', color: PAL.amber, size: 14, bold: true, mono: true },
+        { t: `x = ${fmtN(g.width)} m, L = ${fmtN(g.length)} m, A = ${fmtN(g.area)} m²`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
+        {
+          t: g.domainStatus === 'valid'
+            ? (lang === 'en' ? 'Domain 0 < x < 12: Valid Garden ✓' : '實物定義域 0 < x < 12：成立 ✓')
+            : g.domainStatus === 'boundary_zero'
+              ? (lang === 'en' ? 'Boundary x=0 or 12: Zero area!' : '邊界 x=0 或 12：面積為零！')
+              : (lang === 'en' ? 'Out of domain! Cannot form garden' : '超出定義域！無法圍成花園'),
+          color: g.domainStatus === 'valid' ? PAL.green : PAL.pink, size: 13, bold: true,
+        },
+        { t: lang === 'en' ? 'Vertex (6, 72) = Max Area' : '頂點 (6, 72)＝最大面積', color: PAL.green, size: 13, bold: true },
+      ];
+    }
+    if (st.phase === 'vertex') {
+      const pInfo = M.analyzeParabola(st.a, st.h, st.k);
+      if (!pInfo.isQuadratic) {
+        return [
+          { t: M.formatQuadraticVertex(st.a, st.h, st.k), color: PAL.pink, size: 17, bold: true, mono: true },
+          { t: lang === 'en' ? 'a = 0: Degenerate horizontal line (no vertex!)' : 'a = 0 退化為水平直線（非拋物線，無頂點！）', color: PAL.pink, size: 13, bold: true },
+        ];
+      }
+      return [
+        { t: M.formatQuadraticVertex(st.a, st.h, st.k), color: PAL.cyan, size: 17, bold: true, mono: true },
+        { t: lang === 'en' ? `Vertex (${fmtN(st.h)}, ${fmtN(st.k)}) · Axis x=${fmtN(st.h)}` : `頂點 (${fmtN(st.h)}, ${fmtN(st.k)}) · 對稱軸 x=${fmtN(st.h)}`, color: PAL.amber, size: 13.5, bold: true },
+        { t: lang === 'en' ? `Opens ${pInfo.opens} (${pInfo.extremumType})` : `開口${pInfo.opens === 'up' ? '向上（極小值）' : '向下（極大值）'}`, color: PAL.dim, size: 13, bold: true },
+      ];
+    }
+    const qRes = M.solveQuadraticHorizontal(1, -4, 3, st.L);
+    const col = qRes.classification === 'two' ? PAL.green : qRes.classification === 'tangent' ? PAL.amber : PAL.pink;
+    return [
+      { t: 'y = x² − 4x + 3   |   y = ' + fmtN(st.L), color: PAL.cyan, size: 14, bold: true, mono: true },
+      { t: `Δ = 4(1 + L) = ${fmtN(qRes.discriminant)}`, color: col, size: 16, bold: true, mono: true },
+      {
+        t: qRes.classification === 'two'
+          ? (lang === 'en' ? '2 Intersections (Δ > 0)' : '2 個交點（Δ > 0）')
+          : qRes.classification === 'tangent'
+            ? (lang === 'en' ? '1 Tangent Point (Δ = 0)' : '1 個切點（Δ = 0）')
+            : (lang === 'en' ? '0 Real Intersections (Δ < 0)' : '0 個實數交點（Δ < 0）'),
+        color: col, size: 13.5, bold: true,
+      },
+    ];
+  },
+  render(c, W, H, st, _time, lang) {
+    bg(c, W, H);
+    const compact = W < 860;
+    if (st.phase === 'garden') {
+      const g = M.analyzeGarden(24, st.x);
+      const stacked = W < 540 || (W < 860 && H > 500);
+      let garden, area;
+      if (stacked) {
+        garden = { x: 14, y: 58, w: W - 28, h: 96 };
+        area = { x: 38, y: 174, w: W - 58, h: Math.max(120, H - 174 - 54) };
+      } else {
+        const rightRes = W < 860 ? 16 : 330;
+        const gW = W < 860 ? Math.min(220, Math.round(W * 0.34)) : 300;
+        garden = { x: 24, y: W < 860 ? 52 : 84, w: gW, h: Math.max(120, H - (W < 860 ? 100 : 180)) };
+        area = {
+          x: garden.x + garden.w + 34,
+          y: W < 860 ? 56 : 74,
+          w: Math.max(200, W - (garden.x + garden.w + 34) - rightRes),
+          h: Math.max(120, H - (W < 860 ? 114 : 186)),
+        };
+      }
+      const wallY = garden.y + 16;
+      c.save();
+      c.strokeStyle = 'rgba(148,180,220,.65)';
+      c.lineWidth = 5;
+      c.lineCap = 'round';
+      c.beginPath(); c.moveTo(garden.x, wallY); c.lineTo(garden.x + garden.w, wallY); c.stroke();
+      txt(c, lang === 'en' ? 'Wall (24m fence)' : '牆（總圍欄 24 m）', stacked ? garden.x + 4 : garden.x + garden.w - 4, wallY - 11, {
+        size: 11.5, color: PAL.dim, align: stacked ? 'left' : 'right', pill: true,
+      });
+      c.restore();
+
+      const sc = Math.min((garden.w - 30) / 24, (garden.h - 42) / 12);
+      if (g.domainStatus === 'valid') {
+        const wPx = g.length * sc, hPx = g.width * sc;
+        const rx = garden.x + 15 + ((garden.w - 30) - wPx) / 2;
+        c.save();
+        c.fillStyle = 'rgba(34,211,238,.12)';
+        c.fillRect(rx, wallY, wPx, hPx);
+        c.strokeStyle = PAL.cyan; c.lineWidth = 2.5;
+        c.shadowColor = PAL.cyan; c.shadowBlur = 10;
+        c.strokeRect(rx, wallY, wPx, hPx);
+        c.restore();
+        txt(c, `L=${fmtN(g.length)}m · x=${fmtN(g.width)}m · A=${fmtN(g.area)}m²`, garden.x + garden.w / 2, Math.min(garden.y + garden.h - 8, wallY + hPx + 14), { size: 12, color: PAL.cyan, align: 'center', bold: true, pill: true });
+      } else {
+        txt(c, lang === 'en' ? 'Invalid Garden (need 0 < x < 12)' : '非有效花園（須滿足 0 < x < 12）', garden.x + garden.w / 2, wallY + 42, { size: 13, color: PAL.pink, align: 'center', bold: true, pill: true });
+      }
+
+      const p = (this._p = new Plot(c, W, H, -1, 14.5, -18, 84, { area }));
+      p.grid(14, 9).axes({ xLabel: 'x (m)', yLabel: 'A (m²)', stepX: 2, stepY: 20 });
+      // Out-of-domain dashed extensions
+      p.dashed((x) => x * (24 - 2 * x), 'rgba(244,114,182,.55)', { xMin: -1, xMax: 0 });
+      p.dashed((x) => x * (24 - 2 * x), 'rgba(244,114,182,.55)', { xMin: 12, xMax: 13.5 });
+      // Valid domain solid curve
+      p.curve((x) => x * (24 - 2 * x), PAL.amber, { xMin: 0, xMax: 12, w: 3 });
+      for (const k of st.trace) p.dot(k, k * (24 - 2 * k), 'rgba(34,211,238,.6)', 3);
+      p.dot(g.width, g.area, g.domainStatus === 'valid' ? PAL.green : PAL.pink, 6.5);
+      p.dot(6, 72, PAL.green, 5.5, { label: '(6, 72)', dx: 8, dy: -14 });
+      panelR(c, W, 80, this.getTelemetry(st, lang));
+      return;
+    }
+
+    if (st.phase === 'vertex') {
+      const p = (this._p = new Plot(c, W, H, -6, 6, -6, 12, { reserveRight: compact ? 0 : 290 }));
+      p.grid(12, 9).axes({ stepX: 1, stepY: 2 });
+      p.dashed((x) => x * x, 'rgba(148,163,184,.35)');
+      const pInfo = M.analyzeParabola(st.a, st.h, st.k);
+      if (!pInfo.isQuadratic) {
+        // Draw flat line without fake vertex/axis
+        p.generalLine(0, 1, -st.k, PAL.pink, { w: 3, label: `y = ${fmtN(st.k)}` });
+        txt(c, lang === 'en' ? 'a = 0 → Degenerate Line (No Vertex)' : 'a = 0 → 退化直線（無頂點）', p.X(0), p.Y(10.2), { size: 14, color: PAL.pink, align: 'center', bold: true, pill: true });
+      } else {
+        p.curve((x) => st.a * (x - st.h) * (x - st.h) + st.k, PAL.cyan, { w: 3 });
+        p.seg(st.h, -6, st.h, 12, 'rgba(244,114,182,.5)', { dash: [5, 6], w: 1.4 });
+        p.dot(st.h, st.k, PAL.amber, 6, { label: `(${fmtN(st.h)}, ${fmtN(st.k)})`, dx: 10, dy: -14 });
+      }
+      panelR(c, W, 80, this.getTelemetry(st, lang));
+      return;
+    }
+
+    // delta phase
+    const p = (this._p = new Plot(c, W, H, -2, 6, -3, 8, { reserveRight: compact ? 0 : 290 }));
+    p.grid(8, 11).axes({ stepX: 1, stepY: 2 });
+    p.curve((x) => x * x - 4 * x + 3, PAL.cyan, { w: 3 });
+    p.seg(-2, st.L, 6, st.L, PAL.pink, { w: 2.4 });
+    const qRes = M.solveQuadraticHorizontal(1, -4, 3, st.L);
+    for (const pt of qRes.points) {
+      p.dot(pt.x, pt.y, qRes.classification === 'tangent' ? PAL.amber : PAL.green, 6.5, qRes.classification === 'tangent' ? { label: '(2, −1)', dx: 10, dy: -14 } : {});
+    }
+    panelR(c, W, 80, this.getTelemetry(st, lang));
+  },
+};
+
+/* ============================================================================
+ * 4 | Station 3: Function Transformations + Asymmetric Family + Point Mapping (Bug 6 Fix!)
+ * ============================================================================ */
+const S4 = {
+  id: 's4',
+  chapter: { zh: '站 3', en: 'Station 3' },
+  short: { zh: '變換', en: 'Transform' },
+  title: { zh: '圖像變換：點映射 P → P′ 與非對稱函數比較', en: 'Transformations: Point Mapping P → P′ & Non-Symmetric Curves' },
+  isGeometric: false,
+  presets: [
+    { id: 's4-quad', label: { zh: 'f(x)=x²', en: 'f(x)=x²' }, vals: { family: 'quad', a: 1, b: 1, h: 0, k: 0 } },
+    { id: 's4-abs', label: { zh: 'f(x)=|x|', en: 'f(x)=|x|' }, vals: { family: 'abs', a: 1, b: 2, h: 1, k: -1 } },
+    { id: 's4-asym', label: { zh: '★ 非對稱函數 (水平≠垂直)', en: '★ Asymmetric (Horiz ≠ Vert)' }, vals: { family: 'asym', a: 1, b: 2, h: 1, k: 0 } },
+  ],
+  init() {
+    return { phase: 'build', family: 'asym', a: 1, b: 1, h: 0, k: 0, order: [], refX: 4, activePreset: 's4-asym', mood: 'idle' };
+  },
+  beats: [
+    { say: { zh: '揀選非對稱函數，先真正分清水平縮放 1/b 同垂直縮放 a！', en: 'Use an asymmetric function + Point Mapping P → P′ to distinguish horizontal vs vertical scaling!' }, dur: 3.8, set: { phase: 'build', family: 'asym', a: 1, b: 1, h: 0, k: 0 } },
+    { say: { zh: '拖動 a, b, h, k：觀察點 P 映射到 P′ = (h + x₀/b, a·y₀ + k)！', en: 'Adjust a, b, h, k and trace P → P′ = (h + x₀/b, a·y₀ + k)!' }, dur: 999, ctrl: 'build', wait: 'buildGoal', mood: 'think' },
+    { say: { zh: '再試排次序：由 y = x² 變去 y = 2(x − 2)² + 3，三步點排？', en: 'Now order the 3 steps from y = x² to y = 2(x − 2)² + 3:' }, dur: 999, ctrl: 'order', wait: 'orderGoal', set: { phase: 'order', order: [] }, mood: 'think' },
+    { say: { zh: '點映射 P → P′ 令每次平移、縮放與反射都一目了然！', en: 'Point mapping P → P′ makes scaling, reflection & translation crystal clear!' }, dur: 4.0, set: { mood: 'happy' } },
+  ],
+  ints: {
+    buildGoal: {
+      goal: (st) => Math.abs(st.a - 2) < 0.05 && Math.abs(st.b - 1) < 0.05 && Math.abs(st.h - 2) < 0.05 && Math.abs(st.k + 2) < 0.05,
+      hint: { zh: '嘗試設定 a = 2, b = 1, h = 2, k = −2', en: 'Set a = 2, b = 1, h = 2, k = −2' },
+      doneSay: { zh: '搞掂！留意水平移動 h 係反號，縮放 b 係除數 1/b。', en: 'Done! Horizontal shift uses x − h and scaling compresses by 1/b.' },
+      doneDur: 4.0,
+    },
+    orderGoal: {
+      goal: (st) => st.order.length === 3 && M.seqOrderTransforms(st.order).matchesTarget223,
+      hint: { zh: '三張卡各撳一次，令「向上 3」擺最後', en: 'Order all 3 cards so Shift Up 3 comes last' },
+      doneSay: { zh: '啱！「向上 3」一定要擺喺「垂直拉長 2」之後。', en: 'Correct! Vertical shift +3 must follow vertical stretch ×2.' },
+      doneDur: 4.0,
+    },
+  },
+  ctrls: {
+    build(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const prBar = presetBar(S4.presets, api, (pr) => Object.assign(st, pr.vals));
+      const a = sliderCtrl({ label: lang === 'en' ? 'a (vert)' : 'a（垂直縮放）', min: -2, max: 2, step: 0.5, value: st.a, onInput: (v) => { st.a = v; api.explore(); api.check(); } });
+      const b = sliderCtrl({ label: lang === 'en' ? 'b (horiz 1/b)' : 'b（水平 1/b）', min: -2, max: 2, step: 0.5, value: st.b, onInput: (v) => { st.b = v; api.explore(); api.check(); } });
+      const h = sliderCtrl({ label: lang === 'en' ? 'h (shift x)' : 'h（水平平移）', min: -4, max: 4, step: 0.5, value: st.h, onInput: (v) => { st.h = v; api.explore(); api.check(); } });
+      const k = sliderCtrl({ label: lang === 'en' ? 'k (shift y)' : 'k（垂直平移）', min: -4, max: 4, step: 0.5, value: st.k, onInput: (v) => { st.k = v; api.explore(); api.check(); } });
+      return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, a.wrap, b.wrap, h.wrap, k.wrap));
+    },
+    order(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const cards = [
+        { key: 'r2', label: lang === 'en' ? 'Right 2' : '右移 2', color: 'var(--cyan)' },
+        { key: 'up3', label: lang === 'en' ? 'Up 3' : '向上 3', color: 'var(--pink)' },
+        { key: 'str2', label: lang === 'en' ? 'Stretch Y ×2' : '垂直拉長 2', color: 'var(--amber)' },
+      ];
+      const orderStr = st.order.length
+        ? st.order.map((key) => (cards.find((c) => c.key === key) || {}).label || key).join(' → ')
+        : '—';
+      const btns = cards.map((cd) =>
+        choiceBtn(cd.label, () => {
+          if (st.order.includes(cd.key) || st.order.length >= 3) return;
+          st.order = st.order.concat(cd.key);
+          const r = M.seqOrderTransforms(st.order);
+          if (st.order.length === 3 && !r.matchesTarget223) {
+            api.feedback(lang === 'en' ? `Result ${M.formatQuadraticVertex(r.A, r.H, r.K)} — wrong order!` : `砌出 ${M.formatQuadraticVertex(r.A, r.H, r.K)} — 次序唔啱！`, 'bad');
+          } else api.feedback('', '');
+          api.explore();
+          api.check();
+          api.refresh();
+        }, { color: cd.color, cls: st.order.includes(cd.key) ? 'used' : '' })
+      );
+      const resetBtn = choiceBtn(lang === 'en' ? 'Reset Order' : '重排', () => { st.order = []; api.feedback('', ''); api.refresh(); }, { color: 'var(--dim)' });
+      return el('div', { cls: 'row' }, el('span', { cls: 'mini', text: orderStr }), btns, resetBtn);
+    },
+  },
+  getTelemetry(st, lang, opts = {}) {
+    if (st.phase === 'order') {
+      const r = M.seqOrderTransforms(st.order);
+      return [
+        { t: M.formatQuadraticVertex(r.A, r.H, r.K), color: r.matchesTarget223 ? PAL.green : PAL.cyan, size: 16, bold: true, mono: true },
+        {
+          t: r.matchesTarget223
+            ? (lang === 'en' ? 'Target 2(x−2)²+3 ✓' : '達成 2(x−2)²+3 ✓')
+            : opts.teacherMode
+              ? (lang === 'en' ? 'Teacher Mode: Target hidden' : '教師模式：目標已隱藏')
+              : (lang === 'en' ? 'Target: y = 2(x − 2)² + 3' : '目標：y = 2(x − 2)² + 3'),
+          color: r.matchesTarget223 ? PAL.green : PAL.amber, size: 13, bold: true,
+        },
+      ];
+    }
+    const x0 = st.refX ?? 4;
+    const y0 = M.evalFunctionFamily(st.family, x0);
+    const mapped = M.transformPoint(x0, y0, st);
+    const famLabel = lang === 'en' ? st.family : ({ quad: '二次', abs: '絕對值', asym: '非對稱' }[st.family] || st.family);
+    const refTags = [];
+    if (mapped.reflectX) refTags.push(lang === 'en' ? 'Reflect X' : '沿 x 軸反射');
+    if (mapped.reflectY) refTags.push(lang === 'en' ? 'Reflect Y' : '沿 y 軸反射');
+    const goalText = opts.teacherMode
+      ? (lang === 'en' ? 'Teacher Mode: Target hidden' : '教師模式：目標已隱藏')
+      : (lang === 'en' ? 'Goal: a=2, b=1, h=2, k=−2' : '目標：a=2, b=1, h=2, k=−2');
+    refTags.push(goalText);
+    return [
+      { t: `y = a·f(b(x − h)) + k  [${famLabel}]`, color: PAL.dim, size: 13, bold: true, mono: true },
+      { t: `a=${fmtN(st.a)}, b=${fmtN(st.b)}, h=${fmtN(st.h)}, k=${fmtN(st.k)}`, color: PAL.cyan, size: 14, bold: true, mono: true },
+      mapped.valid
+        ? { t: `P(${fmtN(x0)}, ${fmtN(y0)}) → P′(${fmtN(mapped.x)}, ${fmtN(mapped.y)})`, color: PAL.green, size: 13.5, bold: true, mono: true }
+        : { t: lang === 'en' ? 'b = 0 collapses horizontal axis!' : 'b = 0 水平方向無意義！', color: PAL.pink, size: 13, bold: true },
+      {
+        t: refTags.join(' · '),
+        color: PAL.amber, size: 12.5, bold: true,
+      },
+    ];
+  },
+  render(c, W, H, st, _time, lang, opts = {}) {
+    bg(c, W, H);
+    const compact = W < 860;
+    const p = (this._p = new Plot(c, W, H, -8, 8, -8, 12, { reserveRight: compact ? 0 : 290 }));
+    p.grid(16, 10).axes({ stepX: 2, stepY: 2 });
+    if (st.phase === 'order') {
+      const r = M.seqOrderTransforms(st.order);
+      p.dashed((x) => x * x, 'rgba(148,163,184,.4)');
+      p.curve((x) => r.A * (x - r.H) * (x - r.H) + r.K, PAL.cyan, { w: 3 });
+      p.dot(r.H, r.K, PAL.amber, 6, { label: `(${fmtN(r.H)}, ${fmtN(r.K)})`, dx: 10, dy: -14 });
+    } else {
+      p.dashed((x) => M.evalFunctionFamily(st.family, x), 'rgba(148,163,184,.45)');
+      const x0 = st.refX ?? 4;
+      const y0 = M.evalFunctionFamily(st.family, x0);
+      const mapped = M.transformPoint(x0, y0, st);
+      if (mapped.valid) {
+        p.curve((x) => M.evalTransformedFamily(st.family, x, st), PAL.cyan, { w: 3 });
+        p.dot(x0, y0, PAL.dim, 5.5, { label: `P(${fmtN(x0)}, ${fmtN(y0)})`, dx: 8, dy: -12 });
+        p.seg(x0, y0, mapped.x, mapped.y, PAL.green, { dash: [4, 5], w: 1.6 });
+        p.dot(mapped.x, mapped.y, PAL.green, 7, { label: `P′(${fmtN(mapped.x)}, ${fmtN(mapped.y)})`, dx: 8, dy: 14 });
+      } else {
+        txt(c, lang === 'en' ? 'b = 0 invalid for horizontal scaling' : 'b = 0 時無法進行水平變換', p.X(0), p.Y(8), { size: 15, color: PAL.pink, align: 'center', bold: true, pill: true });
+      }
+    }
+    panelR(c, W, 80, this.getTelemetry(st, lang, opts));
+  },
+};
+
+/* ============================================================================
+ * 5 | Station 4: Logarithmic Linearization (with Base 10 vs Base 2 & Domain)
+ * ============================================================================ */
+const S5 = {
+  id: 's5',
+  chapter: { zh: '站 4', en: 'Station 4' },
+  short: { zh: '對數', en: 'Log' },
+  title: { zh: '對數直線化：小心底數與正數定義域', en: 'Log Linearization: Check Base & Positive Domain' },
+  isGeometric: false,
+  presets: [
+    { id: 's5-linear', label: { zh: 'P1 原始曲線', en: 'P1 Linear Axes' }, vals: { sx: 'lin', sy: 'lin', base: 10 } },
+    { id: 's5-loglog', label: { zh: 'P2 雙對數 log₁₀', en: 'P2 Log-Log (base 10)' }, vals: { sx: 'log', sy: 'log', base: 10 } },
+    { id: 's5-base2', label: { zh: 'P3 換底數 log₂', en: 'P3 Base 2 (log₂)' }, vals: { sx: 'log', sy: 'log', base: 2 } },
+  ],
+  init() {
+    return { sx: 'lin', sy: 'lin', base: 10, choice: 0, activePreset: 's5-linear', mood: 'idle' };
+  },
+  beats: [
+    { say: { zh: '三點 (1, 2)、(3, 18)、(9, 162) 來自 y = 2x²。雙軸轉做 log 拉直佢！', en: 'Points (1, 2), (3, 18), (9, 162) follow y = 2x². Switch axes to log!' }, dur: 999, ctrl: 'axes', wait: 'straight', mood: 'think' },
+    { say: { zh: '留意！試下切換底數 log₁₀ 同 log₂——斜率不變但截距＝log_base(2)！', en: 'Notice: changing base from 10 to 2 keeps slope = 2 while intercept = log_base(2)!' }, dur: 4.4 },
+    { say: { zh: '小預測：若數據係 y = k·aˣ，邊種對數圖會成直線？', en: 'Quick Check: For y = k·aˣ, which plot becomes a straight line?' }, dur: 999, ctrl: 'q1', wait: 'q1', mood: 'think' },
+    { say: { zh: 'log y = (log a)x + log k：對 x 畫直線！真數必須 > 0。', en: 'log y vs x is linear! Always enforce arguments > 0.' }, dur: 4.0, set: { mood: 'happy' } },
+  ],
+  ints: {
+    straight: {
+      goal: (st) => st.sx === 'log' && st.sy === 'log',
+      hint: { zh: '將 x 軸同 y 軸同時轉為 log', en: 'Switch both x and y axes to log' },
+      doneSay: { zh: '直線化成功！斜率 n = 2，截距 = log(2)。', en: 'Linearized! Slope n = 2 and intercept = log(2).' },
+      doneDur: 3.8,
+    },
+    q1: {
+      goal: (st) => st.choice === 1,
+      hint: { zh: '對指數函數 y = k·aˣ 取對數會變乜？', en: 'Take log on both sides of y = k·aˣ' },
+      doneSay: { zh: '啱：log y 對 x。', en: 'Correct: log y vs x.' },
+      doneDur: 3.6,
+    },
+  },
+  ctrls: {
+    axes(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const prBar = presetBar(S5.presets, api, (pr) => Object.assign(st, pr.vals));
+      const mk = (lbl, key) => el(
+        'div', { cls: 'seg-group' },
+        el('span', { cls: 'slabel', text: lbl }),
+        ['lin', 'log'].map((v) =>
+          el('button', {
+            cls: 'seg' + (st[key] === v ? ' on' : ''),
+            text: v === 'lin' ? (lang === 'en' ? 'linear' : '線性') : 'log',
+            onclick: () => { api.set(key, v); api.explore(); api.check(); api.refresh(); },
+          })
+        )
+      );
+      const baseGroup = el(
+        'div', { cls: 'seg-group' },
+        el('span', { cls: 'slabel', text: lang === 'en' ? 'Base' : '底數' }),
+        [10, 2].map((b) =>
+          el('button', {
+            cls: 'seg' + (st.base === b ? ' on' : ''),
+            text: `log${b === 10 ? '₁₀' : '₂'}`,
+            onclick: () => { api.set('base', b); api.explore(); api.refresh(); },
+          })
+        )
+      );
+      return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, mk('x', 'sx'), mk('y', 'sy'), baseGroup));
+    },
+    q1(api) {
+      const lang = api.lang;
+      const opts = lang === 'en' ? ['log y vs x', 'log y vs log x'] : ['log y 對 x', 'log y 對 log x'];
+      return el('div', { cls: 'choices' }, opts.map((t, i) =>
+        choiceBtn(t, () => {
+          api.set('choice', i + 1);
+          if (i + 1 !== 1) api.feedback(lang === 'en' ? 'log-log is for power law y = kxⁿ.' : 'log-log 係冪函數 y = kxⁿ 先啱。', 'bad');
+          else api.feedback(lang === 'en' ? 'Correct: log y = (log a)x + log k.' : '啱：log y = (log a)x + log k。', 'good');
+          api.check();
+          api.refresh();
+        }, { cls: api.st.choice === i + 1 ? 'on' : '' })
+      ));
+    },
+  },
+  getTelemetry(st, lang) {
+    const lx = st.sx === 'log', ly = st.sy === 'log';
+    const b = st.base || 10;
+    const sample = M.validateLogPoint(1, 2, b, lx && ly ? 'loglog' : ly ? 'semilog' : lx ? 'semilog_x' : 'linear');
+    return [
+      { t: 'y = 2·x²  (x > 0, y > 0)', color: PAL.white, size: 14, bold: true, mono: true },
+      { t: `log_${b}(y) = 2·log_${b}(x) + log_${b}(2)`, color: PAL.dim, size: 13, bold: true, mono: true },
+      lx && ly && sample.valid
+        ? {
+            t: lang === 'en'
+              ? `Slope = 2, Intercept = log_${b}(2) = ${M.fmtNum(sample.v, { dp: 3 })} → k = ${b}^c = 2`
+              : `斜率 = 2，截距 = log_${b}(2) = ${M.fmtNum(sample.v, { dp: 3 })} ⇒ k = ${b}^c = 2`,
+            color: PAL.green, size: 13.5, bold: true, mono: true,
+          }
+        : { t: lang === 'en' ? 'Switch BOTH axes to log to straighten!' : '將 x、y 軸都轉做 log 拉直！', color: PAL.amber, size: 13, bold: true },
+    ];
+  },
+  render(c, W, H, st, _time, lang) {
+    bg(c, W, H);
+    const compact = W < 860;
+    const lx = st.sx === 'log', ly = st.sy === 'log';
+    const b = st.base || 10;
+    const logMode = lx && ly ? 'loglog' : ly ? 'semilog' : lx ? 'semilog_x' : 'linear';
+    const rawPts = [[1, 2], [3, 18], [9, 162]];
+    const mapped = rawPts.map(([x, y]) => M.validateLogPoint(x, y, b, logMode)).filter((r) => r.valid);
+
+    const maxU = lx ? (b === 2 ? 3.5 : 1.1) : 10;
+    const maxV = ly ? (b === 2 ? 8 : 2.5) : 185;
+    const p = (this._p = new Plot(c, W, H, lx ? -0.2 : 0, maxU, ly ? -0.2 : 0, maxV, { reserveRight: compact ? 0 : 290 }));
+    p.grid(10, 8).axes({ xLabel: lx ? `log${b === 2 ? '₂' : ''} x` : 'x', yLabel: ly ? `log${b === 2 ? '₂' : ''} y` : 'y' });
+    if (!lx && !ly) p.dashed((x) => 2 * x * x, 'rgba(34,211,238,.35)');
+    if (lx && ly && mapped.length >= 2) {
+      const L = M.lineGeneralFromPoints({ x: mapped[0].u, y: mapped[0].v }, { x: mapped[mapped.length - 1].u, y: mapped[mapped.length - 1].v });
+      p.generalLine(L.A, L.B, L.C, PAL.green, { w: 2.8 });
+    }
+    rawPts.forEach(([x, y]) => {
+      const m = M.validateLogPoint(x, y, b, logMode);
+      if (m.valid) p.dot(m.u, m.v, PAL.cyan, 6.5, { label: `(${x}, ${y})`, dx: 8, dy: -12 });
+    });
+    panelR(c, W, 80, this.getTelemetry(st, lang));
+  },
+};
+
+/* ============================================================================
+ * 6 | Station 5: Locus — True Free Dragging + Dual Angle Bisectors (MVP 3)
+ * ============================================================================ */
+const S6 = {
+  id: 's6',
+  chapter: { zh: '站 5', en: 'Station 5' },
+  short: { zh: '軌跡', en: 'Locus' },
+  title: { zh: '軌跡：自由拖點搵等距 ＋ 雙角平分線', en: 'Locus: Free Dragging PA=PB & Two Angle Bisectors' },
+  isGeometric: true,
+  presets: [
+    { id: 's6-bisector', label: { zh: 'P1 PA = PB', en: 'P1 PA = PB' }, vals: { mode: 'bisector', px: 1.5, py: 3.5, trail: [] } },
+    { id: 's6-circle', label: { zh: 'P2 PA = 3 (圓)', en: 'P2 PA = 3 (Circle)' }, vals: { mode: 'circle', px: 3, py: 0 } },
+    { id: 's6-angle', label: { zh: 'P3 雙角平分線', en: 'P3 Two Bisectors' }, vals: { mode: 'angle', px: 2.5, py: -2.5 } },
+  ],
+  init() {
+    return {
+      mode: 'bisector',
+      px: 1.2,
+      py: 3.2,
+      snapToLocus: false,
+      trail: [],
+      seenBis: true,
+      seenCircle: false,
+      seenAngle: false,
+      activePreset: 's6-bisector',
+      mood: 'idle',
+    };
+  },
+  beats: [
+    { say: { zh: '點 P 而家可以喺整個平面自由移動！拖佢周圍行，搵 PA = PB 嘅位置！', en: 'Point P now drags FREELY across the plane! Move P to find where PA = PB!' }, dur: 999, ctrl: 'conds', wait: 'bisector', set: { mode: 'bisector', px: 1.2, py: 3.2, trail: [] }, mood: 'think' },
+    { say: { zh: '試齊三種條件：PA=PB、PA=3、到兩相交線等距（留意係兩條垂直角平分線！）。', en: 'Explore all 3 locus types — notice two intersecting lines yield TWO angle bisectors!' }, dur: 999, ctrl: 'conds', wait: 'allModes', mood: 'think' },
+    { say: { zh: '條件 → 方程 → 圖形：相交兩線必有一對角平分線 y = x 同 y = −x。', en: 'Condition → Equation → Graph: two intersecting lines produce y = x AND y = −x.' }, dur: 4.2, set: { mood: 'happy' } },
+  ],
+  ints: {
+    bisector: {
+      goal: (st) => st.trail.length >= 3,
+      hint: { zh: '自由拖動綠色點 P，搵到 3 個 PA ≈ PB 嘅位置（可開 Snap 協助）', en: 'Drag P freely on the plane to collect 3 points where PA ≈ PB' },
+      doneSay: { zh: '成功！所有 PA = PB 嘅點連成垂直平分線 x = 3。', en: 'Found! Every point with PA = PB lies on perpendicular bisector x = 3.' },
+      doneDur: 4.0,
+    },
+    allModes: {
+      goal: (st) => st.seenBis && st.seenCircle && st.seenAngle,
+      hint: { zh: '切換試齊三個條件掣，再拖下點 P', en: 'Click all 3 locus condition buttons and drag P' },
+      doneSay: { zh: '條件一改，軌跡就變！記住兩相交線等距會有兩條垂直線。', en: 'Different constraint, different locus! Remember the pair of perpendicular bisectors.' },
+      doneDur: 4.0,
+    },
+  },
+  ctrls: {
+    conds(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const prBar = presetBar(S6.presets, api, (pr) => {
+        Object.assign(st, pr.vals);
+        if (pr.vals.mode === 'bisector') st.seenBis = true;
+        if (pr.vals.mode === 'circle') st.seenCircle = true;
+        if (pr.vals.mode === 'angle') st.seenAngle = true;
+      });
+      const items = [
+        { m: 'bisector', t: 'PA = PB' },
+        { m: 'circle', t: 'PA = 3' },
+        { m: 'angle', t: lang === 'en' ? 'Equidistant to 2 Lines' : '到兩線等距 (兩線)' },
+      ];
+      const snapBtn = choiceBtn(
+        st.snapToLocus ? (lang === 'en' ? 'Snap: ON' : '自動吸附：開') : (lang === 'en' ? 'Free Drag (Snap OFF)' : '自由拖動（關吸附）'),
+        () => { st.snapToLocus = !st.snapToLocus; api.refresh(); },
+        { cls: st.snapToLocus ? 'on' : '', color: 'var(--amber)' }
+      );
+      return el(
+        'div', { cls: 'ctrl-stack' },
+        prBar,
+        el(
+          'div', { cls: 'row' },
+          items.map((it) =>
+            choiceBtn(it.t, () => {
+              st.mode = it.m;
+              if (it.m === 'bisector') { st.px = 1.5; st.py = 3.2; st.seenBis = true; }
+              if (it.m === 'circle') { st.px = 3; st.py = 0; st.seenCircle = true; }
+              if (it.m === 'angle') { st.px = 2.5; st.py = -2.5; st.seenAngle = true; }
+              api.explore();
+              api.check();
+              api.refresh();
+            }, { cls: st.mode === it.m ? 'on' : '' })
+          ),
+          snapBtn
+        )
+      );
+    },
+  },
+  hit(px, py) {
+    if (!this._handles) return null;
+    for (const h of this._handles) {
+      if (Math.hypot(px - h.x, py - h.y) < 30) return { id: h.id };
+    }
+    return null;
+  },
+  drag(_id, px, py) {
+    const p = this._p, st = this._st;
+    if (!p || !st) return;
+    let wx = Math.max(-2.5, Math.min(9.5, p.invX(px)));
+    let wy = Math.max(-3.5, Math.min(8.5, p.invY(py)));
+    // Free dragging across the entire plane unless user explicitly toggles Snap
+    if (st.snapToLocus) {
+      if (st.mode === 'bisector' && Math.abs(wx - 3) < 0.6) wx = 3;
+      else if (st.mode === 'circle') {
+        const a = Math.atan2(wy, wx);
+        wx = 3 * Math.cos(a);
+        wy = 3 * Math.sin(a);
+      } else if (st.mode === 'angle') {
+        if (Math.abs(wx - wy) < 0.6) wy = wx;
+        else if (Math.abs(wx + wy) < 0.6) wy = -wx;
+      }
+    }
+    st.px = wx;
+    st.py = wy;
+    if (st.mode === 'bisector') {
+      const ev = M.evaluateLocus('bisector', { x: wx, y: wy }, { A: { x: 0, y: 0 }, B: { x: 6, y: 0 }, tol: 0.25 });
+      if (ev.onLocus) {
+        const key = Math.round(wy * 2) / 2;
+        if (!st.trail.includes(key)) st.trail.push(key);
+      }
+    }
+  },
+  getTelemetry(st, lang) {
+    const P = { x: st.px, y: st.py };
+    const ev = M.evaluateLocus(st.mode, P, { A: { x: 0, y: 0 }, B: { x: 6, y: 0 }, r: 3, tol: 0.25 });
+    if (st.mode === 'bisector') {
+      return [
+        { t: `P(${fmtN(P.x)}, ${fmtN(P.y)})   |   PA=${fmtN(ev.PA)}, PB=${fmtN(ev.PB)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
+        {
+          t: ev.onLocus
+            ? (lang === 'en' ? 'PA ≈ PB ✓ (On Bisector x = 3)' : 'PA ≈ PB ✓（位於垂直平分線 x = 3）')
+            : (lang === 'en' ? `|PA − PB| = ${fmtN(ev.diff)} (Keep dragging!)` : `|PA − PB| = ${fmtN(ev.diff)}（繼續拖動點 P！）`),
+          color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true,
+        },
+        { t: lang === 'en' ? 'Locus Equation: x = 3' : '軌跡方程：x = 3（垂直平分線）', color: PAL.pink, size: 14, bold: true, mono: true },
+      ];
+    }
+    if (st.mode === 'circle') {
+      return [
+        { t: `P(${fmtN(P.x)}, ${fmtN(P.y)})   |   PA = ${fmtN(ev.PA)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
+        {
+          t: ev.onLocus ? (lang === 'en' ? 'PA ≈ 3 ✓ (On Circle)' : 'PA ≈ 3 ✓（位於圓上）') : `|PA − 3| = ${fmtN(ev.diff)}`,
+          color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true,
+        },
+        { t: 'x² + y² = 9', color: PAL.pink, size: 15, bold: true, mono: true },
+      ];
+    }
+    return [
+      { t: lang === 'en' ? `d(P, x-axis)=${fmtN(ev.d2)}, d(P, y-axis)=${fmtN(ev.d1)}` : `到 x 軸距離=${fmtN(ev.d2)}，到 y 軸距離=${fmtN(ev.d1)}`, color: PAL.cyan, size: 13, bold: true, mono: true },
+      { t: lang === 'en' ? '|x| = |y| ⇒ y = x AND y = −x (2 lines!)' : '|x| = |y| ⇒ y = x 及 y = −x（兩條垂直線！）', color: PAL.pink, size: 13.5, bold: true, mono: true },
+      { t: ev.onLocus ? (lang === 'en' ? 'Equidistant to both lines ✓' : '與兩相交線等距 ✓') : (lang === 'en' ? 'Drag onto y = x or y = −x' : '拖至 y = x 或 y = −x 體驗等距'), color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true },
+    ];
+  },
+  render(c, W, H, st, _time, lang) {
+    bg(c, W, H);
+    this._st = st;
+    const compact = W < 860;
+    const p = (this._p = new Plot(c, W, H, -3, 10, -4, 9, { square: true, reserveRight: compact ? 0 : 290 }));
+    p.grid(13, 13).axes({ stepX: 2, stepY: 2 });
+    const A = { x: 0, y: 0 }, B = { x: 6, y: 0 };
+    const P = { x: st.px, y: st.py };
+    const ev = M.evaluateLocus(st.mode, P, { A, B, r: 3, tol: 0.25 });
+
+    if (st.mode === 'bisector') {
+      p.dot(A.x, A.y, PAL.cyan, 6, { label: 'A(0,0)', dx: -12, dy: 14 });
+      p.dot(B.x, B.y, PAL.cyan, 6, { label: 'B(6,0)', dx: 8, dy: 14 });
+      p.generalLine(ev.line.A, ev.line.B, ev.line.C, 'rgba(244,114,182,.55)', { dash: [6, 6], w: 1.8 });
+      for (const y of st.trail) p.dot(3, y, PAL.green, 3.5, { glow: 8 });
+      p.seg(P.x, P.y, A.x, A.y, 'rgba(148,180,220,.55)', { dash: [4, 5], w: 1.4 });
+      p.seg(P.x, P.y, B.x, B.y, 'rgba(148,180,220,.55)', { dash: [4, 5], w: 1.4 });
+      txt(c, `PA=${fmtN(ev.PA)}`, (p.X(P.x) + p.X(A.x)) / 2 - 8, (p.Y(P.y) + p.Y(A.y)) / 2 - 10, { size: 12, color: PAL.cyan, align: 'right', pill: true });
+      txt(c, `PB=${fmtN(ev.PB)}`, (p.X(P.x) + p.X(B.x)) / 2 + 8, (p.Y(P.y) + p.Y(B.y)) / 2 - 10, { size: 12, color: PAL.cyan, pill: true });
+    } else if (st.mode === 'circle') {
+      p.dot(A.x, A.y, PAL.cyan, 6, { label: 'A(0,0)', dx: -12, dy: 14 });
+      p.arc(0, 0, 3, PAL.pink, { w: 2.2 });
+      p.seg(P.x, P.y, A.x, A.y, 'rgba(148,180,220,.55)', { dash: [4, 5], w: 1.4 });
+      txt(c, `PA=${fmtN(ev.PA)}`, (p.X(P.x) + p.X(A.x)) / 2 + 8, (p.Y(P.y) + p.Y(A.y)) / 2, { size: 12, color: PAL.cyan, pill: true });
+    } else {
+      // Draw BOTH perpendicular angle bisectors y = x AND y = -x cleanly
+      p.longLine(0, 0, 1, 0, 'rgba(34,211,238,.6)', { w: 2 });
+      p.longLine(0, 0, 0, 1, 'rgba(34,211,238,.6)', { w: 2 });
+      for (const bis of ev.lines) {
+        const isNeg = bis.label.includes('−') || bis.label.includes('-');
+        p.generalLine(bis.A, bis.B, bis.C, PAL.pink, { dash: [6, 6], w: 2, label: bis.label, labelX: isNeg ? -1.6 : 6.2 });
+      }
+      p.seg(P.x, P.y, P.x, 0, 'rgba(148,180,220,.5)', { dash: [3, 4], w: 1.3 });
+      p.seg(P.x, P.y, 0, P.y, 'rgba(148,180,220,.5)', { dash: [3, 4], w: 1.3 });
+    }
+
+    p.dot(P.x, P.y, ev.onLocus ? PAL.green : PAL.amber, 7.5, {
+      label: ev.onLocus ? 'P ✓' : (lang === 'en' ? 'P (Drag)' : 'P（拖動）'), dx: 12, dy: -12, glow: 16,
+    });
+    this._handles = [{ id: 'P', x: p.X(P.x), y: p.Y(P.y) }];
+    panelR(c, W, 80, this.getTelemetry(st, lang));
+  },
+};
+
+/* ============================================================================
+ * 7 | Station 6: Circles — 3-State Radius, Leading Coeff Trap & Vertical Tangent (MVP 3, Bug 4 Fix!)
+ * ============================================================================ */
+const S7 = {
+  id: 's7',
+  chapter: { zh: '站 6', en: 'Station 6' },
+  short: { zh: '圓', en: 'Circle' },
+  title: { zh: '圓：三態判定 (r²>0 / =0 / <0)、先除首項係數與切線', en: 'Circle: 3-State Radius, Leading Coeff & Tangency' },
+  isGeometric: true,
+  presets: [
+    { id: 's7-std', label: { zh: 'P1 實圓 (3,4) r=5', en: 'P1 Real Circle r=5' }, vals: { phase: 'general', D: -6, E: -8, F: 0, leadCoeff: 1 } },
+    { id: 's7-point', label: { zh: 'P4 點圓 (r²=0)', en: 'P4 Point Circle (r²=0)' }, vals: { phase: 'general', D: -6, E: -8, F: 25, leadCoeff: 1 } },
+    { id: 's7-imag', label: { zh: 'P4 虛圓 (r²<0)', en: 'P4 No Real Locus (r²<0)' }, vals: { phase: 'general', D: -6, E: -8, F: 29, leadCoeff: 1 } },
+    { id: 's7-lead2', label: { zh: 'P3 2x²+2y² 陷阱', en: 'P3 2x²+2y² Trap' }, vals: { phase: 'general', D: -8, E: 12, F: -10, leadCoeff: 2 } },
+  ],
+  init() {
+    return { phase: 'general', D: -4, E: -6, F: -4, leadCoeff: 1, lineKind: 'slope', lineB: 3, xVert: 5, showRoots: 1, activePreset: 's7-std', mood: 'idle' };
+  },
+  beats: [
+    { say: { zh: '一般式配方唔一定次次出圓！注意 r² > 0、= 0（點圓）同 < 0（虛圓），仲有 2x²+2y² 陷阱！', en: 'Watch r² > 0 (circle), r² = 0 (point circle), r² < 0 (empty), and leading coeff k!' }, dur: 999, ctrl: 'def', wait: 'circleGoal', mood: 'think' },
+    { say: { zh: '拖動直線 y = x + b 或切去垂直線 x = x₀，睇 Δ 同圓心距離 d 點樣同步！', en: 'Drag y = x + b or switch to vertical x = x₀ and compare Δ with d vs r!' }, dur: 999, ctrl: 'lineCtrl', wait: 'tangent', set: { phase: 'line', lineKind: 'slope', lineB: 3 }, mood: 'think' },
+    { say: { zh: '代入聯立 x² + (x+1)² = 25 ⇒ (3, 4) 同 (−4, −3)，同序幕一脈相承！', en: 'Substituting y = x + 1 yields (3, 4) and (−4, −3) — the same intersection idea!' }, dur: 4.2, set: { lineKind: 'slope', lineB: 1, mood: 'happy' } },
+  ],
+  ints: {
+    circleGoal: {
+      goal: (st) => {
+        const c = M.analyzeGeneralCircle(st.D, st.E, st.F, st.leadCoeff);
+        return c.status === 'real_circle' && Math.abs(c.h - 3) < 0.05 && Math.abs(c.k - 4) < 0.05 && Math.abs(c.r - 5) < 0.05;
+      },
+      hint: { zh: '試砌圓心 (3, 4)、半徑 5（可先試點圓／虛圓／2x² 預設！）', en: 'Form centre (3, 4), radius 5 (or explore point/empty/2x² presets!)' },
+      doneSay: { zh: '配方完成：(x − 3)² + (y − 4)² = 25。圓心 (3, 4)、半徑 5。', en: 'Completed square: (x − 3)² + (y − 4)² = 25, centre (3, 4), r = 5.' },
+      doneDur: 4.2,
+    },
+    tangent: {
+      goal: (st) => {
+        const L = st.lineKind === 'vertical' ? M.verticalLine(st.xVert) : M.lineGeneralFromSlopeIntercept(1, st.lineB);
+        const res = M.intersectCircleGeneralLine({ h: 0, k: 0, r: 5 }, L);
+        return res.relation === 'tangent';
+      },
+      hint: { zh: '拖直線（或按一鍵相切）令直線與圓只有 1 個切點', en: 'Move line (or click Snap Tangent) for Δ = 0 & d = r' },
+      doneSay: { zh: '相切！Δ = 0 且圓心距離 d = r = 5，半徑 ⊥ 切線。', en: 'Tangent! Δ = 0 and distance d = r = 5 (radius ⊥ tangent).' },
+      doneDur: 4.0,
+    },
+  },
+  ctrls: {
+    def(api) {
+      const st = api.st;
+      const prBar = presetBar(S7.presets, api, (pr) => Object.assign(st, pr.vals));
+      const mk = (k, min, max) => sliderCtrl({ label: k, min, max, step: 1, value: st[k], onInput: (v) => { st[k] = v; api.explore(); api.check(); } });
+      const leadBtn = choiceBtn(
+        st.leadCoeff === 2 ? '2x² + 2y² (k=2)' : 'x² + y² (k=1)',
+        () => { st.leadCoeff = st.leadCoeff === 1 ? 2 : 1; api.explore(); api.check(); api.refresh(); },
+        { cls: st.leadCoeff === 2 ? 'on' : '', color: 'var(--amber)' }
+      );
+      return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, mk('D', -10, 4).wrap, mk('E', -10, 12).wrap, mk('F', -10, 30).wrap, leadBtn));
+    },
+    lineCtrl(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const modeBtn = choiceBtn(
+        st.lineKind === 'vertical' ? (lang === 'en' ? 'Line: Vertical x=x₀' : '直線：垂直線 x=x₀') : (lang === 'en' ? 'Line: y = x + b' : '直線：y = x + b'),
+        () => { st.lineKind = st.lineKind === 'vertical' ? 'slope' : 'vertical'; api.explore(); api.check(); api.refresh(); },
+        { cls: 'on', color: 'var(--violet)' }
+      );
+      const snapBtn = choiceBtn(lang === 'en' ? '✨ Snap Tangent' : '✨ 一鍵相切', () => {
+        if (st.lineKind === 'vertical') st.xVert = 5;
+        else st.lineB = Math.sqrt(50);
+        api.explore();
+        api.check();
+        api.refresh();
+      }, { color: 'var(--amber)' });
+      const s = st.lineKind === 'vertical'
+        ? sliderCtrl({ label: 'x₀', min: -7, max: 7, step: 0.5, value: st.xVert, onInput: (v) => { st.xVert = v; api.explore(); api.check(); } })
+        : sliderCtrl({ label: 'b (y=x+b)', min: -8, max: 8, step: 0.25, value: st.lineB, onInput: (v) => { st.lineB = v; api.explore(); api.check(); } });
+      S7._lineSlider = s;
+      return el('div', { cls: 'row' }, modeBtn, s.wrap, snapBtn);
+    },
+  },
+  hit(px, py) {
+    const p = this._p, st = this._st;
+    if (!p || !st || st.phase !== 'line') return null;
+    const wx = p.invX(px), wy = p.invY(py);
+    const dpx = st.lineKind === 'vertical' ? Math.abs(wx - st.xVert) * p.sx : (Math.abs(wy - wx - st.lineB) / Math.SQRT2) * p.sx;
+    return dpx < 30 ? { id: 'line' } : null;
+  },
+  drag(_id, px, py) {
+    const p = this._p, st = this._st;
+    if (!p || !st) return;
+    const wx = p.invX(px), wy = p.invY(py);
+    if (st.lineKind === 'vertical') {
+      let x0 = Math.max(-7.5, Math.min(7.5, wx));
+      if (Math.abs(Math.abs(x0) - 5) < 0.25) x0 = x0 >= 0 ? 5 : -5;
+      st.xVert = Math.round(x0 * 100) / 100;
+      if (this._lineSlider && this._lineSlider.input.isConnected) this._lineSlider.set(st.xVert);
+    } else {
+      let b = Math.max(-8.2, Math.min(8.2, wy - wx));
+      if (Math.abs(50 - b * b) < 0.55) b = (b >= 0 ? 1 : -1) * Math.sqrt(50);
+      st.lineB = Math.round(b * 1000) / 1000;
+      if (this._lineSlider && this._lineSlider.input.isConnected) this._lineSlider.set(st.lineB);
+    }
+  },
+  getTelemetry(st, lang) {
+    if (st.phase === 'general') {
+      const c = M.analyzeGeneralCircle(st.D, st.E, st.F, st.leadCoeff);
+      const statusText =
+        c.status === 'real_circle'
+          ? (lang === 'en' ? `Real Circle: Centre (${fmtN(c.h)}, ${fmtN(c.k)}), r = ${fmtN(c.r)}` : `實圓：圓心 (${fmtN(c.h)}, ${fmtN(c.k)})，r = ${fmtN(c.r)}`)
+          : c.status === 'point_circle'
+            ? (lang === 'en' ? `Point Circle (r²=0): single point (${fmtN(c.h)}, ${fmtN(c.k)})` : `點圓 (r² = 0)：退化為單一點 (${fmtN(c.h)}, ${fmtN(c.k)})`)
+            : (lang === 'en' ? 'No Real Locus (r² < 0): Empty!' : '虛圓 (r² < 0)：平面上無實數點！');
+      const col = c.status === 'real_circle' ? PAL.green : c.status === 'point_circle' ? PAL.amber : PAL.pink;
+      return [
+        { t: M.formatGeneralCircle(st.leadCoeff, st.D, st.E, st.F), color: PAL.cyan, size: 13.5, bold: true, mono: true },
+        st.leadCoeff !== 1 ? { t: `÷ ${fmtN(st.leadCoeff)}: d=${fmtN(c.d)}, e=${fmtN(c.e)}, f=${fmtN(c.f)}`, color: PAL.amber, size: 13, bold: true, mono: true } : { t: `r² = (d²+e²)/4 − f = ${fmtN(c.rSquared)}`, color: col, size: 14, bold: true, mono: true },
+        { t: statusText, color: col, size: 13.5, bold: true },
+      ];
+    }
+    const L = st.lineKind === 'vertical' ? M.verticalLine(st.xVert) : M.lineGeneralFromSlopeIntercept(1, st.lineB);
+    const res = M.intersectCircleGeneralLine({ h: 0, k: 0, r: 5 }, L);
+    const col = res.relation === 'secant' ? PAL.green : res.relation === 'tangent' ? PAL.amber : PAL.pink;
+    const relLabel = res.relation === 'secant'
+      ? (lang === 'en' ? 'secant' : '割線 / 相交')
+      : res.relation === 'tangent'
+        ? (lang === 'en' ? 'tangent' : '切線 / 相切')
+        : (lang === 'en' ? 'external' : '外離 / 不相交');
+    return [
+      { t: 'x² + y² = 25 (r = 5)', color: PAL.cyan, size: 14, bold: true, mono: true },
+      { t: st.lineKind === 'vertical' ? `L: x = ${fmtN(st.xVert)}` : `L: ${M.formatSlopeIntercept(1, st.lineB)}`, color: PAL.pink, size: 14, bold: true, mono: true },
+      { t: `d = ${fmtN(res.d)} vs r = 5  |  Δ ${res.discriminant > 0 ? '> 0' : res.discriminant === 0 ? '= 0' : '< 0'}`, color: col, size: 13.5, bold: true, mono: true },
+      { t: `${res.points.length} ${lang === 'en' ? 'intersections' : '個交點'} (${relLabel})`, color: col, size: 13, bold: true },
+    ];
+  },
+  render(c, W, H, st, _time, lang) {
+    bg(c, W, H);
+    this._st = st;
+    const compact = W < 860;
+    if (st.phase === 'general') {
+      const p = (this._p = new Plot(c, W, H, -8, 12, -8, 12, { square: true, reserveRight: compact ? 0 : 290 }));
+      p.grid(10, 10).axes({ stepX: 2, stepY: 2 });
+      const ci = M.analyzeGeneralCircle(st.D, st.E, st.F, st.leadCoeff);
+      if (ci.status === 'real_circle') {
+        p.arc(ci.h, ci.k, ci.r, PAL.cyan, { w: 3 });
+        p.seg(ci.h, ci.k, ci.h + ci.r, ci.k, PAL.green, { dash: [5, 5], w: 1.6 });
+        p.dot(ci.h, ci.k, PAL.amber, 6, { label: `(${fmtN(ci.h)}, ${fmtN(ci.k)}), r=${fmtN(ci.r)}`, dx: 8, dy: -14 });
+      } else if (ci.status === 'point_circle') {
+        p.dot(ci.h, ci.k, PAL.amber, 8, { label: lang === 'en' ? `Point Circle (${fmtN(ci.h)}, ${fmtN(ci.k)})` : `點圓 (${fmtN(ci.h)}, ${fmtN(ci.k)})`, dx: 10, dy: -14, glow: 18 });
+      } else {
+        txt(c, lang === 'en' ? 'r² < 0: No Real Circle (Empty Locus)' : 'r² < 0：虛圓（沒有實數軌跡）', p.X(2), p.Y(10), { size: 15, color: PAL.pink, align: 'center', bold: true, pill: true });
+      }
+      panelR(c, W, 80, this.getTelemetry(st, lang));
+      return;
+    }
+
+    const p = (this._p = new Plot(c, W, H, -8, 8, -8, 8, { square: true, reserveRight: compact ? 0 : 290 }));
+    p.grid(16, 16).axes({ stepX: 2, stepY: 2 });
+    p.arc(0, 0, 5, PAL.cyan, { w: 3 });
+    p.dot(0, 0, PAL.amber, 5, { label: 'O', dx: 8, dy: 12 });
+    const L = st.lineKind === 'vertical' ? M.verticalLine(st.xVert) : M.lineGeneralFromSlopeIntercept(1, st.lineB);
+    p.generalLine(L.A, L.B, L.C, PAL.pink, { w: 2.8 });
+    const res = M.intersectCircleGeneralLine({ h: 0, k: 0, r: 5 }, L);
+    if (res.foot) {
+      p.seg(0, 0, res.foot.x, res.foot.y, PAL.amber, { dash: [4, 4], w: 1.5 });
+    }
+    for (const pt of res.points) {
+      p.dot(pt.x, pt.y, res.relation === 'tangent' ? PAL.amber : PAL.green, 7, {
+        label: `(${fmtN(pt.x)}, ${fmtN(pt.y)})`, dx: 8, dy: -12,
+      });
+    }
+    panelR(c, W, 80, this.getTelemetry(st, lang));
+  },
+};
+
+/* ============================================================================
+ * 8 | Station 7: Triangle Four Centres + Construction + Constraint + Obtuse O/H + Equilateral Guard (MVP 3)
+ * ============================================================================ */
+const S8 = {
+  id: 's8',
+  chapter: { zh: '站 7', en: 'Station 7' },
+  short: { zh: '四心', en: '4 Centres' },
+  title: { zh: '四心：作圖、條件鎖定、鈍角 O&H 出界與等邊重合', en: 'Four Centres: Construction, Constraints & Obtuse/Equilateral' },
+  isGeometric: true,
+  presets: [
+    { id: 's8-right', label: { zh: '直角 △ (3-4-5)', en: 'Right △ (3-4-5)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: 0, cy: 8 } },
+    { id: 's8-acute', label: { zh: '銳角 △', en: 'Acute △' }, vals: { ax: 0, ay: 0, bx: 7, by: 0, cx: 3, cy: 6.5 } },
+    { id: 's8-obtuse', label: { zh: '★ 鈍角 △ (O&H 出界)', en: '★ Obtuse △ (O&H Outside)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: -2.5, cy: 5 } },
+    { id: 's8-equil', label: { zh: '★ 等邊 △ (四心重合)', en: '★ Equilateral (Coincide)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: 3, cy: 3 * Math.sqrt(3) } },
+  ],
+  init() {
+    return {
+      ax: 0, ay: 0, bx: 6, by: 0, cx: 0, cy: 8,
+      phase: 'free', // 'free' | 'construct' | 'constraint'
+      active: 'O',
+      showAll: 1,
+      euler: 1,
+      constrStep: 1,
+      chosenCondition: null,
+      seenO: true, seenI: false, seenG: false, seenH: false,
+      p0: false, p1: false, p2: false, p3: false,
+      activePreset: 's8-right',
+      mood: 'idle',
+    };
+  },
+  beats: [
+    { say: { zh: '探索、作圖定係條件鎖定：睇清楚邊啲心會喺鈍角三角形飛出形外！', en: 'Try Explore, Construction, or Constraint mode — watch BOTH O & H exit obtuse triangles!' }, dur: 999, ctrl: 'hearts', wait: 'allHearts', mood: 'think' },
+    { say: { zh: '拖動頂點（或按鈍角預設）：留意鈍角時外心 O 同垂心 H 一齊走出形外！', en: 'Drag a vertex into an obtuse angle: BOTH Circumcentre O AND Orthocentre H exit △ABC!' }, dur: 999, ctrl: 'hearts', wait: 'obtuse', set: { showAll: 1 }, mood: 'think' },
+    { say: { zh: '最後配對：將每句條件連去對應嗰顆心。', en: 'Final Match: pair each geometric condition with its Centre.' }, dur: 999, ctrl: 'match', wait: 'match', mood: 'think' },
+    { say: { zh: '由序幕兩條線交一點，到終點三條條件鎖一心——完美首尾呼應！', en: 'From 2 lines meeting at 1 point to 3 geometric conditions locking 1 Centre!' }, dur: 4.2, set: { mood: 'happy' } },
+  ],
+  ints: {
+    allHearts: {
+      goal: (st) => st.seenO && st.seenI && st.seenG && st.seenH,
+      hint: { zh: '切換觀察晒 O、I、G、H 四顆心', en: 'Inspect all four centres: O, I, G, and H' },
+      doneSay: { zh: '四心各自來自三條不同條件線的交點。', en: 'Each centre arises from three intersecting geometric lines.' },
+      doneDur: 3.8,
+    },
+    obtuse: {
+      goal: (st) => {
+        const t = M.analyzeTriangleCentres({ x: st.ax, y: st.ay }, { x: st.bx, y: st.by }, { x: st.cx, y: st.cy });
+        return Boolean(t.valid && t.triangleType === 'obtuse' && t.outside.O && t.outside.H);
+      },
+      hint: { zh: '拖動頂點或按「★ 鈍角 △」，親眼睇 O 同 H 一齊走出去', en: 'Drag a vertex or click ★ Obtuse △ so both O & H lie outside' },
+      doneSay: { zh: '鈍角三角形：外心 O 同垂心 H 必在形外；內心 I 同重心 G 永遠喺形內！', en: 'Obtuse △: BOTH O & H lie outside; I & G always stay inside!' },
+      doneDur: 4.4,
+    },
+    match: {
+      goal: (st) => st.p0 && st.p1 && st.p2 && st.p3,
+      hint: { zh: '先揀條件，再配對所屬嘅心', en: 'Select a condition, then click its matching Centre' },
+      doneSay: { zh: '全中！三條條件鎖死一顆心。', en: 'All matched! Three conditions lock one Centre.' },
+      doneDur: 4.0,
+    },
+  },
+  ctrls: {
+    hearts(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const prBar = presetBar(S8.presets, api, (pr) => Object.assign(st, pr.vals));
+      const modeTabs = el(
+        'div', { cls: 'seg-group' },
+        [
+          ['free', lang === 'en' ? 'Explore' : '探索四心'],
+          ['construct', lang === 'en' ? 'Construction (O)' : '作圖步步睇 (O)'],
+          ['constraint', lang === 'en' ? 'Pick Condition' : '條件鎖定模式'],
+        ].map(([ph, lbl]) =>
+          el('button', {
+            cls: 'seg' + (st.phase === ph ? ' on' : ''),
+            text: lbl,
+            onclick: () => { st.phase = ph; if (ph === 'construct') st.active = 'O'; api.explore(); api.refresh(); },
+          })
+        )
+      );
+
+      if (st.phase === 'construct') {
+        const stepLabelsZh = [
+          '1. 選定 △ABC', '2. 找邊 AB 中點', '3. 作 AB 垂直平分線',
+          '4. 作 BC 垂直平分線', '5. 兩線交點＝外心 O', '6. 驗證 OA=OB=OC', '7. 畫出外接圓！',
+        ];
+        const stepLabelsEn = [
+          '1. Triangle △ABC', '2. Midpoint of AB', '3. Perp. bisector of AB',
+          '4. Perp. bisector of BC', '5. Intersection = O', '6. Verify OA=OB=OC', '7. Draw Circumcircle!',
+        ];
+        const prev = choiceBtn('◀', () => { st.constrStep = Math.max(1, st.constrStep - 1); api.refresh(); });
+        const next = choiceBtn('▶', () => { st.constrStep = Math.min(7, st.constrStep + 1); api.refresh(); }, { color: 'var(--cyan)' });
+        const lbl = el('span', { cls: 'mini', text: (lang === 'en' ? stepLabelsEn : stepLabelsZh)[st.constrStep - 1] });
+        return el('div', { cls: 'ctrl-stack' }, prBar, el('div', { cls: 'row' }, modeTabs, prev, lbl, next));
+      }
+
+      if (st.phase === 'constraint') {
+        const conds = [
+          { k: 'O', t: lang === 'en' ? 'Equidistant to 3 Vertices' : '到三頂點等距' },
+          { k: 'I', t: lang === 'en' ? 'Equidistant to 3 Sides' : '到三邊等距' },
+          { k: 'G', t: lang === 'en' ? 'On 3 Medians' : '位於三中線上' },
+          { k: 'H', t: lang === 'en' ? 'On 3 Altitudes' : '位於三高線上' },
+        ];
+        return el(
+          'div', { cls: 'ctrl-stack' }, prBar,
+          el('div', { cls: 'row' }, modeTabs, conds.map((c) =>
+            choiceBtn(c.t, () => {
+              st.active = c.k;
+              st['seen' + c.k] = true;
+              st.chosenCondition = c.k;
+              api.explore();
+              api.check();
+              api.refresh();
+            }, { cls: st.active === c.k ? 'on' : '' })
+          ))
+        );
+      }
+
+      const items = [
+        { k: 'O', t: lang === 'en' ? 'Circumcentre O' : '外心 O', c: PAL.cyan },
+        { k: 'I', t: lang === 'en' ? 'Incentre I' : '內心 I', c: PAL.green },
+        { k: 'G', t: lang === 'en' ? 'Centroid G' : '重心 G', c: PAL.amber },
+        { k: 'H', t: lang === 'en' ? 'Orthocentre H' : '垂心 H', c: PAL.pink },
+      ];
+      const eulerBtn = choiceBtn(
+        st.euler ? (lang === 'en' ? 'Euler Line (Ext): ON' : '歐拉線 (延伸): 開') : (lang === 'en' ? 'Euler Line (Ext): OFF' : '歐拉線 (延伸): 關'),
+        () => { st.euler = st.euler ? 0 : 1; api.refresh(); },
+        { cls: st.euler ? 'on' : '', color: 'var(--amber)' }
+      );
+      return el(
+        'div', { cls: 'ctrl-stack' }, prBar,
+        el('div', { cls: 'row' }, modeTabs, items.map((it) =>
+          choiceBtn(it.t, () => {
+            st.active = it.k;
+            st['seen' + it.k] = true;
+            api.explore();
+            api.check();
+            api.refresh();
+          }, { cls: st.active === it.k ? 'on' : '', color: it.c })
+        ), eulerBtn)
+      );
+    },
+    match(api) {
+      const lang = api.lang;
+      const st = api.st;
+      const conds = lang === 'en'
+        ? ['Equidistant to vertices', 'Equidistant to sides', 'Vertex average', 'Intersection of altitudes']
+        : ['到三頂點等距', '到三邊等距', '三頂點平均', '三高交點'];
+      const hearts = lang === 'en'
+        ? [{ k: 'O', t: 'Circumcentre O' }, { k: 'I', t: 'Incentre I' }, { k: 'G', t: 'Centroid G' }, { k: 'H', t: 'Orthocentre H' }]
+        : [{ k: 'O', t: '外心 O' }, { k: 'I', t: '內心 I' }, { k: 'G', t: '重心 G' }, { k: 'H', t: '垂心 H' }];
+      let sel = -1;
+      const cBtns = [], hBtns = [];
+      const paint = () => {
+        cBtns.forEach((b, i) => {
+          const done = !!st['p' + i];
+          b.classList.toggle('on', sel === i);
+          b.classList.toggle('used', done);
+        });
+        hBtns.forEach((b, j) => b.classList.toggle('used', !!st['p' + j]));
+      };
+      for (let i = 0; i < 4; i++) {
+        const b = choiceBtn(conds[i], () => {
+          if (st['p' + i]) return;
+          sel = i;
+          api.feedback(lang === 'en' ? `Picked "${conds[i]}" — now choose the Centre.` : `揀咗「${conds[i]}」——跟住揀顆心。`, '');
+          paint();
+        });
+        cBtns.push(b);
+      }
+      for (let j = 0; j < 4; j++) {
+        const b = choiceBtn(hearts[j].t, () => {
+          if (st['p' + j]) return;
+          if (sel < 0) { api.feedback(lang === 'en' ? 'Pick a condition first!' : '請先揀上面一句條件。', 'bad'); return; }
+          if (sel === j) {
+            st['p' + j] = true;
+            api.feedback('✓ ' + conds[j] + ' → ' + hearts[j].t, 'good');
+            sel = -1;
+            api.check();
+          } else {
+            api.feedback(lang === 'en' ? 'Not quite — check the geometric definition!' : '唔係呢顆心——再諗下定義！', 'bad');
+          }
+          paint();
+        });
+        hBtns.push(b);
+      }
+      paint();
+      return el('div', { cls: 'match' }, el('div', { cls: 'match-row' }, cBtns), el('div', { cls: 'match-row' }, hBtns));
+    },
+  },
+  hit(px, py) {
+    if (!this._handles) return null;
+    for (const h of this._handles) {
+      if (Math.hypot(px - h.x, py - h.y) < 28) return { id: h.id };
+    }
+    return null;
+  },
+  drag(id, px, py) {
+    const p = this._p, st = this._st;
+    if (!p || !st) return;
+    const wx = Math.max(-4.5, Math.min(10.5, p.invX(px)));
+    const wy = Math.max(-4.5, Math.min(10.5, p.invY(py)));
+    if (id === 'A') { st.ax = wx; st.ay = wy; }
+    else if (id === 'B') { st.bx = wx; st.by = wy; }
+    else if (id === 'C') { st.cx = wx; st.cy = wy; }
+    st.activePreset = null;
+  },
+  getTelemetry(st, lang) {
+    const t = M.analyzeTriangleCentres({ x: st.ax, y: st.ay }, { x: st.bx, y: st.by }, { x: st.cx, y: st.cy });
+    if (!t.valid) {
+      return [
+        { t: lang === 'en' ? 'Collinear points — no triangle!' : '三點共線：無法形成三角形！', color: PAL.pink, size: 15, bold: true },
+        { t: lang === 'en' ? 'Drag vertices apart.' : '請拉開三個頂點。', color: PAL.dim, size: 13 },
+      ];
+    }
+    const typeZh = { acute: '銳角三角形', right: '直角三角形', obtuse: '鈍角三角形' }[t.triangleType];
+    const typeEn = { acute: 'Acute △', right: 'Right △', obtuse: 'Obtuse △' }[t.triangleType];
+    const lines = [
+      { t: `${lang === 'en' ? typeEn : typeZh}  (max ∠ = ${fmtN(t.angles.maxAngleDeg)}°)`, color: t.triangleType === 'obtuse' ? PAL.pink : PAL.cyan, size: 14, bold: true },
+      { t: `O(${fmtN(t.O.x)}, ${fmtN(t.O.y)}) ${t.outside.O ? (lang === 'en' ? '[OUTSIDE]' : '[形外!]') : ''}`, color: PAL.cyan, size: 13, bold: true, mono: true },
+      { t: `H(${fmtN(t.H.x)}, ${fmtN(t.H.y)}) ${t.outside.H ? (lang === 'en' ? '[OUTSIDE]' : '[形外!]') : ''}`, color: PAL.pink, size: 13, bold: true, mono: true },
+      { t: `I(${fmtN(t.I.x)}, ${fmtN(t.I.y)}) · G(${fmtN(t.G.x)}, ${fmtN(t.G.y)})`, color: PAL.green, size: 12.5, mono: true },
+    ];
+    if (t.isEquilateral) {
+      lines.push({
+        t: lang === 'en' ? 'Equilateral: O=I=G=H (Euler line undefined)' : '等邊△：四心重合（歐拉線不唯一）',
+        color: PAL.amber, size: 12.5, bold: true,
+      });
+    } else if (st.euler) {
+      lines.push({
+        t: lang === 'en' ? 'Euler Extension: O-G-H collinear (1:2)' : '歐拉線延伸：O-G-H 共線 (OG:GH = 1:2)',
+        color: PAL.amber, size: 12.5, bold: true,
+      });
+    }
+    if (t.triangleType === 'obtuse') {
+      lines.push({
+        t: lang === 'en' ? 'Obtuse: BOTH O & H move outside △!' : '鈍角：外心 O 同垂心 H 均在形外！',
+        color: PAL.pink, size: 12.5, bold: true,
+      });
+    }
+    return lines;
+  },
+  render(c, W, H, st, _time, lang) {
+    bg(c, W, H);
+    this._st = st;
+    const compact = W < 860;
+    const p = (this._p = new Plot(c, W, H, -5, 11, -5, 11, { square: true, reserveRight: compact ? 0 : 290 }));
+    p.grid(16, 16).axes({ stepX: 2, stepY: 2 });
+    this._handles = [
+      { id: 'A', x: p.X(st.ax), y: p.Y(st.ay) },
+      { id: 'B', x: p.X(st.bx), y: p.Y(st.by) },
+      { id: 'C', x: p.X(st.cx), y: p.Y(st.cy) },
+    ];
+    const A = { x: st.ax, y: st.ay }, B = { x: st.bx, y: st.by }, C = { x: st.cx, y: st.cy };
+    const t = M.analyzeTriangleCentres(A, B, C);
+    if (!t.valid) {
+      for (const h of this._handles) p.dot(h.id === 'A' ? st.ax : h.id === 'B' ? st.bx : st.cx, h.id === 'A' ? st.ay : h.id === 'B' ? st.by : st.cy, PAL.white, 6, { label: h.id, dx: -14, dy: -12 });
+      txt(c, lang === 'en' ? 'Collinear points: drag apart to form △' : '三點共線：拉開頂點以形成三角形', p.X(3), p.Y(8), { size: 15, color: PAL.pink, align: 'center', bold: true, pill: true });
+      panelR(c, W, 80, this.getTelemetry(st, lang));
+      return;
+    }
+
+    // Draw triangle outline
+    c.save();
+    c.beginPath(); c.rect(p.a.x - 2, p.a.y - 2, p.a.w + 4, p.a.h + 4); c.clip();
+    neon(c, 'rgba(148,214,255,.92)', 2.4, (k) => {
+      k.beginPath(); k.moveTo(p.X(A.x), p.Y(A.y)); k.lineTo(p.X(B.x), p.Y(B.y)); k.lineTo(p.X(C.x), p.Y(C.y)); k.closePath();
+    }, 8);
+    c.restore();
+
+    if (st.phase === 'construct') {
+      const s = st.constrStep;
+      const mAB = { x: (A.x + B.x) / 2, y: (A.y + B.y) / 2 };
+      const mBC = { x: (B.x + C.x) / 2, y: (B.y + C.y) / 2 };
+      if (s >= 2) p.dot(mAB.x, mAB.y, PAL.amber, 5, { label: 'M_AB', dx: 6, dy: 12 });
+      if (s >= 3) p.longLine(mAB.x, mAB.y, -(B.y - A.y), B.x - A.x, 'rgba(34,211,238,.55)', { dash: [5, 5], w: 1.8 });
+      if (s >= 4) p.longLine(mBC.x, mBC.y, -(C.y - B.y), C.x - B.x, 'rgba(34,211,238,.55)', { dash: [5, 5], w: 1.8 });
+      if (s >= 5) p.dot(t.O.x, t.O.y, PAL.cyan, 7, { label: 'O', dx: 10, dy: -12, glow: 16 });
+      if (s >= 6) {
+        p.seg(t.O.x, t.O.y, A.x, A.y, PAL.green, { dash: [4, 4], w: 1.5 });
+        p.seg(t.O.x, t.O.y, B.x, B.y, PAL.green, { dash: [4, 4], w: 1.5 });
+        p.seg(t.O.x, t.O.y, C.x, C.y, PAL.green, { dash: [4, 4], w: 1.5 });
+      }
+      if (s >= 7) p.arc(t.O.x, t.O.y, t.R, 'rgba(34,211,238,.8)', { w: 2.2, dash: [6, 6] });
+    } else {
+      const act = st.active;
+      const sides = [[A, B, C], [B, C, A], [C, A, B]];
+      if (act === 'O') {
+        for (const [p1, p2] of sides) p.longLine((p1.x + p2.x) / 2, (p1.y + p2.y) / 2, -(p2.y - p1.y), p2.x - p1.x, 'rgba(34,211,238,.4)', { dash: [5, 6], w: 1.4 });
+        p.arc(t.O.x, t.O.y, t.R, 'rgba(34,211,238,.75)', { w: 2, dash: [6, 6] });
+      } else if (act === 'I') {
+        for (const v of [A, B, C]) p.longLine(v.x, v.y, t.I.x - v.x, t.I.y - v.y, 'rgba(52,211,153,.45)', { dash: [5, 6], w: 1.4 });
+        p.arc(t.I.x, t.I.y, t.r, 'rgba(52,211,153,.7)', { w: 2, dash: [6, 6] });
+      } else if (act === 'G') {
+        for (const [v, p1, p2] of sides) p.seg(v.x, v.y, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2, 'rgba(251,191,36,.55)', { dash: [5, 6], w: 1.5 });
+      } else {
+        for (const [v, p1, p2] of sides) p.longLine(v.x, v.y, -(p2.y - p1.y), p2.x - p1.x, 'rgba(244,114,182,.45)', { dash: [5, 6], w: 1.4 });
+      }
+
+      // Only draw Euler line if NOT equilateral
+      if (st.euler && t.eulerLineValid) {
+        p.longLine(t.O.x, t.O.y, t.H.x - t.O.x, t.H.y - t.O.y, 'rgba(251,191,36,.75)', { dash: [6, 6], w: 1.8 });
+      }
+
+      const showC = (k, pt, col, dx, dy, align = 'left') => {
+        if (!st.showAll && st.active !== k) return;
+        const outTag = t.outside[k] ? (lang === 'en' ? ' (OUT)' : ' (形外)') : '';
+        p.dot(pt.x, pt.y, col, st.active === k ? 7 : 5.5, { label: `${k}${outTag}`, dx, dy, align, glow: 14 });
+      };
+      if (t.isEquilateral) {
+        p.dot(t.G.x, t.G.y, PAL.amber, 7, { label: 'O = I = G = H', dx: 10, dy: -12, align: 'left', glow: 14 });
+      } else {
+        const iLeftOfG = t.I.x <= t.G.x;
+        showC('O', t.O, PAL.cyan, 8, -14, 'left');
+        showC('I', t.I, PAL.green, iLeftOfG ? -10 : 10, 10, iLeftOfG ? 'right' : 'left');
+        showC('G', t.G, PAL.amber, iLeftOfG ? 10 : -10, -10, iLeftOfG ? 'left' : 'right');
+        showC('H', t.H, PAL.pink, 8, 16, 'left');
+      }
+    }
+
+    for (const h of this._handles) {
+      const v = h.id === 'A' ? A : h.id === 'B' ? B : C;
+      p.dot(v.x, v.y, PAL.white, 6, { label: h.id, dx: -14, dy: -12, glow: 8 });
+    }
+    const bannerY = Math.max(52, p.a.y - 13);
+    if (t.triangleType === 'obtuse') {
+      txt(c, lang === 'en' ? 'Obtuse △: BOTH O & H lie outside!' : '鈍角 △：外心 O 同垂心 H 一齊喺形外！', p.a.x + p.a.w / 2, bannerY, {
+        size: compact ? 11.5 : 13, color: PAL.pink, align: 'center', bold: true, pill: true, pillBorder: 'rgba(244,114,182,.55)',
+      });
+    } else if (t.isEquilateral) {
+      txt(c, lang === 'en' ? 'Equilateral △: O = I = G = H coincide' : '等邊 △：四心重合，歐拉線不唯一', p.a.x + p.a.w / 2, bannerY, {
+        size: compact ? 11.5 : 13, color: PAL.amber, align: 'center', bold: true, pill: true, pillBorder: 'rgba(251,191,36,.55)',
+      });
+    }
+    panelR(c, W, 80, this.getTelemetry(st, lang));
+  },
+};
+
+/* ============================================================================
+ * 9 | Finale: Knowledge Constellation & Study Routes (R1-R4)
+ * ============================================================================ */
+const S9 = {
+  id: 's9',
+  chapter: { zh: '終幕', en: 'Finale' },
+  short: { zh: '終幕', en: 'Finale' },
+  title: { zh: '終幕：跨課題路線與知識地圖', en: 'Finale: Multi-Path Study Routes & Mastery Map' },
+  isGeometric: false,
+  init() {
+    return { selected: 1, r1: true, r2: false, r3: false, r4: false, mood: 'happy' };
+  },
+  beats: [
+    { say: { zh: '由一個點出發，串連起聯立、直線、二次、對數、軌跡、圓同四心！', en: 'From one point, every HKDSE topic connects into one unified constraint journey!' }, dur: 4.0 },
+    { say: { zh: '揀選 R1–R4 溫習路線卡，睇清楚公開試跨課題點樣串連出題！', en: 'Select R1–R4 study routes to see how HKDSE questions connect topics!' }, dur: 999, ctrl: 'routes', wait: 'allRoutes', mood: 'think' },
+    { say: { zh: '你而家可以打開右上角「DSE 小測」實戰驗證，或者任意重訪各站！', en: 'Try the synced 11-question DSE Quiz or jump freely to any station!' }, dur: 4.2, set: { mood: 'happy' } },
+  ],
+  ints: {
+    allRoutes: {
+      goal: (st) => st.r1 && st.r2 && st.r3 && st.r4,
+      hint: { zh: '撳齊四張溫習路線卡 (R1–R4)', en: 'Click all 4 study routes (R1–R4)' },
+      doneSay: { zh: '路線愈熟，見到新題型都懂得由條件出發！', en: 'The more routes you master, the faster you solve unseen exam combinations!' },
+      doneDur: 4.0,
+    },
+  },
+  ctrls: {
+    routes(api) {
+      const lang = api.lang;
+      const st = api.st;
+      return el('div', { cls: 'choices' }, ROUTES.map((r, i) =>
+        choiceBtn(lang === 'en' ? r.labelEn : r.labelZh, () => {
+          st.selected = i + 1;
+          st['r' + (i + 1)] = true;
+          api.explore();
+          api.check();
+          api.refresh();
+        }, { cls: st.selected === i + 1 ? 'on' : '', color: 'var(--green)' })
+      ));
+    },
+  },
+  getTelemetry(st, lang) {
+    const r = ROUTES[(st.selected || 1) - 1] || ROUTES[0];
+    return [
+      { t: lang === 'en' ? r.labelEn : r.labelZh, color: PAL.green, size: 15, bold: true },
+      { t: lang === 'en' ? r.descEn : r.descZh, color: PAL.cyan, size: 13.5, bold: true },
+      { t: lang === 'en' ? 'Click DSE Quiz above to test yourself!' : '按上方「DSE 小測」即時聯動驗證！', color: PAL.amber, size: 12.5, bold: true },
+    ];
+  },
+  render(c, W, H, st, time, lang) {
+    bg(c, W, H);
+    const compact = W < 860;
+    const names = lang === 'en'
+      ? ['Plans', 'Simult.', 'Lines', 'Quad', 'Transf.', 'Log', 'Locus', 'Circle', 'Centres']
+      : ['開場', '序幕', '直線', '二次', '變換', '對數', '軌跡', '圓', '四心'];
+    const cols = [PAL.amber, PAL.cyan, PAL.cyan, PAL.amber, PAL.cyan, PAL.violet, PAL.pink, PAL.pink, PAL.green];
+    const n = names.length;
+    const mx = compact ? 28 : 88;
+    const baseY = H * 0.54;
+    const amp = compact ? 36 : 72;
+    const pos = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      pos.push({ x: mx + t * (W - 2 * mx), y: baseY - Math.sin(Math.PI * t) * amp + (i % 2 ? 12 : -12) });
+    }
+    c.save();
+    c.strokeStyle = 'rgba(125,211,252,.35)';
+    c.lineWidth = 2;
+    c.beginPath();
+    pos.forEach((q, i) => { if (i === 0) c.moveTo(q.x, q.y); else c.lineTo(q.x, q.y); });
+    c.stroke();
+    c.restore();
+
+    const route = ROUTES[(st.selected || 1) - 1] || ROUTES[0];
+    const set = new Set(route.nodes);
+    for (let k = 0; k < route.nodes.length - 1; k++) {
+      const q1 = pos[route.nodes[k]], q2 = pos[route.nodes[k + 1]];
+      if (!q1 || !q2) continue;
+      c.save();
+      c.strokeStyle = PAL.green; c.lineWidth = 3;
+      c.shadowColor = PAL.green; c.shadowBlur = 14;
+      c.beginPath();
+      c.moveTo(q1.x, q1.y - 8);
+      c.quadraticCurveTo((q1.x + q2.x) / 2, Math.min(q1.y, q2.y) - (compact ? 42 : 76), q2.x, q2.y - 8);
+      c.stroke();
+      c.restore();
+    }
+    for (let i = 0; i < n; i++) {
+      const q = pos[i];
+      const isSel = set.has(i);
+      dot(c, q.x, q.y, cols[i], isSel ? 8.5 : 5.5, isSel ? 20 : 10);
+      if (isSel) {
+        c.save();
+        c.strokeStyle = 'rgba(255,255,255,.8)';
+        c.lineWidth = 1.5;
+        c.beginPath(); c.arc(q.x, q.y, 13 + Math.sin(time * 3 + i) * 1.5, 0, Math.PI * 2); c.stroke();
+        c.restore();
+      }
+      txt(c, names[i], q.x, q.y + (i % 2 === 0 ? -24 : 26), { size: compact ? 11 : 13.5, color: PAL.white, bold: true, align: 'center' });
+    }
+    txt(c, `${route.id} · ${lang === 'en' ? route.descEn : route.descZh}`, W / 2, compact ? 64 : 88, { size: compact ? 13 : 16, color: PAL.green, align: 'center', bold: true });
+    panelR(c, W, 80, this.getTelemetry(st, lang));
+  },
+};
+
+export const SCENES = [S0, S1, S2, S3, S4, S5, S6, S7, S8, S9];

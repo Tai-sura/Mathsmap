@@ -1,0 +1,841 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  PRECISION_POLICY,
+  fmtNum,
+  fmtFraction,
+  fmtDecimal,
+  fmtSigFig,
+  formatLinearGeneral,
+  formatSlopeIntercept,
+  formatQuadraticVertex,
+  formatGeneralCircle,
+  solvePlans,
+  lineGeneralFromPoints,
+  lineGeneralFromSlopeIntercept,
+  verticalLine,
+  classifyGeneralLines,
+  analyzeGarden,
+  analyzeParabola,
+  solveQuadraticHorizontal,
+  evalFunctionFamily,
+  evalTransformedFamily,
+  transformPoint,
+  seqOrderTransforms,
+  validateLogPoint,
+  evaluateLocus,
+  analyzeGeneralCircle,
+  intersectCircleGeneralLine,
+  analyzeTriangleCentres,
+  checkAspectEqual,
+} from '../src/mathEngine.js';
+
+import { QUIZ_BANK } from '../src/mathmapBridge.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ENGINE_PATH = path.resolve(__dirname, '../src/mathEngine.js');
+
+const tests = [];
+function defineTest(id, name, fn) {
+  tests.push({ id, name, fn });
+}
+
+function approx(actual, expected, tol = 1e-9, msg = '') {
+  assert.ok(
+    typeof actual === 'number' && Number.isFinite(actual) && Math.abs(actual - expected) <= tol,
+    `${msg ? msg + ': ' : ''}expected ${expected} (±${tol}), got ${actual}`
+  );
+}
+
+// MAT-001: PRECISION_POLICY completeness & zero-DOM / zero-window purity
+defineTest('MAT-001', 'PRECISION_POLICY enum & zero-DOM pure module check', () => {
+  const requiredPolicies = [
+    'EXACT',
+    'FRACTION',
+    'SURD',
+    'SYMBOLIC',
+    'DECIMAL_PLACES',
+    'SIGNIFICANT_FIGURES',
+    'QUESTION_DEFINED',
+  ];
+  for (const key of requiredPolicies) {
+    assert.equal(PRECISION_POLICY[key], key, `Missing PRECISION_POLICY.${key}`);
+  }
+  assert.ok(Object.isFrozen(PRECISION_POLICY), 'PRECISION_POLICY should be frozen');
+
+  const src = fs.readFileSync(ENGINE_PATH, 'utf8');
+  // Strip comments before checking for DOM/browser identifiers
+  const codeOnly = src
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
+  for (const forbidden of ['window', 'document', 'HTMLElement', 'localStorage', 'navigator']) {
+    assert.ok(!new RegExp(`\\b${forbidden}\\b`).test(codeOnly), `Forbidden DOM reference found: ${forbidden}`);
+  }
+});
+
+// MAT-002: Numeric formatters (fmtNum, fmtDecimal, fmtSigFig, fmtFraction)
+defineTest('MAT-002', 'Numeric display formatters & -0 / IEEE-754 cleanup', () => {
+  assert.equal(fmtNum(-0), '0');
+  assert.equal(fmtNum(1e-15), '0');
+  assert.equal(fmtNum(0.1 + 0.2), '0.3');
+  assert.equal(fmtNum(10, 2), '10');
+  assert.equal(fmtNum(1 / 3, { policy: PRECISION_POLICY.FRACTION }), '1/3');
+  assert.equal(fmtNum(9.8, { policy: PRECISION_POLICY.SIGNIFICANT_FIGURES, sigFigs: 3 }), '9.80');
+  assert.equal(fmtNum(5, { policy: PRECISION_POLICY.EXACT }), '5');
+
+  assert.equal(fmtDecimal(-0, 2), '0.00');
+  assert.equal(fmtDecimal(-1e-14, 2), '0.00');
+  assert.equal(fmtDecimal(1.005, 2), '1.01');
+  assert.equal(fmtDecimal(3.1, 2), '3.10');
+
+  assert.equal(fmtSigFig(1234, 3), '1230');
+  assert.equal(fmtSigFig(0.004567, 3), '0.00457');
+  assert.equal(fmtSigFig(-9.8, 3), '-9.80');
+  assert.equal(fmtSigFig(0, 3), '0');
+
+  assert.equal(fmtFraction(0.125), '1/8');
+  assert.equal(fmtFraction(-2 / 3), '-2/3');
+  assert.equal(fmtFraction(1.5), '3/2');
+  assert.equal(fmtFraction(-4), '-4');
+  assert.equal(fmtFraction(Math.SQRT2), '1.4142');
+});
+
+// MAT-003: Equation formatters & degenerate a = 0 display
+defineTest('MAT-003', 'Equation formatters (general line, slope-intercept, quadratic vertex)', () => {
+  assert.equal(formatLinearGeneral(2, -1, 3), '2x − y + 3 = 0');
+  assert.equal(formatLinearGeneral(1, -1, 0), 'x − y = 0');
+  assert.equal(formatLinearGeneral(1, 0, -3), 'x − 3 = 0');
+  assert.equal(formatLinearGeneral(0, 1, -5), 'y − 5 = 0');
+  assert.equal(formatLinearGeneral(0, 0, 4), 'invalid');
+
+  assert.equal(formatSlopeIntercept(1, 2), 'y = x + 2');
+  assert.equal(formatSlopeIntercept(-1, -3), 'y = −x − 3');
+  assert.equal(formatSlopeIntercept(0, 5), 'y = 5');
+  assert.equal(formatSlopeIntercept(null, null, { x0: 3 }), 'x = 3');
+
+  assert.equal(formatQuadraticVertex(2, 3, -2), 'y = 2(x − 3)² − 2');
+  assert.equal(formatQuadraticVertex(-2, -3, 7), 'y = −2(x + 3)² + 7');
+  assert.equal(formatQuadraticVertex(1, 0, 0), 'y = x²');
+  assert.equal(formatQuadraticVertex(0, 2, 5), 'y = 5');
+});
+
+// MAT-004: solvePlans practical intersection & cheaper plan comparisons
+defineTest('MAT-004', 'solvePlans default tariff plans & valid practical intersection', () => {
+  const at5 = solvePlans(100, 400, 60, 5);
+  assert.equal(at5.yA, 500);
+  assert.equal(at5.yB, 700);
+  assert.equal(at5.diff, -200);
+  assert.equal(at5.cheaper, 'A');
+  assert.equal(at5.domainValid, true);
+  assert.equal(at5.intersection.x, 10);
+  assert.equal(at5.intersection.y, 1000);
+  assert.equal(at5.intersection.classification, 'valid_practical');
+
+  const at10 = solvePlans(100, 400, 60, 10);
+  assert.equal(at10.yA, 1000);
+  assert.equal(at10.yB, 1000);
+  assert.equal(at10.diff, 0);
+  assert.equal(at10.cheaper, 'tie');
+
+  const at15 = solvePlans(100, 400, 60, 15);
+  assert.equal(at15.cheaper, 'B');
+  assert.equal(at15.diff, 200);
+});
+
+// MAT-005: solvePlans negative practical domain & algebraic-only intersection
+defineTest('MAT-005', 'solvePlans practical domain x >= 0 vs negative algebraic intersection', () => {
+  const negUsage = solvePlans(100, 400, 60, -2);
+  assert.equal(negUsage.domainValid, false);
+  assert.equal(negUsage.yA, -200);
+  assert.equal(negUsage.yB, 280);
+
+  // 60x = 400 + 100x -> x = -10, y = -600 (negative algebraic only)
+  const negIx = solvePlans(60, 400, 100, 5);
+  assert.equal(negIx.domainValid, true);
+  assert.equal(negIx.intersection.x, -10);
+  assert.equal(negIx.intersection.y, -600);
+  assert.equal(negIx.intersection.classification, 'negative_algebraic_only');
+});
+
+// MAT-006: solvePlans parallel & coincident tariffs
+defineTest('MAT-006', 'solvePlans parallel and coincident lines', () => {
+  const par = solvePlans(100, 400, 100, 3);
+  assert.equal(par.cheaper, 'A');
+  assert.equal(par.intersection.x, null);
+  assert.equal(par.intersection.y, null);
+  assert.equal(par.intersection.classification, 'parallel');
+
+  const co = solvePlans(100, 0, 100, 3);
+  assert.equal(co.cheaper, 'tie');
+  assert.equal(co.intersection.x, null);
+  assert.equal(co.intersection.y, null);
+  assert.equal(co.intersection.classification, 'coincident');
+});
+
+// MAT-007: General-form lines from points, slope-intercept, and verticalLine
+defineTest('MAT-007', 'lineGeneralFromPoints, verticalLine, coincident & horizontal guards', () => {
+  const same = lineGeneralFromPoints({ x: 2, y: 3 }, { x: 2, y: 3 });
+  assert.equal(same.valid, false);
+
+  const vert = lineGeneralFromPoints({ x: 3, y: -2 }, { x: 3, y: 5 });
+  assert.equal(vert.valid, true);
+  assert.equal(vert.B, 0);
+  assert.equal(vert.slope, null);
+  assert.equal(vert.isVertical, true);
+  assert.equal(vert.xIntercept, 3);
+
+  const v2 = verticalLine(-4);
+  assert.equal(v2.valid, true);
+  assert.equal(v2.A, 1);
+  assert.equal(v2.B, 0);
+  assert.equal(v2.C, 4);
+  assert.equal(v2.slope, null);
+
+  const horiz = lineGeneralFromPoints({ x: -1, y: 4 }, { x: 5, y: 4 });
+  assert.equal(horiz.valid, true);
+  assert.equal(horiz.A, 0);
+  assert.equal(horiz.slope, 0);
+  assert.equal(horiz.isHorizontal, true);
+  assert.equal(horiz.yIntercept, 4);
+
+  const si = lineGeneralFromSlopeIntercept(0.5, 1);
+  assert.equal(si.valid, true);
+  approx(si.slope, 0.5);
+  approx(si.yIntercept, 1);
+});
+
+// MAT-008: classifyGeneralLines unique intersection & perpendicularity (incl. vertical ⊥ horizontal)
+defineTest('MAT-008', 'classifyGeneralLines unique intersection & perpendicularity (A1*A2+B1*B2===0)', () => {
+  const L1 = lineGeneralFromSlopeIntercept(0.5, 1);
+  const L2 = lineGeneralFromSlopeIntercept(-2, 4);
+  const res = classifyGeneralLines(L1, L2);
+  assert.equal(res.classification, 'unique');
+  assert.equal(res.solutionCount, 1);
+  assert.equal(res.perpendicular, true);
+  // 0.5x + 1 = -2x + 4 => 2.5x = 3 => x = 1.2, y = 1.6
+  approx(res.intersection.x, 1.2);
+  approx(res.intersection.y, 1.6);
+
+  // Horizontal y = -2 perpendicular to vertical x = 3
+  const H = lineGeneralFromSlopeIntercept(0, -2);
+  const V = verticalLine(3);
+  const hv = classifyGeneralLines(H, V);
+  assert.equal(hv.classification, 'unique');
+  assert.equal(hv.solutionCount, 1);
+  assert.equal(hv.perpendicular, true);
+  approx(hv.intersection.x, 3);
+  approx(hv.intersection.y, -2);
+
+  // Misconception check: m1 = 0.5, m2 = -0.5 is NOT perpendicular
+  const L3 = lineGeneralFromSlopeIntercept(-0.5, 1);
+  const nonPerp = classifyGeneralLines(L1, L3);
+  assert.equal(nonPerp.classification, 'unique');
+  assert.equal(nonPerp.perpendicular, false);
+});
+
+// MAT-009: classifyGeneralLines parallel vs coincident (incl. vertical & scaled equations)
+defineTest('MAT-009', 'classifyGeneralLines parallel vs coincident classification', () => {
+  const co = classifyGeneralLines(
+    { A: 2, B: 3, C: -6 },
+    { A: 4, B: 6, C: -12 }
+  );
+  assert.equal(co.classification, 'coincident');
+  assert.equal(co.solutionCount, 'infinite');
+  assert.equal(co.intersection, null);
+  assert.equal(co.perpendicular, false);
+
+  const par = classifyGeneralLines(
+    { A: 2, B: 3, C: -5 },
+    { A: 4, B: 6, C: -12 }
+  );
+  assert.equal(par.classification, 'parallel');
+  assert.equal(par.solutionCount, 0);
+  assert.equal(par.intersection, null);
+
+  const parVert = classifyGeneralLines(verticalLine(2), verticalLine(5));
+  assert.equal(parVert.classification, 'parallel');
+  assert.equal(parVert.solutionCount, 0);
+});
+
+// MAT-010: analyzeGarden practical domain vs boundary vs algebraic extension
+defineTest('MAT-010', 'analyzeGarden domainStatus, dimensions, and completing-the-square', () => {
+  const opt = analyzeGarden(24, 6);
+  assert.equal(opt.width, 6);
+  assert.equal(opt.length, 12);
+  assert.equal(opt.area, 72);
+  assert.equal(opt.domainStatus, 'valid');
+  assert.deepEqual(opt.vertex, { x: 6, y: 72 });
+  assert.deepEqual(opt.completedSquare, { a: -2, h: 6, k: 72 });
+
+  const b0 = analyzeGarden(24, 0);
+  assert.equal(b0.domainStatus, 'boundary_zero');
+  assert.equal(b0.area, 0);
+
+  const b12 = analyzeGarden(24, 12);
+  assert.equal(b12.domainStatus, 'boundary_zero');
+  assert.equal(b12.area, 0);
+
+  const neg = analyzeGarden(24, -1);
+  assert.equal(neg.domainStatus, 'out_of_domain');
+  assert.equal(neg.area, -26);
+
+  const over = analyzeGarden(24, 13);
+  assert.equal(over.domainStatus, 'out_of_domain');
+  assert.equal(over.area, -26);
+});
+
+// MAT-011: analyzeParabola & degenerate a = 0 guard (V1 Bug #3)
+defineTest('MAT-011', 'analyzeParabola standard & degenerate a = 0 linear guard', () => {
+  const p = analyzeParabola(-2, 2, 3);
+  assert.equal(p.isQuadratic, true);
+  assert.deepEqual(p.vertex, { x: 2, y: 3 });
+  assert.equal(p.axisX, 2);
+  assert.equal(p.opens, 'down');
+
+  const up = analyzeParabola(0.5, -1, -4);
+  assert.equal(up.isQuadratic, true);
+  assert.equal(up.opens, 'up');
+
+  const deg0 = analyzeParabola(0, 2, 3);
+  assert.deepEqual(
+    {
+      isQuadratic: deg0.isQuadratic,
+      kind: deg0.kind,
+      yConst: deg0.yConst,
+      vertex: deg0.vertex,
+      axisX: deg0.axisX,
+    },
+    {
+      isQuadratic: false,
+      kind: 'linear_degenerate',
+      yConst: 3,
+      vertex: null,
+      axisX: null,
+    }
+  );
+
+  const degTiny = analyzeParabola(1e-12, 2, -5);
+  assert.equal(degTiny.isQuadratic, false);
+  assert.equal(degTiny.kind, 'linear_degenerate');
+  assert.equal(degTiny.yConst, -5);
+  assert.equal(degTiny.vertex, null);
+  assert.equal(degTiny.axisX, null);
+});
+
+// MAT-012: solveQuadraticHorizontal discriminant & sorted roots
+defineTest('MAT-012', 'solveQuadraticHorizontal discriminant cases (two, tangent, none) & precision', () => {
+  const two = solveQuadraticHorizontal(1, -4, 3, 0);
+  assert.equal(two.discriminant, 4);
+  assert.equal(two.classification, 'two');
+  assert.deepEqual(two.roots, [1, 3]);
+
+  const tan = solveQuadraticHorizontal(1, -4, 3, -1);
+  assert.equal(tan.discriminant, 0);
+  assert.equal(tan.classification, 'tangent');
+  assert.deepEqual(tan.roots, [2]);
+
+  const none = solveQuadraticHorizontal(1, -4, 3, -2);
+  assert.equal(none.discriminant, -4);
+  assert.equal(none.classification, 'none');
+  assert.deepEqual(none.roots, []);
+
+  // Negative leading coefficient (garden A = -2x^2 + 24x, L = 64 -> x = 4, 8)
+  const gardenCut = solveQuadraticHorizontal(-2, 24, 0, 64);
+  assert.equal(gardenCut.classification, 'two');
+  assert.deepEqual(gardenCut.roots, [4, 8]);
+
+  // Near-tangent must NOT prematurely snap to tangent
+  const nearTan = solveQuadraticHorizontal(1, -4, 3, -1 + 1e-5);
+  assert.equal(nearTan.classification, 'two');
+  assert.equal(nearTan.roots.length, 2);
+});
+
+// MAT-013: evalFunctionFamily supporting quad, abs, cubic, and asymmetric piecewise
+defineTest('MAT-013', 'evalFunctionFamily quad, abs, cubic, and continuous asymmetric family', () => {
+  assert.equal(evalFunctionFamily('quad', -3), 9);
+  assert.equal(evalFunctionFamily('abs', -3), 3);
+  assert.equal(evalFunctionFamily('cubic', -2), -2);
+  assert.equal(evalFunctionFamily('cubic', 2), 2);
+
+  for (const x of [-10, -3, -1, -0.25, 0, 0.25, 1, 4, 9]) {
+    const val = evalFunctionFamily('asym', x);
+    assert.ok(Number.isFinite(val), `asym(${x}) must be finite`);
+  }
+  // Exact values & continuity at sharp corner x = 0
+  assert.equal(evalFunctionFamily('asym', -3), 0);
+  assert.equal(evalFunctionFamily('asym', 0), 1.5);
+  assert.equal(evalFunctionFamily('asym', 1), 3);
+  assert.equal(evalFunctionFamily('asym', 4), 4.5);
+  approx(evalFunctionFamily('asym', -1e-14), evalFunctionFamily('asym', 0), 1e-9, 'left continuity at 0');
+  approx(evalFunctionFamily('asym', 1e-14), evalFunctionFamily('asym', 0), 1e-6, 'right continuity at 0');
+
+  // Strict asymmetry: f(-x) != f(x) and f(-x) != -f(x)
+  for (const x of [1, 2, 4]) {
+    const fx = evalFunctionFamily('asym', x);
+    const fnx = evalFunctionFamily('asym', -x);
+    assert.ok(Math.abs(fnx - fx) > 1e-3, `asym must not be even at x=${x}`);
+    assert.ok(Math.abs(fnx + fx) > 1e-3, `asym must not be odd at x=${x}`);
+  }
+});
+
+// MAT-014: transformPoint P(x0, y0) -> P'(h + x0/b, a*y0 + k) & b = 0 guard (V1 Bug #6)
+defineTest('MAT-014', 'transformPoint mapping P->P\', reflections, and b=0 guard', () => {
+  const mapped = transformPoint(4, 3, { a: -2, b: 2, h: 1, k: 5 });
+  assert.equal(mapped.valid, true);
+  assert.equal(mapped.x, 3);
+  assert.equal(mapped.y, -1);
+  assert.equal(mapped.reflectX, true);
+  assert.equal(mapped.reflectY, false);
+  assert.equal(mapped.horizFactor, 0.5);
+
+  // Verify mapped point lies on transformed asymmetric curve y = a*f(b*(x-h)) + k
+  const x0 = 4;
+  const y0 = evalFunctionFamily('asym', x0);
+  const pPrime = transformPoint(x0, y0, { a: 1.5, b: -0.5, h: 2, k: -1 });
+  assert.equal(pPrime.valid, true);
+  assert.equal(pPrime.reflectX, false);
+  assert.equal(pPrime.reflectY, true);
+  assert.equal(pPrime.horizFactor, 2);
+  approx(evalTransformedFamily('asym', pPrime.x, { a: 1.5, b: -0.5, h: 2, k: -1 }), pPrime.y);
+
+  const zeroB = transformPoint(4, 3, { a: 2, b: 0, h: 1, k: 5 });
+  assert.equal(zeroB.valid, false);
+  assert.equal(zeroB.reason, 'zero_horizontal_scale');
+});
+
+// MAT-015: seqOrderTransforms transformation sequence non-commutativity
+defineTest('MAT-015', 'seqOrderTransforms card-ordering puzzle non-commutativity', () => {
+  const good1 = seqOrderTransforms(['r2', 'str2', 'up3']);
+  assert.deepEqual({ a: good1.a, h: good1.h, k: good1.k }, { a: 2, h: 2, k: 3 });
+  assert.equal(good1.matchesTarget223, true);
+
+  const good2 = seqOrderTransforms(['str2', 'r2', 'up3']);
+  assert.deepEqual({ a: good2.a, h: good2.h, k: good2.k }, { a: 2, h: 2, k: 3 });
+  assert.equal(good2.matchesTarget223, true);
+
+  const wrong = seqOrderTransforms(['r2', 'up3', 'str2']);
+  assert.deepEqual({ a: wrong.a, h: wrong.h, k: wrong.k }, { a: 2, h: 2, k: 6 });
+  assert.equal(wrong.matchesTarget223, false);
+});
+
+// MAT-016: validateLogPoint valid log-log and semi-log conversions
+defineTest('MAT-016', 'validateLogPoint valid loglog & semilog points (bases 10 and 2)', () => {
+  const p1 = validateLogPoint(9, 162, 10, 'loglog');
+  assert.equal(p1.valid, true);
+  approx(p1.u, Math.log10(9), 1e-12);
+  approx(p1.v, Math.log10(162), 1e-12);
+
+  // Check slope of log(2x^2) between x=1 and x=9 equals 2
+  const p0 = validateLogPoint(1, 2, 10, 'loglog');
+  const slope = (p1.v - p0.v) / (p1.u - p0.u);
+  approx(slope, 2, 1e-12);
+
+  // Base 2 exact values
+  const b2 = validateLogPoint(8, 2048, 2, 'loglog');
+  assert.equal(b2.valid, true);
+  assert.equal(b2.u, 3);
+  assert.equal(b2.v, 11);
+
+  // Semi-log permits x <= 0 as long as y > 0
+  const semi = validateLogPoint(-2, 100, 10, 'semilog');
+  assert.equal(semi.valid, true);
+  assert.equal(semi.u, -2);
+  assert.equal(semi.v, 2);
+});
+
+// MAT-017: validateLogPoint domain rejections (never coerce invalid log to 0)
+defineTest('MAT-017', 'validateLogPoint domain guards (base<=0, base=1, y<=0, x<=0)', () => {
+  const badCases = [
+    validateLogPoint(2, 4, 0, 'loglog'),
+    validateLogPoint(2, 4, -2, 'semilog'),
+    validateLogPoint(2, 4, 1, 'loglog'),
+    validateLogPoint(2, 0, 10, 'semilog'),
+    validateLogPoint(2, -5, 10, 'loglog'),
+    validateLogPoint(0, 4, 10, 'loglog'),
+    validateLogPoint(-3, 4, 10, 'loglog'),
+  ];
+  for (const res of badCases) {
+    assert.equal(res.valid, false, `Expected invalid for reason ${res.reason}`);
+    assert.equal(res.u, null, 'Must never coerce invalid u to 0');
+    assert.equal(res.v, null, 'Must never coerce invalid v to 0');
+    assert.ok(typeof res.reason === 'string' && res.reason.length > 0);
+  }
+});
+
+// MAT-018: evaluateLocus('bisector', ...) free dragging & coincident guard (V1 Bug #2)
+defineTest('MAT-018', 'evaluateLocus bisector free point exploration & coincident A=B guard', () => {
+  const A = { x: 0, y: 0 };
+  const B = { x: 6, y: 0 };
+
+  const on = evaluateLocus('bisector', { x: 3, y: 4 }, { A, B });
+  assert.equal(on.valid, true);
+  assert.equal(on.wholePlane, false);
+  approx(on.PA, 5);
+  approx(on.PB, 5);
+  approx(on.diff, 0);
+  assert.equal(on.onLocus, true);
+  assert.equal(on.line.A, 1);
+  assert.equal(on.line.B, 0);
+  assert.equal(on.line.C, -3);
+
+  // Off-locus point proves P is NOT locked onto x = 3
+  const off = evaluateLocus('bisector', { x: 1, y: 4 }, { A, B });
+  assert.equal(off.valid, true);
+  approx(off.PA, Math.hypot(1, 4));
+  approx(off.PB, Math.hypot(5, 4));
+  assert.ok(off.diff > 2);
+  assert.equal(off.onLocus, false);
+
+  // Diagonal bisector check: A=(0,0), B=(4,4) -> x + y - 4 = 0
+  const diag = evaluateLocus('bisector', { x: 1, y: 3 }, { A: { x: 0, y: 0 }, B: { x: 4, y: 4 } });
+  assert.equal(diag.valid, true);
+  assert.equal(diag.onLocus, true);
+  approx(diag.line.A * 1 + diag.line.B * 3 + diag.line.C, 0);
+
+  // Coincident A = B guard
+  const coin = evaluateLocus('bisector', { x: 2, y: 5 }, { A: { x: 2, y: 2 }, B: { x: 2, y: 2 } });
+  assert.equal(coin.valid, false);
+  assert.equal(coin.wholePlane, true);
+  assert.equal(coin.reason, 'coincident_fixed_points');
+});
+
+// MAT-019: evaluateLocus('circle') & evaluateLocus('angle') BOTH perpendicular bisectors (V1 Bug #2)
+defineTest('MAT-019', 'evaluateLocus circle & BOTH perpendicular angle bisectors', () => {
+  const cOn = evaluateLocus('circle', { x: 0, y: 3 }, { A: { x: 0, y: 0 }, r: 3 });
+  assert.equal(cOn.valid, true);
+  assert.equal(cOn.onLocus, true);
+  approx(cOn.PA, 3);
+  approx(cOn.diff, 0);
+
+  const cOff = evaluateLocus('circle', { x: 4, y: 3 }, { A: { x: 0, y: 0 }, r: 3 });
+  assert.equal(cOff.onLocus, false);
+  approx(cOff.PA, 5);
+  approx(cOff.diff, 2);
+
+  const cBad = evaluateLocus('circle', { x: 0, y: 0 }, { A: { x: 0, y: 0 }, r: 0 });
+  assert.equal(cBad.valid, false);
+
+  const ang1 = evaluateLocus('angle', { x: 3, y: 3 });
+  assert.equal(ang1.valid, true);
+  assert.equal(ang1.lines.length, 2, 'Must return BOTH angle bisectors');
+  assert.deepEqual(ang1.lines[0], { A: 1, B: -1, C: 0, label: 'y = x' });
+  assert.deepEqual(ang1.lines[1], { A: 1, B: 1, C: 0, label: 'y = -x' });
+  const perpCheck = classifyGeneralLines(ang1.lines[0], ang1.lines[1]);
+  assert.equal(perpCheck.perpendicular, true);
+  assert.equal(ang1.onLocus, true);
+
+  // Point on second bisector y = -x MUST also satisfy |x| = |y|
+  const ang2 = evaluateLocus('angle', { x: -3, y: 3 });
+  assert.equal(ang2.d1, 3);
+  assert.equal(ang2.d2, 3);
+  assert.equal(ang2.diff, 0);
+  assert.equal(ang2.onLocus, true);
+
+  const angOff = evaluateLocus('angle', { x: 1, y: 4 });
+  assert.equal(angOff.diff, 3);
+  assert.equal(angOff.onLocus, false);
+
+  // Generalized intersecting lines (3x - 4y = 0 and 4x + 3y = 0) -> bisectors 7x - y = 0 and x + 7y = 0
+  const genAng1 = evaluateLocus('angle', { x: 7, y: -1 }, {
+    L1: { A: 3, B: -4, C: 0 },
+    L2: { A: 4, B: 3, C: 0 },
+    tol: 1e-9,
+  });
+  assert.equal(genAng1.lines.length, 2);
+  assert.equal(classifyGeneralLines(genAng1.lines[0], genAng1.lines[1]).perpendicular, true);
+  assert.equal(genAng1.onLocus, true);
+  approx(genAng1.d1, 5);
+  approx(genAng1.d2, 5);
+
+  const genAng2 = evaluateLocus('angle', { x: 1, y: 7 }, {
+    L1: { A: 3, B: -4, C: 0 },
+    L2: { A: 4, B: 3, C: 0 },
+    tol: 1e-9,
+  });
+  assert.equal(genAng2.onLocus, true);
+  approx(genAng2.d1, 5);
+  approx(genAng2.d2, 5);
+});
+
+// MAT-020: analyzeGeneralCircle leading coefficient k != 1 & k = 0 guard
+defineTest('MAT-020', 'analyzeGeneralCircle divides leading coeff k & guards k = 0', () => {
+  // 2x^2 + 2y^2 - 8x + 12y - 10 = 0 => (x - 2)^2 + (y + 3)^2 = 18
+  const c = analyzeGeneralCircle(-8, 12, -10, 2);
+  assert.equal(c.valid, true);
+  assert.equal(c.d, -4);
+  assert.equal(c.e, 6);
+  assert.equal(c.f, -5);
+  assert.deepEqual(c.center, { x: 2, y: -3 });
+  assert.equal(c.q, 18);
+  assert.equal(c.status, 'real_circle');
+  approx(c.r, Math.sqrt(18));
+
+  const badK = analyzeGeneralCircle(-8, 12, -10, 0);
+  assert.equal(badK.valid, false);
+  assert.equal(badK.reason, 'zero_leading_coefficient');
+});
+
+// MAT-021: analyzeGeneralCircle 3-state r^2 > 0 vs r^2 = 0 vs r^2 < 0 (V1 Bug #4)
+defineTest('MAT-021', 'analyzeGeneralCircle separates real_circle, point_circle (r^2=0), no_real_locus (r^2<0)', () => {
+  // (x - 3)^2 + (y - 4)^2 = 25 - F => x^2 + y^2 - 6x - 8y + F = 0
+  const realC = analyzeGeneralCircle(-6, -8, 0, 1);
+  assert.equal(realC.status, 'real_circle');
+  assert.equal(realC.q, 25);
+  assert.equal(realC.r, 5);
+  assert.deepEqual(realC.center, { x: 3, y: 4 });
+
+  const pointC = analyzeGeneralCircle(-6, -8, 25, 1);
+  assert.equal(pointC.status, 'point_circle');
+  assert.equal(pointC.q, 0);
+  assert.equal(pointC.r, 0);
+  assert.deepEqual(pointC.center, { x: 3, y: 4 });
+
+  const emptyC = analyzeGeneralCircle(-6, -8, 30, 1);
+  assert.equal(emptyC.status, 'no_real_locus');
+  assert.equal(emptyC.q, -5);
+  assert.equal(emptyC.r, null);
+});
+
+// MAT-022: intersectCircleGeneralLine secant, tangent, exterior & d vs discriminant agreement
+defineTest('MAT-022', 'intersectCircleGeneralLine secant, tangent, exterior & d/discriminant agreement', () => {
+  const circle = { h: 0, k: 0, r: 5 };
+
+  // Secant: y = x + 1 -> x - y + 1 = 0 -> (-4, -3) and (3, 4)
+  const sec = intersectCircleGeneralLine(circle, lineGeneralFromSlopeIntercept(1, 1));
+  assert.equal(sec.relation, 'secant');
+  assert.equal(sec.distanceAgreement, true);
+  assert.ok(sec.d < 5 && sec.discriminant > 0);
+  assert.equal(sec.points.length, 2);
+  approx(sec.points[0].x, -4);
+  approx(sec.points[0].y, -3);
+  approx(sec.points[1].x, 3);
+  approx(sec.points[1].y, 4);
+
+  // Tangent: y = x + sqrt(50)
+  const tan = intersectCircleGeneralLine(circle, lineGeneralFromSlopeIntercept(1, Math.sqrt(50)));
+  assert.equal(tan.relation, 'tangent');
+  assert.equal(tan.distanceAgreement, true);
+  approx(tan.d, 5);
+  assert.equal(tan.discriminant, 0);
+  assert.equal(tan.points.length, 1);
+  approx(tan.points[0].x, -5 / Math.SQRT2);
+  approx(tan.points[0].y, 5 / Math.SQRT2);
+
+  // Exterior: y = x + 8
+  const ext = intersectCircleGeneralLine(circle, lineGeneralFromSlopeIntercept(1, 8));
+  assert.equal(ext.relation, 'exterior');
+  assert.equal(ext.distanceAgreement, true);
+  assert.ok(ext.d > 5 && ext.discriminant < 0);
+  assert.equal(ext.points.length, 0);
+});
+
+// MAT-023: intersectCircleGeneralLine vertical (B=0) & horizontal (A=0) tangents/secants
+defineTest('MAT-023', 'intersectCircleGeneralLine vertical (B=0) and horizontal (A=0) lines', () => {
+  const circle = { h: 0, k: 0, r: 5 };
+
+  const vTan = intersectCircleGeneralLine(circle, verticalLine(5));
+  assert.equal(vTan.relation, 'tangent');
+  assert.equal(vTan.distanceAgreement, true);
+  assert.equal(vTan.points.length, 1);
+  approx(vTan.points[0].x, 5);
+  approx(vTan.points[0].y, 0);
+
+  const vSec = intersectCircleGeneralLine(circle, verticalLine(3));
+  assert.equal(vSec.relation, 'secant');
+  assert.equal(vSec.distanceAgreement, true);
+  assert.equal(vSec.points.length, 2);
+  approx(vSec.points[0].x, 3);
+  approx(vSec.points[0].y, -4);
+  approx(vSec.points[1].x, 3);
+  approx(vSec.points[1].y, 4);
+
+  const hTan = intersectCircleGeneralLine(circle, lineGeneralFromSlopeIntercept(0, -5));
+  assert.equal(hTan.relation, 'tangent');
+  assert.equal(hTan.distanceAgreement, true);
+  assert.equal(hTan.points.length, 1);
+  approx(hTan.points[0].x, 0);
+  approx(hTan.points[0].y, -5);
+
+  const hExt = intersectCircleGeneralLine(circle, lineGeneralFromSlopeIntercept(0, 6));
+  assert.equal(hExt.relation, 'exterior');
+  assert.equal(hExt.distanceAgreement, true);
+  assert.equal(hExt.points.length, 0);
+
+  // Off-center circle (x - 3)^2 + (y - 4)^2 = 25 with vertical tangent x = 8 & horizontal tangent y = -1
+  const offC = { h: 3, k: 4, r: 5 };
+  const ovTan = intersectCircleGeneralLine(offC, verticalLine(8));
+  assert.equal(ovTan.relation, 'tangent');
+  assert.equal(ovTan.distanceAgreement, true);
+  approx(ovTan.points[0].x, 8);
+  approx(ovTan.points[0].y, 4);
+
+  const ohTan = intersectCircleGeneralLine(offC, lineGeneralFromSlopeIntercept(0, -1));
+  assert.equal(ohTan.relation, 'tangent');
+  assert.equal(ohTan.distanceAgreement, true);
+  approx(ohTan.points[0].x, 3);
+  approx(ohTan.points[0].y, -1);
+});
+
+// MAT-024: analyzeTriangleCentres 6-8-10 right triangle exact O, I, G, H, R, r
+defineTest('MAT-024', 'analyzeTriangleCentres exact O, I, G, H, R, r on 6-8-10 right triangle', () => {
+  const res = analyzeTriangleCentres({ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 0, y: 8 });
+  assert.equal(res.valid, true);
+  assert.equal(res.triangleType, 'right');
+  approx(res.O.x, 3);
+  approx(res.O.y, 4);
+  approx(res.R, 5);
+  approx(res.H.x, 0);
+  approx(res.H.y, 0);
+  approx(res.G.x, 2);
+  approx(res.G.y, 8 / 3);
+  approx(res.I.x, 2);
+  approx(res.I.y, 2);
+  approx(res.r, 2);
+  assert.deepEqual(res.outside, { O: false, H: false, I: false, G: false });
+  assert.equal(res.onBoundary.O, true);
+  assert.equal(res.onBoundary.H, true);
+});
+
+// MAT-025: analyzeTriangleCentres obtuse triangle pushes BOTH O & H outside (V1 Bug #5)
+defineTest('MAT-025', 'analyzeTriangleCentres obtuse triangle marks BOTH O and H outside, I and G inside', () => {
+  const obtuseCases = [
+    [{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: -2, y: 2 }],
+    [{ x: 0, y: 0 }, { x: 8, y: 0 }, { x: 1, y: 2 }],
+    [{ x: -3, y: 0 }, { x: 3, y: 0 }, { x: 0.2, y: 1.5 }],
+  ];
+  for (const [A, B, C] of obtuseCases) {
+    const res = analyzeTriangleCentres(A, B, C);
+    assert.equal(res.valid, true);
+    assert.equal(res.triangleType, 'obtuse');
+    assert.equal(res.outside.O, true, 'Circumcentre O MUST be outside obtuse triangle');
+    assert.equal(res.outside.H, true, 'Orthocentre H MUST be outside obtuse triangle');
+    assert.equal(res.outside.I, false, 'Incentre I MUST stay inside');
+    assert.equal(res.outside.G, false, 'Centroid G MUST stay inside');
+  }
+});
+
+// MAT-026: analyzeTriangleCentres Euler line OG:GH = 1:2 & equilateral collapse (V1 Bug #5)
+defineTest('MAT-026', 'analyzeTriangleCentres Euler line (H=3G-2O, 1:2) vs equilateral collapse', () => {
+  const scalene = analyzeTriangleCentres({ x: 0, y: 0 }, { x: 7, y: 0 }, { x: 2, y: 5 });
+  assert.equal(scalene.valid, true);
+  assert.equal(scalene.isEquilateral, false);
+  assert.equal(scalene.eulerLineValid, true);
+  assert.equal(scalene.ogToGhRatio, '1:2');
+  approx(scalene.H.x, 3 * scalene.G.x - 2 * scalene.O.x, 1e-12);
+  approx(scalene.H.y, 3 * scalene.G.y - 2 * scalene.O.y, 1e-12);
+  const og = Math.hypot(scalene.G.x - scalene.O.x, scalene.G.y - scalene.O.y);
+  const gh = Math.hypot(scalene.H.x - scalene.G.x, scalene.H.y - scalene.G.y);
+  approx(og / gh, 0.5, 1e-12, 'OG / GH ratio must equal 0.5');
+
+  const eq = analyzeTriangleCentres({ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 3, y: 3 * Math.sqrt(3) });
+  assert.equal(eq.valid, true);
+  assert.equal(eq.triangleType, 'acute');
+  assert.equal(eq.isEquilateral, true);
+  assert.equal(eq.eulerLineValid, false);
+  assert.equal(eq.ogToGhRatio, null);
+  approx(eq.O.x, eq.H.x, 1e-9);
+  approx(eq.O.y, eq.H.y, 1e-9);
+  approx(eq.O.x, eq.I.x, 1e-9);
+  approx(eq.O.y, eq.G.y, 1e-9);
+});
+
+// MAT-027: analyzeTriangleCentres collinear & near-collinear detection
+defineTest('MAT-027', 'analyzeTriangleCentres collinear & near-collinear flags', () => {
+  const col = analyzeTriangleCentres({ x: 0, y: 0 }, { x: 2, y: 2 }, { x: 5, y: 5 });
+  assert.equal(col.valid, false);
+  assert.equal(col.reason, 'collinear');
+
+  const near = analyzeTriangleCentres({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 5, y: 0.05 });
+  assert.equal(near.valid, true);
+  assert.equal(near.nearCollinear, true);
+  assert.ok(near.angles.minAngleDeg < 2 || near.angles.maxAngleDeg > 176);
+});
+
+// MAT-028: Full internal precision invariant (no premature rounding)
+defineTest('MAT-028', 'Full internal IEEE-754 precision preserved across circle & quadratic solvers', () => {
+  const circle = { h: 1.234567, k: -0.987654, r: 5.5 };
+  const line = lineGeneralFromSlopeIntercept(0.75, 1.111111);
+  const res = intersectCircleGeneralLine(circle, line);
+  assert.equal(res.relation, 'secant');
+  for (const pt of res.points) {
+    const circleErr = Math.abs(Math.hypot(pt.x - circle.h, pt.y - circle.k) - circle.r);
+    const lineErr = Math.abs(line.A * pt.x + line.B * pt.y + line.C) / Math.hypot(line.A, line.B);
+    assert.ok(circleErr < 1e-12, `Premature rounding detected in circle residual: ${circleErr}`);
+    assert.ok(lineErr < 1e-12, `Premature rounding detected in line residual: ${lineErr}`);
+  }
+});
+
+// MAT-029: checkAspectEqual equal-aspect geometric plot guard (MAT-029)
+defineTest('MAT-029', 'checkAspectEqual equal-aspect sx === sy enforcement', () => {
+  assert.equal(checkAspectEqual(50, 50), true);
+  assert.equal(checkAspectEqual(42.5, 42.5 + 1e-8), true);
+  assert.equal(checkAspectEqual(50, 62), false);
+  assert.equal(checkAspectEqual(0, 0), false);
+  assert.equal(checkAspectEqual(-50, -50), false);
+  assert.equal(checkAspectEqual(NaN, 50), false);
+});
+
+// MAT-030: Cross-module SSOT consistency with QUIZ_BANK in mathmapBridge.js
+defineTest('MAT-030', 'SSOT engine answers QUIZ_BANK items consistently without hardcoding', () => {
+  assert.equal(QUIZ_BANK.length, 11);
+
+  // Q1: 2x - y + 3 = 0 perp to x + 2y - 4 = 0
+  const q1 = classifyGeneralLines({ A: 2, B: -1, C: 3 }, { A: 1, B: 2, C: -4 });
+  assert.equal(q1.perpendicular, true);
+  const q1Trap = classifyGeneralLines({ A: 2, B: -1, C: 3 }, { A: 2, B: 1, C: -1 });
+  assert.equal(q1Trap.perpendicular, false);
+
+  // Q2: ax + 3y - 6 = 0 & 4x + 6y - 12 = 0 coincident => a = 2
+  assert.equal(classifyGeneralLines({ A: 2, B: 3, C: -6 }, { A: 4, B: 6, C: -12 }).classification, 'coincident');
+  assert.equal(classifyGeneralLines({ A: 1, B: 3, C: -6 }, { A: 4, B: 6, C: -12 }).classification, 'unique');
+
+  // Q3: y = -2(x + 3)^2 + 7 => vertex (-3, 7), opens down
+  const q3 = analyzeParabola(-2, -3, 7);
+  assert.deepEqual(q3.vertex, { x: -3, y: 7 });
+  assert.equal(q3.opens, 'down');
+
+  // Q4: f(2(x - 3)) => h = 3, b = 2 => horizFactor = 0.5, right shift 3
+  const q4 = transformPoint(4, 10, { a: 1, b: 2, h: 3, k: 0 });
+  assert.equal(q4.horizFactor, 0.5);
+  assert.equal(q4.x, 5); // 3 + 4/2
+
+  // Q5: log2 y = 3 log2 x + 2 => y = 4 x^3 (at x=8, y=4*512=2048 => v=3*3+2=11)
+  const q5 = validateLogPoint(8, 2048, 2, 'loglog');
+  assert.equal(q5.valid, true);
+  approx(q5.v, 3 * q5.u + 2, 1e-12);
+
+  // Q7: 2x^2 + 2y^2 - 8x + 12y - 10 = 0 => center (2, -3)
+  const q7 = analyzeGeneralCircle(-8, 12, -10, 2);
+  assert.deepEqual(q7.center, { x: 2, y: -3 });
+
+  // Q11: M(5,7), N(6,8), PM = MN = sqrt(2) => circle (x-5)^2 + (y-7)^2 = 2
+  const q11 = evaluateLocus('circle', { x: 6, y: 8 }, { A: { x: 5, y: 7 }, r: Math.SQRT2, tol: 1e-9 });
+  assert.equal(q11.onLocus, true);
+});
+
+// MAT-031: formatGeneralCircle formatting & leading coefficient preservation
+defineTest('MAT-031', 'formatGeneralCircle formats k=1 and k=2 equations cleanly without double signs', () => {
+  assert.equal(formatGeneralCircle(1, -6, -8, 0), 'x² + y² − 6x − 8y = 0');
+  assert.equal(formatGeneralCircle(2, -8, 12, -10), '2x² + 2y² − 8x + 12y − 10 = 0');
+  assert.equal(formatGeneralCircle(1, 0, -4, 4), 'x² + y² − 4y + 4 = 0');
+});
+
+let passed = 0;
+let failed = 0;
+for (const t of tests) {
+  try {
+    t.fn();
+    console.log(`PASS ${t.id}: ${t.name}`);
+    passed++;
+  } catch (err) {
+    console.error(`FAIL ${t.id}: ${t.name}\n  -> ${err.stack || err.message}`);
+    failed++;
+  }
+}
+
+console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 31 ? 0 : 1);

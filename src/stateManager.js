@@ -1,0 +1,204 @@
+/**
+ * Uni+ State Separation, SessionStateStack, Mastery Tracking & Whitelisted Deep Links
+ * Explicitly rejects unvalidated JSON.parse URL overrides (Blacklist Rule / Security).
+ */
+
+export const MASTERY_RANK = {
+  unvisited: 0,
+  visited: 1,
+  explored: 2,
+  understood: 3,
+  applied: 4,
+  mastered: 5,
+};
+
+export function upgradeMastery(map, sceneId, level) {
+  const cur = map[sceneId] || 'unvisited';
+  if ((MASTERY_RANK[level] || 0) > (MASTERY_RANK[cur] || 0)) {
+    map[sceneId] = level;
+  }
+  return map[sceneId];
+}
+
+export class SessionStateStack {
+  constructor() {
+    this.stack = [];
+  }
+
+  push(layerKind, snapshotObj) {
+    this.stack.push({
+      layerKind,
+      snapshot: JSON.parse(JSON.stringify(snapshotObj)),
+    });
+  }
+
+  pop(layerKind) {
+    for (let i = this.stack.length - 1; i >= 0; i--) {
+      if (!layerKind || this.stack[i].layerKind === layerKind) {
+        const [item] = this.stack.splice(i, 1);
+        return item.snapshot;
+      }
+    }
+    return null;
+  }
+
+  has(layerKind) {
+    return this.stack.some((s) => s.layerKind === layerKind);
+  }
+
+  clear() {
+    this.stack.length = 0;
+  }
+}
+
+const NUMERIC_ALLOWLIST = {
+  x: [-20, 40],
+  rateA: [10, 300],
+  baseB: [0, 1200],
+  rateB: [10, 300],
+  m2: [-8, 8],
+  c2: [-12, 12],
+  x0: [-10, 10],
+  m: [5, 200],
+  c: [-50, 1000],
+  a: [-5, 5],
+  b: [-5, 5],
+  h: [-8, 8],
+  k: [-8, 12],
+  L: [-10, 12],
+  D: [-20, 20],
+  E: [-20, 20],
+  F: [-20, 35],
+  leadCoeff: [-5, 5],
+  lineB: [-12, 12],
+  xVert: [-10, 10],
+  px: [-10, 14],
+  py: [-10, 14],
+  ax: [-8, 14],
+  ay: [-8, 14],
+  bx: [-8, 14],
+  by: [-8, 14],
+  cx: [-8, 14],
+  cy: [-8, 14],
+  constrStep: [0, 7],
+};
+
+const ENUM_ALLOWLIST = {
+  phase: ['mc', 'perp', 'q', 'garden', 'vertex', 'delta', 'build', 'order', 'general', 'line', 'free', 'construct', 'constraint'],
+  mode: ['bisector', 'circle', 'angle'],
+  family: ['quad', 'abs', 'cubic', 'asym'],
+  sx: ['lin', 'log'],
+  sy: ['lin', 'log'],
+  active: ['O', 'I', 'G', 'H'],
+  lineKind: ['slope', 'vertical'],
+};
+
+const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection'];
+
+/**
+ * Strictly parses whitelisted query and hash parameters.
+ * Rejects unvalidated JSON URL state overrides.
+ */
+export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
+  const out = {
+    sceneIdx: null,
+    beatIdx: null,
+    lang: null,
+    preset: null,
+    teacher: false,
+    theatre: false,
+    paused: false,
+    subFull: false,
+    quiz: false,
+    glossary: false,
+    stateOverrides: {},
+  };
+
+  const hashMatch = /^#?s?(\d+)(?:[b.-](\d+))?/.exec(hashStr || '');
+  if (hashMatch) {
+    out.sceneIdx = clampInt(parseInt(hashMatch[1], 10), 0, sceneCount - 1);
+    if (hashMatch[2] != null) {
+      out.beatIdx = clampInt(parseInt(hashMatch[2], 10), 0, 30);
+      out.paused = true;
+    }
+  }
+
+  const q = new URLSearchParams(searchStr || '');
+  if (q.has('s')) {
+    const si = parseInt(q.get('s'), 10);
+    if (Number.isFinite(si)) out.sceneIdx = clampInt(si, 0, sceneCount - 1);
+  }
+  if (q.has('b')) {
+    const bi = parseInt(q.get('b'), 10);
+    if (Number.isFinite(bi)) out.beatIdx = clampInt(bi, 0, 30);
+  }
+  const lang = q.get('lang');
+  if (lang === 'zh' || lang === 'zh-HK') out.lang = 'zh';
+  else if (lang === 'en') out.lang = 'en';
+
+  const preset = q.get('preset');
+  if (preset && /^[a-z0-9_-]{2,40}$/i.test(preset)) out.preset = preset;
+
+  if (q.get('teacher') === '1') out.teacher = true;
+  if (q.get('theatre') === '1') out.theatre = true;
+  if (q.get('paused') === '1') out.paused = true;
+  if (q.get('sub') === '1') out.subFull = true;
+  if (q.get('quiz') === '1') out.quiz = true;
+  if (q.get('glossary') === '1') out.glossary = true;
+
+  for (const [key, [min, max]] of Object.entries(NUMERIC_ALLOWLIST)) {
+    if (!q.has(key)) continue;
+    const val = Number(q.get(key));
+    if (Number.isFinite(val)) {
+      out.stateOverrides[key] = Math.max(min, Math.min(max, val));
+    }
+  }
+
+  for (const [key, allowed] of Object.entries(ENUM_ALLOWLIST)) {
+    if (!q.has(key)) continue;
+    const val = q.get(key);
+    if (allowed.includes(val)) out.stateOverrides[key] = val;
+  }
+
+  for (const key of BOOL_ALLOWLIST) {
+    if (!q.has(key)) continue;
+    const v = q.get(key);
+    if (v === '1' || v === 'true') out.stateOverrides[key] = true;
+    else if (v === '0' || v === 'false') out.stateOverrides[key] = false;
+  }
+
+  return out;
+}
+
+export function buildDeepLink({ origin = '', pathname = '/', sceneIdx, beatIdx, lang, teacher, theatre, paused, st }) {
+  const q = new URLSearchParams();
+  q.set('s', String(sceneIdx));
+  if (beatIdx != null) q.set('b', String(beatIdx));
+  q.set('lang', lang === 'en' ? 'en' : 'zh-HK');
+  if (teacher) q.set('teacher', '1');
+  if (theatre) q.set('theatre', '1');
+  if (paused) q.set('paused', '1');
+  if (st && typeof st === 'object') {
+    for (const key of Object.keys(ENUM_ALLOWLIST)) {
+      if (typeof st[key] === 'string' && ENUM_ALLOWLIST[key].includes(st[key])) {
+        q.set(key, st[key]);
+      }
+    }
+    for (const key of Object.keys(NUMERIC_ALLOWLIST)) {
+      if (typeof st[key] === 'number' && Number.isFinite(st[key])) {
+        q.set(key, String(Math.round(st[key] * 1000) / 1000));
+      }
+    }
+    for (const key of BOOL_ALLOWLIST) {
+      if (typeof st[key] === 'boolean') {
+        q.set(key, st[key] ? '1' : '0');
+      }
+    }
+  }
+  return `${origin}${pathname}?${q.toString()}`;
+}
+
+function clampInt(n, min, max) {
+  if (!Number.isFinite(n)) return min;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
