@@ -48,15 +48,15 @@
    - **Subtitle (`zh-HK` / `en`)**:
      > 兩直線三結局：相交一點、平行無解、重合無限多解（支援垂直線 x = k）。 / Three outcomes: 1 intersection, parallel (no solution), or coincident (infinite solutions).
 
-3. **Chapter `s2-straight-line-perp`（斜率、垂直條件與實時選項繪圖）**
-   - **Academic Text**: 兩條非垂直及非水平線互相垂直的充要條件為斜率乘積 $m_1 m_2 = -1$；一般式判斷為 $A_1 A_2 + B_1 B_2 = 0$。
-   - **Display Text**: `垂直條件：m₁ × m₂ = −1（或水平線 ⊥ 垂直線）`
+3. **Chapter `s2-straight-line-perp`（斜率、垂直條件、兩點式 `s2-twopoint` 與過 $P_1$ 垂線）**
+   - **Academic Text**: 兩條非垂直及非水平線互相垂直的充要條件為斜率乘積 $m_1 m_2 = -1$；一般式判斷為 $A_1 A_2 + B_1 B_2 = 0$。於兩點式模式（`s2-twopoint`）中，拖動 $P_1$ 與 $P_2$ 可即時由一般式 $Ax+By+C=0$ 求出分數斜率及過 $P_1$ 的垂線。
+   - **Display Text**: `垂直條件：m₁ × m₂ = −1（或水平⊥垂直）｜ 兩點式可拖 P₁, P₂ 及切換過 P₁ 垂線`
    - **Narration Script (`narrationZh`)**:
-     > 好多人以為垂直只係加個負號。試下拖一拖條線。一定要兩條斜率乘埋等於負一，先係真正九十度垂直。
+     > 好多人以為垂直只係加個負號。試下拖一拖條線，仲可以切換到兩點式直接拖動 P1 同 P2。一定要兩條斜率乘埋等於負一，或者用一般式先至處理到所有垂線。
    - **TTS Input (`ttsInputZh`)**:
-     > 好多人以為垂直只係加個負號。你試下拖一拖條線。一定要兩條斜率 m1 同 m2 乘埋等於負一，先至係真正九十度垂直。
+     > 好多人以為垂直只係加個負號。你試下拖一拖條線。一定要兩條斜率 m1 同 m2 乘埋等於負一，先至係真正九十度垂直。切換兩點式仲可以直接拖動 P 一同 P 二，即時睇到過 P 一嘅垂線。
    - **Subtitle (`zh-HK` / `en`)**:
-     > 垂直條件係 m₁m₂ = −1，唔只係「加負號」！ / Perpendicularity requires m₁m₂ = −1, not just flipping the sign!
+     > 垂直條件係 m₁m₂ = −1，支援拖動兩點式 P₁/P₂ 即時求斜率及過 P₁ 垂線 (`s2-twopoint`)。 / Perpendicularity requires m₁m₂ = −1; drag P₁ & P₂ in `s2-twopoint` for fraction slope & ⊥ line via P₁.
 
 ---
 
@@ -76,15 +76,15 @@
 
 ### MVP 3｜`s6` 站 5 軌跡 · `s7` 站 6 圓 · `s8` 站 7 四心
 
-5. **Chapter `s6-locus-free`（自由拖點體會 `PA = PB` ＋ 雙角平分線）**
-   - **Academic Text**: 滿足 $PA = PB$ 之動點軌跡為線段 $AB$ 的垂直平分線；與兩條相交直線等距之軌跡為一對互相垂直的角平分線。
-   - **Display Text**: `PA = PB ⇒ 垂直平分線 ｜ 與兩相交線等距 ⇒ 一對角平分線 (y = x 及 y = −x)`
+5. **Chapter `s6-locus-free`（自由拖點體會 `PA = PB` ＋ 雙角平分線 ＋ `s6-parallel` 兩平行線）**
+   - **Academic Text**: 滿足 $PA = PB$ 之動點軌跡為線段 $AB$ 的垂直平分線；與兩條相交直線等距之軌跡為一對互相垂直的角平分線；與定直線距離等於定值 $d$ 之軌跡為定直線兩側之一對平行線（`s6-parallel`：$y=4$ 及 $y=0$ 距 $y=2$ 為 $2$）。
+   - **Display Text**: `PA = PB ⇒ 垂直平分線 ｜ 兩相交線等距 ⇒ 兩角平分線 (y = ±x) ｜ 距定線 d=2 ⇒ 兩平行線`
    - **Narration Script (`narrationZh`)**:
-     > 而家你可以自由拖動點 P。睇住左右兩段距離。每當 PA 等於 PB，個點就會留低光跡。仲要記住，兩條相交線等距會有兩條角平分線。
+     > 而家你可以自由拖動點 P。睇住左右兩段距離。每當 PA 等於 PB，個點就會留低光跡。仲要記住，兩條相交線等距會有兩條角平分線，而距離固定直線等於二，亦會有上下兩條平行線。
    - **TTS Input (`ttsInputZh`)**:
-     > 而家你可以喺畫面上自由拖動點 P。留意 P A 同 P B 嘅距離。每當 P A 等於 P B，就會留低光跡。兩條相交線等距，係有一對互相垂直嘅角平分線。
+     > 而家你可以喺畫面上自由拖動點 P。留意 P A 同 P B 嘅距離。每當 P A 等於 P B，就會留低光跡。兩條相交線等距，係有一對互相垂直嘅角平分線；而距離固定直線等於二，亦會有上下兩條平行線。
    - **Subtitle (`zh-HK` / `en`)**:
-     > 自由拖動 P 觀察 PA = PB 軌跡；相交兩線等距為兩條垂直角平分線 y = ±x。 / Drag P freely to trace PA = PB; two intersecting lines yield TWO angle bisectors y = ±x.
+     > 自由拖動 P 觀察 PA = PB 軌跡；相交兩線等距為 y = ±x，距定線 d=2 為兩平行線 (`s6-parallel`)。 / Drag P freely to trace PA = PB; two intersecting lines yield TWO angle bisectors y = ±x, and fixed distance d=2 yields TWO parallel lines (`s6-parallel`).
 
 6. **Chapter `s7-circle-3states`（圓三態判定 ＋ 先除首項係數 ＋ 相切雙驗）**
    - **Academic Text**: 圓一般式須先除首項係數再配方，依 $q = \frac{d^2+e^2}{4}-f$ 判別實圓 ($q>0$)、點圓 ($q=0$) 或無實數軌跡 ($q<0$)。
@@ -120,23 +120,23 @@
    - **Subtitle (`zh-HK` / `en`)**:
      > 點映射 P → P′ = (h + x₀/b, a·y₀ + k) 清楚區分水平與垂直變換。 / Point mapping P → P′ separates horizontal vs vertical scaling cleanly.
 
-9. **Chapter `s5-log-linear`（對數直線化與底數檢查）**
-   - **Academic Text**: 冪函數 $y = k x^n$ 經雙對數轉換得 $\log_b y = n \log_b x + \log_b k$，改變底數 $b$ 僅影響截距而不改變斜率 $n$（須滿足真數大於零）。
-   - **Display Text**: `log_b(y) = n·log_b(x) + log_b(k) （真數須大於零）`
+9. **Chapter `s5-log-linear`（對數直線化、底數檢查 ＋ `s5-exp-semilog` 半對數）**
+   - **Academic Text**: 冪函數 $y = k x^n$ 經雙對數轉換得 $\log_b y = n \log_b x + \log_b k$；指數函數 $y = 3\cdot 2^x$（`s5-exp-semilog`）須用半對數（$x$ 線性、$\log y$）拉直，對 $\log x$ 則自動剔除 $x=0$ 以守真數大於零。
+   - **Display Text**: `log_b(y) = n·log_b(x) + log_b(k) ｜ 指數半對數 log y = (log a)x + log k（真數 > 0）`
    - **Narration Script (`narrationZh`)**:
-     > 將 x 軸同 y 軸轉做對數，彎曲嘅線即刻拉直。換唔同底數，斜率一樣唔變，變嘅係截距。
+     > 將 x 軸同 y 軸轉做對數，冪曲線即刻拉直。換唔同底數，斜率一樣唔變。如果轉做指數函數預設，只將 y 軸轉做對數就夠，x 等於零亦會因為真數必須大於零而被自動剔除。
    - **TTS Input (`ttsInputZh`)**:
-     > 將 x 軸同 y 軸同時轉做對數座標，曲線就會拉成直線。即使換做底數二或者底數十，直線斜率一樣唔變，改變嘅只係截距。
+     > 將 x 軸同 y 軸同時轉做對數座標，冪曲線就會拉成直線。切換底數二或者底數十，斜率一樣唔變。如果轉試指數函數預設，只需要將 y 軸轉做對數，而 x 等於零喺取對數時亦會被定義域保護自動剔除。
    - **Subtitle (`zh-HK` / `en`)**:
-     > 切換底數 log₁₀ 與 log₂ 時斜率 n 不變，截距則為 log_base(k)（真數須 > 0）。 / Changing base preserves slope n while intercept equals log_base(k) (arguments > 0).
+     > 冪函數用雙對數（斜率不隨底數變）；指數 y=3·2ˣ 用半對數 `s5-exp-semilog`（log x 剔除 x≤0）。 / Power laws use log-log; exponential y=3·2ˣ uses semilog `s5-exp-semilog` (excluding x≤0 under log x).
 
 10. **Chapter `s9-constellation-routes`（知識地圖與四條溫習路線）**
-    - **Academic Text**: 透過四條跨課題路線（直線聯立、二次函數、圓方程切線、軌跡與四心），串聯核心必修幾何與代數工具。
+    - **Academic Text**: 透過四條跨課題路線（直線聯立、二次函數、圓方程切線、軌跡與四心），串聯核心必修幾何與代數工具，並支援點擊星圖節點直達各站及 15 題同步 DSE 小測。
     - **Display Text**: `R1 線與聯立 ｜ R2 二次與對數 ｜ R3 圓與交點 ｜ R4 軌跡與四心`
     - **Narration Script (`narrationZh`)**:
-      > 由一點出發，七個課題其實用同一套條件思想連成一線。去試下 DSE 小測實戰啦！
+      > 由一點出發，七個課題其實用同一套條件思想連成一線。去試下十五題 DSE 小測實戰，或者直接撳星圖節點重訪各站啦！
     - **TTS Input (`ttsInputZh`)**:
-      > 由一粒點出發，全部課題其實都用同一套幾何同代數條件連成一線。跟住可以打開 D S E 小測，實戰驗證一下！
+      > 由一粒點出發，全部課題其實都用同一套幾何同代數條件連成一線。跟住可以打開十五題 D S E 小測，或者直接點擊星圖節點跳去對應課題！
     - **Subtitle (`zh-HK` / `en`)**:
-      > 選擇 R1–R4 溫習路線並開啟「DSE 小測」，即時實戰跨課題題目。 / Pick R1–R4 study routes and open the synced DSE Quiz to test your mastery.
+      > 選擇 R1–R4 溫習路線、點擊星圖節點直達各站，或開啟 15 題同步「DSE 小測」。 / Pick R1–R4 study routes, click any constellation node to jump stations, or open the synced 15-question DSE Quiz.
 

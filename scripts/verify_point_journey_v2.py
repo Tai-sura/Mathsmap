@@ -8,6 +8,7 @@ Theatre Mode >= 68% clear canvas, WhatsApp 76px safe zone, and zero button trunc
 import http.server
 import json
 import os
+import re
 import socketserver
 import threading
 from pathlib import Path
@@ -124,6 +125,22 @@ def main():
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "08_desktop_s2_q.png"))
 
+                # 2b. Verify V2.2 S2 Two-Point Form & Perpendicular Through P1 (s2-twopoint) + AUD-V22-003 preset DOM sync
+                page.evaluate("() => window.__sim.goTo(2, 5)")
+                assert page.evaluate("() => window.__sim.applyPreset('s2-twopoint')") is True
+                assert page.locator("#controls .preset-row .seg[data-preset-id='s2-twopoint'].on").count() == 1, "Preset DOM .on missing after applyPreset"
+                pm_2pt = page.evaluate("() => window.__sim.getPlotMetrics()")
+                assert pm_2pt["equalAspect"] is True, f"[{browser_name}] S2 twopoint equalAspect fail: {pm_2pt}"
+                page.evaluate("() => window.__sim.dragPointWorld('P1', -2, -1)")
+                s2_2pt_st = page.evaluate("() => window.__sim.getState().st")
+                assert s2_2pt_st["x1"] == -2 and s2_2pt_st["y1"] == -1 and s2_2pt_st["activePreset"] is None, f"S2 P1 drag fail: {s2_2pt_st}"
+                assert page.locator("#controls .preset-row .seg.on").count() == 0, "AUD-V22-003 stale preset .seg.on remained after P1 drag!"
+                assert "P₁(-2,-1)" in page.text_content("#controls"), f"AUD-V22-003 S2 readout did not update: {page.text_content('#controls')}"
+                s2_2pt_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                assert "⊥ (P₁):" in s2_2pt_tele and "m =" in s2_2pt_tele, f"S2 twopoint telemetry missing perp/slope: {s2_2pt_tele}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "13_desktop_s2_twopoint.png"))
+
                 # 3. Verify Bug 3 Fix: s3 Garden PiP & a=0 linear guard
                 page.evaluate("() => window.__sim.goTo(3, 1)")
                 if browser_name == "chromium":
@@ -132,12 +149,36 @@ def main():
                 s3_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
                 assert "退化" in s3_tele or "Degenerate" in s3_tele, f"Bug 3 a=0 guard missing: {s3_tele}"
 
-                # 4. Verify Bug 6 Fix: s4 asymmetric family + P -> P'
+                # 4. Verify Bug 6 Fix & V2.2 S4 Cubic (AUD-V22-001) + P drag
                 page.evaluate("() => window.__sim.goTo(4, 1)")
                 s4_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
                 assert "P(" in s4_tele and "P′(" in s4_tele, f"Bug 6 P->P' missing: {s4_tele}"
+                assert page.evaluate("() => window.__sim.applyPreset('s4-cubic')") is True
+                s4_cub_st = page.evaluate("() => window.__sim.getState().st")
+                s4_cub_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                assert s4_cub_st["family"] == "cubic" and s4_cub_st["refX"] == 2, f"AUD-V22-001 s4-cubic state fail: {s4_cub_st}"
+                assert "P(2, 2)" in s4_cub_tele, f"AUD-V22-001 s4-cubic telemetry P(2, 2) missing: {s4_cub_tele}"
+                page.evaluate("() => window.__sim.dragPointWorld('P', -2, 0)")
+                s4_drag_st = page.evaluate("() => window.__sim.getState().st")
+                s4_drag_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                assert abs(s4_drag_st["refX"] + 2) < 1e-6 and s4_drag_st["activePreset"] is None, f"S4 drag P fail: {s4_drag_st}"
+                assert "P(-2, -2)" in s4_drag_tele, f"AUD-V22-001 s4 drag telemetry P(-2, -2) missing: {s4_drag_tele}"
+                assert page.locator("#controls .preset-row .seg.on").count() == 0, "AUD-V22-003 stale preset .seg.on remained after S4 P drag!"
 
-                # 5. Verify Bug 2 Fix: s6 true free drag (px !== 3) & BOTH angle bisectors
+                # 4b. Verify V2.2 S5 Exponential Semilog (s5-exp-semilog), panelR clearance (AUD-V22-002) & x=0 Domain Guard
+                page.evaluate("() => window.__sim.goTo(5, 0)")
+                assert page.evaluate("() => window.__sim.applyPreset('s5-exp-semilog')") is True
+                pm_s5 = page.evaluate("() => window.__sim.getPlotMetrics()")
+                assert pm_s5["area"]["x"] + pm_s5["area"]["w"] <= 1440 - 376, f"AUD-V22-002 S5 plot intrudes into panelR: {pm_s5['area']}"
+                s5_exp_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                assert "k=3, a=2" in s5_exp_tele, f"S5 exp semilog telemetry fail: {s5_exp_tele}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "14_desktop_s5_exp_semilog.png"))
+                page.locator("#controls .seg-group").nth(1).locator("button", has_text="log").click()
+                s5_guard_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                assert "(0, 3)" in s5_guard_tele and ("定義域保護" in s5_guard_tele or "Domain guard" in s5_guard_tele), f"S5 x=0 domain guard fail: {s5_guard_tele}"
+
+                # 5. Verify Bug 2 Fix & V2.2 S6 Parallel Locus: free drag, BOTH angle bisectors & parallel lines
                 page.evaluate("() => window.__sim.goTo(6, 0)")
                 page.evaluate("() => window.__sim.dragPointWorld('P', 1.0, 4.0)")
                 s6_st = page.evaluate("() => window.__sim.getState().st")
@@ -147,6 +188,12 @@ def main():
                 assert "y = x" in s6_tele and "y = −x" in s6_tele, f"Bug 2 second bisector missing: {s6_tele}"
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "03_desktop_s6_angle_bisectors.png"))
+                assert page.evaluate("() => window.__sim.applyPreset('s6-parallel')") is True
+                pm_par = page.evaluate("() => window.__sim.getPlotMetrics()")
+                s6_par_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                assert pm_par["equalAspect"] is True and "y = 4" in s6_par_tele and "y = 0" in s6_par_tele, f"S6 parallel locus fail: {s6_par_tele}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "15_desktop_s6_parallel_locus.png"))
 
                 # 6. Verify Bug 4 Fix: s7 r^2=0 point circle vs r^2<0 empty locus + drag syncs slider DOM
                 page.evaluate("() => window.__sim.goTo(7, 0)")
@@ -175,31 +222,62 @@ def main():
                 s8_eq = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
                 assert "等邊" in s8_eq or "Equilateral" in s8_eq, f"Bug 5 equilateral guard fail: {s8_eq}"
 
-                # Capture S9 Finale
+                # Capture S9 Finale & verify S9 constellation canvas click-to-jump
                 page.evaluate("() => window.__sim.goTo(9, 1)")
+                page.wait_for_timeout(80)
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "10_desktop_s9_finale.png"))
+                h3 = page.evaluate("() => window.__film.scenes[9]._handles[3]")
+                cbox = page.locator("#screen").bounding_box()
+                page.mouse.click(cbox["x"] + h3["x"], cbox["y"] + h3["y"])
+                page.wait_for_timeout(80)
+                assert page.evaluate("() => window.__sim.getState().sceneIdx") == 3, "S9 constellation node 3 click did not jump to S3!"
 
-                # 8. Verify MAT-030: Language toggle preserves points, scene, beat & updates <html lang>
+                # 8. Verify MAT-030 & Footer translation (AUD-R2-005): Language toggle preserves points, scene, beat & updates <html lang> + #footer-text
                 page.evaluate("() => window.__sim.goTo(8, 0)")
                 page.evaluate("() => window.__sim.applyPreset('s8-obtuse')")
                 pre_lang_state = page.evaluate("() => window.__sim.getState()")
+                footer_zh = page.text_content("#footer-text")
+                assert "原版基線保留於" in footer_zh, f"Footer zh text mismatch: {footer_zh}"
                 page.click("#btn-lang")
                 post_lang_state = page.evaluate("() => window.__sim.getState()")
                 html_lang = page.evaluate("() => document.documentElement.lang")
+                footer_en = page.text_content("#footer-text")
                 assert html_lang == "en", f"MAT-030 <html lang> not updated: {html_lang}"
+                assert "Original V1 baseline kept at" in footer_en, f"AUD-R2-005 footer not translated to EN: {footer_en}"
                 assert post_lang_state["sceneIdx"] == pre_lang_state["sceneIdx"]
                 assert post_lang_state["beatIdx"] == pre_lang_state["beatIdx"]
                 assert abs(post_lang_state["st"]["cx"] - pre_lang_state["st"]["cx"]) < 1e-6
                 page.click("#btn-lang")
                 assert page.evaluate("() => document.documentElement.lang") == "zh-HK"
+                assert "原版基線保留於" in page.text_content("#footer-text")
 
-                # 9. Verify SessionStateStack on Quiz open -> Escape restore & Quiz Jump -> beatIdx + preset + stackDepth === 0
+                # 8b. Verify Speed button cycling & Glossary F/NF filter + station jump
+                spd_seq = []
+                for _ in range(4):
+                    page.click("#btn-speed")
+                    spd_seq.append(page.evaluate("() => window.__sim.getState().speed"))
+                assert spd_seq == [1.5, 2, 0.5, 1], f"Speed button cycling fail: {spd_seq}"
+                assert page.text_content("#btn-speed").strip() == "1×"
+
+                page.click("#btn-glossary")
+                assert page.locator("#glossary-modal.open").count() == 1
+                all_rows = page.locator("#glossary-modal .paper-list .p-row").count()
+                page.locator("#glossary-modal button", has_text="基礎課程 (F)").click()
+                f_rows = page.locator("#glossary-modal .paper-list .p-row").count()
+                page.locator("#glossary-modal button", has_text="非基礎課程 (NF)").click()
+                nf_rows = page.locator("#glossary-modal .paper-list .p-row").count()
+                assert all_rows > f_rows > 0 and all_rows > nf_rows > 0, f"Glossary filter counts invalid: all={all_rows}, F={f_rows}, NF={nf_rows}"
+                page.locator("#glossary-modal .paper-list .p-row button.seg").first.click()
+                assert page.locator("#glossary-modal.open").count() == 0, "Glossary jump did not close modal!"
+
+                # 9. Verify SessionStateStack on Quiz open -> 15 dots -> Escape restore & Quiz Jump -> q3, q5, q9
                 page.evaluate("() => window.__sim.goTo(8, 0)")
                 page.evaluate("() => window.__sim.applyPreset('s8-obtuse')")
                 before_quiz = page.evaluate("() => window.__sim.getState()")
                 page.click("#btn-quiz")
                 assert page.locator("#quiz-modal.open").count() == 1
+                assert page.locator("#quiz-modal .q-dot").count() == 15, f"Expected 15 quiz dots, got {page.locator('#quiz-modal .q-dot').count()}"
                 assert page.locator("#quiz-modal .q-explain").count() == 0, "AUD-014 empty q-explain box visible!"
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "05_desktop_quiz_modal.png"))
@@ -210,7 +288,7 @@ def main():
 
                 # Test Quiz Jump q3 -> station 3, beat 2, s3-vertex (AUD-003)
                 page.click("#btn-quiz")
-                page.locator("#quiz-modal .q-dot", has_text="3").click()
+                page.locator("#quiz-modal .q-dot", has_text=re.compile(r"^3$")).click()
                 page.locator("#quiz-modal [data-quiz-action='jump']").click()
                 assert page.locator("#quiz-modal.open").count() == 0
                 j3 = page.evaluate("() => window.__sim.getState()")
@@ -218,10 +296,17 @@ def main():
 
                 # Test Quiz Jump q5 -> station 5, s5-loglog (AUD-003)
                 page.click("#btn-quiz")
-                page.locator("#quiz-modal .q-dot", has_text="5").click()
+                page.locator("#quiz-modal .q-dot", has_text=re.compile(r"^5$")).click()
                 page.locator("#quiz-modal [data-quiz-action='jump']").click()
                 j5 = page.evaluate("() => window.__sim.getState()")
                 assert j5["stackDepth"] == 0 and j5["sceneIdx"] == 5 and j5["st"]["sx"] == "log" and j5["st"]["sy"] == "log", f"AUD-003 q5 jump fail: {j5}"
+
+                # Test Quiz Jump q9 -> station 6, s6-parallel
+                page.click("#btn-quiz")
+                page.locator("#quiz-modal .q-dot", has_text=re.compile(r"^9$")).click()
+                page.locator("#quiz-modal [data-quiz-action='jump']").click()
+                j9 = page.evaluate("() => window.__sim.getState()")
+                assert j9["stackDepth"] == 0 and j9["sceneIdx"] == 6 and j9["st"]["mode"] == "parallel", f"q9 parallel jump fail: {j9}"
 
                 # 10. Verify Responsive Viewports Matrix + Landscape PiP + Mobile Theatre Mode + WhatsApp 76px Safe Zone
                 for vw, vh, tag in [
@@ -238,10 +323,12 @@ def main():
                         page.evaluate("() => window.__sim.goTo(3, 1)")
                         page.wait_for_timeout(100)
                         assert_layout_clean(page, f"{browser_name}-844x390_s3")
+                        stage_bot = page.evaluate("() => document.getElementById('stage').getBoundingClientRect().bottom")
+                        assert stage_bot <= 392, f"AUD-V22-007 844x390 stage crosses 390px fold: bottom={stage_bot}"
                         if browser_name == "chromium":
                             page.screenshot(path=str(SHOTS_DIR / "11_landscape_844_s3_garden.png"))
 
-                # Check Mobile 390x844 normal + Theatre Mode
+                # Check Mobile 390x844 normal + Theatre Mode (including visible #btn-speed)
                 page.set_viewport_size({"width": 390, "height": 844})
                 page.evaluate("() => window.__sim.goTo(3, 1)")
                 page.wait_for_timeout(120)
@@ -249,19 +336,29 @@ def main():
                     page.screenshot(path=str(SHOTS_DIR / "06_mobile_390_s3_garden.png"))
                 page.click("#btn-theatre")
                 page.wait_for_timeout(120)
+                assert page.locator("#btn-speed").is_visible(), f"[{browser_name}-390x844] #btn-speed hidden in Theatre!"
                 theatre_metrics = check_theatre_metrics(page, browser_name, "390x844")
+                assert_layout_clean(page, f"{browser_name}-390x844_theatre")
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "07_mobile_390_theatre.png"))
 
                 # Also verify 390x743 iframe Theatre Mode
                 page.set_viewport_size({"width": 390, "height": 743})
                 page.wait_for_timeout(120)
+                assert page.locator("#btn-speed").is_visible(), f"[{browser_name}-390x743] #btn-speed hidden in Theatre!"
                 check_theatre_metrics(page, browser_name, "390x743")
+                assert_layout_clean(page, f"{browser_name}-390x743_theatre")
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "12_mobile_390x743_theatre.png"))
                 page.keyboard.press("Escape")
 
-                # 11. Verify whitelisted Deep Link + Paused subtitle (AUD-004) + Teacher Mode spoiler hiding (AUD-011)
+                # 11. Verify whitelisted Deep Link + Paused subtitle (AUD-004) + Teacher Mode spoiler hiding (AUD-011) + AUD-V22-004 pure ?preset=
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.goto(f"{base_url}?lang=en&s=5&preset=s5-exp-semilog&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                assert page.locator('#controls .seg[data-preset-id="s5-exp-semilog"].on').count() == 1, "AUD-V22-004 pure ?preset= did not highlight active preset in #controls!"
+                assert "y = 3 · 2ˣ" in page.text_content("#mobile-telemetry"), f"AUD-V22-004 pure ?preset= left #mobile-telemetry stale: {page.text_content('#mobile-telemetry')}"
+
                 page.goto(f"{base_url}?lang=en&s=8&preset=s8-obtuse&paused=1&teacher=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 dl_state = page.evaluate("() => window.__sim.getState()")
@@ -271,6 +368,26 @@ def main():
                 page.evaluate("() => window.__sim.goTo(4, 1)")
                 s4_teacher = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
                 assert "Goal:" not in s4_teacher and "目標" not in s4_teacher, f"AUD-011 Goal leaked in Teacher Mode: {s4_teacher}"
+
+                # 11b. Verify localStorage persistence across reload & #btn-quiz-reset-progress
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.evaluate("() => { window.__sim.openQuiz(); window.__sim.answerQuiz(0); window.__sim.closeQuiz(true); }")
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                persisted = page.evaluate("() => window.__sim.getState()")
+                assert persisted["quizAnswers"][0] == 0, f"localStorage quizAnswers did not persist across reload: {persisted['quizAnswers']}"
+                assert persisted["mastery"]["s0"] != "unvisited", f"localStorage mastery did not persist: {persisted['mastery']}"
+                page.click("#btn-quiz")
+                page.click("#btn-quiz-reset-progress")
+                after_reset = page.evaluate("() => window.__sim.getState()")
+                assert all(a is None for a in after_reset["quizAnswers"]), f"Reset progress failed in memory: {after_reset['quizAnswers']}"
+                page.click("#btn-quiz-close")
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                post_reset_reload = page.evaluate("() => window.__sim.getState()")
+                assert post_reset_reload["quizAnswers"][0] is None, f"Reset progress did not clear localStorage: {post_reset_reload['quizAnswers']}"
 
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")

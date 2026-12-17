@@ -511,6 +511,34 @@ export function verticalLine(x0) {
   return buildLineObject(1, 0, -x0);
 }
 
+export function perpendicularThroughPoint(line, pt) {
+  const n = line ? Math.hypot(line.A, line.B) : 0;
+  if (
+    !line ||
+    line.valid === false ||
+    !Number.isFinite(n) ||
+    n < EPS ||
+    !Number.isFinite(line.C) ||
+    !pt ||
+    !Number.isFinite(pt.x) ||
+    !Number.isFinite(pt.y)
+  ) {
+    return {
+      valid: false,
+      reason: 'invalid_input',
+      A: 0,
+      B: 0,
+      C: 0,
+      slope: null,
+      yIntercept: null,
+      xIntercept: null,
+      isVertical: false,
+      isHorizontal: false,
+    };
+  }
+  return buildLineObject(line.B, -line.A, line.A * pt.y - line.B * pt.x);
+}
+
 export function classifyGeneralLines(L1, L2) {
   const n1 = L1 ? Math.hypot(L1.A, L1.B) : 0;
   const n2 = L2 ? Math.hypot(L2.A, L2.B) : 0;
@@ -892,8 +920,49 @@ export function validateLogPoint(x, y, base = 10, mode = 'semilog') {
   return { valid: true, u, v, reason: null };
 }
 
+export function analyzeLogDataset(datasetKind = 'power', base = 10, sx = 'lin', sy = 'lin') {
+  const kind = datasetKind === 'exp' ? 'exp' : 'power';
+  const lx = sx === 'log';
+  const ly = sy === 'log';
+  const logMode = lx && ly ? 'loglog' : ly ? 'semilog' : lx ? 'semilog_x' : 'linear';
+  const rawPts = kind === 'exp' ? [[0, 3], [1, 6], [2, 12], [3, 24]] : [[1, 2], [3, 18], [9, 162]];
+
+  const validPoints = [];
+  const invalidPoints = [];
+  for (const [x, y] of rawPts) {
+    const r = validateLogPoint(x, y, base, logMode);
+    if (r.valid) validPoints.push({ x, y, u: r.u, v: r.v });
+    else invalidPoints.push({ x, y, reason: r.reason });
+  }
+
+  const baseValid = Number.isFinite(base) && base > 0 && Math.abs(base - 1) > EPS;
+  const isLinearized = baseValid && (kind === 'exp' ? !lx && ly : lx && ly);
+  const lnB = baseValid ? Math.log(base) : NaN;
+  const expectedSlope = !baseValid
+    ? null
+    : kind === 'exp'
+      ? cleanZero(Math.log(2) / lnB)
+      : 2;
+  const expectedIntercept = !baseValid
+    ? null
+    : kind === 'exp'
+      ? cleanZero(Math.log(3) / lnB)
+      : cleanZero(Math.log(2) / lnB);
+
+  return {
+    datasetKind: kind,
+    base,
+    logMode,
+    validPoints,
+    invalidPoints,
+    isLinearized,
+    expectedSlope,
+    expectedIntercept,
+  };
+}
+
 /* ============================================================================
- * 7. Station 5: Locus Evaluation (Perpendicular Bisector, Circle, 2 Angle Bisectors)
+ * 7. Station 5: Locus Evaluation (Perpendicular Bisector, Circle, Parallel, 2 Angle Bisectors)
  * ============================================================================ */
 
 export function evaluateLocus(mode, P, cfg = {}) {
@@ -1051,6 +1120,46 @@ export function evaluateLocus(mode, P, cfg = {}) {
       d2,
       diff,
       onLocus: diff <= tol,
+    };
+  }
+
+  if (mode === 'parallel') {
+    const refLine = cfg?.L ?? { A: 0, B: 1, C: -2 };
+    const d = cfg?.d ?? 2;
+    const norm = refLine ? Math.hypot(refLine.A, refLine.B) : 0;
+    if (
+      !refLine ||
+      !Number.isFinite(refLine.A) ||
+      !Number.isFinite(refLine.B) ||
+      !Number.isFinite(refLine.C) ||
+      !Number.isFinite(d) ||
+      norm < EPS
+    ) {
+      return { valid: false, mode: 'parallel', reason: 'degenerate_reference_line' };
+    }
+    if (d <= 0) {
+      return { valid: false, mode: 'parallel', reason: 'nonpositive_distance' };
+    }
+
+    const dist = Math.abs(refLine.A * P.x + refLine.B * P.y + refLine.C) / norm;
+    const diff = Math.abs(dist - d);
+    const L1 = buildLineObject(refLine.A, refLine.B, refLine.C - d * norm);
+    const L2 = buildLineObject(refLine.A, refLine.B, refLine.C + d * norm);
+    const fmtLineLabel = (L) =>
+      L.isVertical ? formatSlopeIntercept(null, null, { x0: L.xIntercept }) : formatSlopeIntercept(L.slope, L.yIntercept);
+
+    return {
+      valid: true,
+      mode: 'parallel',
+      d,
+      dist,
+      diff,
+      onLocus: diff <= tol,
+      refLine: { A: refLine.A, B: refLine.B, C: refLine.C },
+      lines: [
+        { A: L1.A, B: L1.B, C: L1.C, label: fmtLineLabel(L1) },
+        { A: L2.A, B: L2.B, C: L2.C, label: fmtLineLabel(L2) },
+      ],
     };
   }
 

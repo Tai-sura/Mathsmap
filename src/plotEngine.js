@@ -99,7 +99,8 @@ export function txt(c, s, x, y, o = {}) {
     c.shadowColor = o.glow;
     c.shadowBlur = 12;
   }
-  c.fillText(s, x, y);
+  if (o.maxWidth) c.fillText(s, x, y, o.maxWidth);
+  else c.fillText(s, x, y);
   c.restore();
 }
 
@@ -126,6 +127,7 @@ export function panel(c, x, y, lines, opt = {}) {
       color: l.color || PAL.white,
       bold: l.bold,
       mono: l.mono,
+      maxWidth: bw - pad * 2,
     });
   });
   c.restore();
@@ -195,7 +197,7 @@ export class Plot {
     let a = opt.area || {
       x: leftPad,
       y: topPad,
-      w: W - leftPad - (compact ? 22 : opt.reserveRight ? opt.reserveRight + 34 : 74),
+      w: W - leftPad - (compact ? 22 : opt.reserveRight ? Math.max(opt.reserveRight + 34, 392) : 74),
       h: H - topPad - bottomPad,
     };
     const maxAvailH = Math.max(80, H - a.y - 36);

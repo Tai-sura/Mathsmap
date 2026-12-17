@@ -18,6 +18,7 @@ import {
   lineGeneralFromPoints,
   lineGeneralFromSlopeIntercept,
   verticalLine,
+  perpendicularThroughPoint,
   classifyGeneralLines,
   analyzeGarden,
   analyzeParabola,
@@ -27,6 +28,7 @@ import {
   transformPoint,
   seqOrderTransforms,
   validateLogPoint,
+  analyzeLogDataset,
   evaluateLocus,
   analyzeGeneralCircle,
   intersectCircleGeneralLine,
@@ -781,7 +783,7 @@ defineTest('MAT-029', 'checkAspectEqual equal-aspect sx === sy enforcement', () 
 
 // MAT-030: Cross-module SSOT consistency with QUIZ_BANK in mathmapBridge.js
 defineTest('MAT-030', 'SSOT engine answers QUIZ_BANK items consistently without hardcoding', () => {
-  assert.equal(QUIZ_BANK.length, 11);
+  assert.equal(QUIZ_BANK.length, 15);
 
   // Q1: 2x - y + 3 = 0 perp to x + 2y - 4 = 0
   const q1 = classifyGeneralLines({ A: 2, B: -1, C: 3 }, { A: 1, B: 2, C: -4 });
@@ -824,6 +826,92 @@ defineTest('MAT-031', 'formatGeneralCircle formats k=1 and k=2 equations cleanly
   assert.equal(formatGeneralCircle(1, 0, -4, 4), 'x² + y² − 4y + 4 = 0');
 });
 
+// MAT-032: perpendicularThroughPoint oblique, horizontal, vertical & invalid guards
+defineTest('MAT-032', 'perpendicularThroughPoint handles oblique, horizontal, vertical lines cleanly', () => {
+  const ob = perpendicularThroughPoint({ A: 2, B: -1, C: 3, valid: true }, { x: 1, y: 5 });
+  assert.equal(ob.valid, true);
+  assert.equal(classifyGeneralLines({ A: 2, B: -1, C: 3 }, ob).perpendicular, true);
+  approx(ob.A * 1 + ob.B * 5 + ob.C, 0);
+
+  const hv = perpendicularThroughPoint({ A: 0, B: 1, C: -2, valid: true }, { x: 3, y: 4 });
+  assert.equal(hv.isVertical, true);
+  approx(hv.xIntercept, 3);
+
+  const vv = perpendicularThroughPoint({ A: 1, B: 0, C: -3, valid: true }, { x: 3, y: 4 });
+  assert.equal(vv.isHorizontal, true);
+  approx(vv.yIntercept, 4);
+
+  const inv = perpendicularThroughPoint({ A: 0, B: 0, C: 1 }, { x: 0, y: 0 });
+  assert.equal(inv.valid, false);
+});
+
+// MAT-033: evaluateLocus('parallel', ...) pair of parallel lines & non-positive distance guard
+defineTest('MAT-033', 'evaluateLocus parallel produces pair of equidistant parallel lines and rejects d<=0', () => {
+  const bad = evaluateLocus('parallel', { x: 2, y: 4 }, { L: { A: 0, B: 1, C: -2 }, d: 0 });
+  assert.equal(bad.valid, false);
+  assert.equal(bad.reason, 'nonpositive_distance');
+
+  const onUpper = evaluateLocus('parallel', { x: 1, y: 4 }, { L: { A: 0, B: 1, C: -2 }, d: 2, tol: 0.1 });
+  assert.equal(onUpper.valid, true);
+  assert.equal(onUpper.lines.length, 2);
+  assert.equal(onUpper.onLocus, true);
+  approx(onUpper.dist, 2);
+
+  const labels = onUpper.lines.map((l) => l.label).sort();
+  assert.deepEqual(labels, ['y = 0', 'y = 4']);
+
+  const onLower = evaluateLocus('parallel', { x: 5, y: 0 }, { L: { A: 0, B: 1, C: -2 }, d: 2, tol: 0.1 });
+  assert.equal(onLower.onLocus, true);
+});
+
+// MAT-034: analyzeLogDataset power vs exponential & x=0 guard on log-log
+defineTest('MAT-034', 'analyzeLogDataset verifies semi-log vs log-log linearization and x=0 domain guard', () => {
+  const expSemi = analyzeLogDataset('exp', 10, 'lin', 'log');
+  assert.equal(expSemi.isLinearized, true);
+  assert.equal(expSemi.validPoints.length, 4);
+  assert.equal(expSemi.invalidPoints.length, 0);
+  approx(expSemi.expectedSlope, Math.log10(2), 1e-12);
+  approx(expSemi.expectedIntercept, Math.log10(3), 1e-12);
+
+  const expLogLog = analyzeLogDataset('exp', 10, 'log', 'log');
+  assert.equal(expLogLog.isLinearized, false);
+  assert.equal(expLogLog.validPoints.length, 3);
+  assert.equal(expLogLog.invalidPoints.length, 1);
+  assert.equal(expLogLog.invalidPoints[0].x, 0);
+  assert.equal(expLogLog.invalidPoints[0].reason, 'nonpositive_x');
+
+  const powBase2 = analyzeLogDataset('power', 2, 'log', 'log');
+  assert.equal(powBase2.isLinearized, true);
+  approx(powBase2.expectedSlope, 2, 1e-12);
+  approx(powBase2.expectedIntercept, 1, 1e-12);
+});
+
+// MAT-035: SSOT verification for new HKDSE Quiz questions q12-q15
+defineTest('MAT-035', 'SSOT engine verifies HKDSE quiz items q12-q15 without hardcoding', () => {
+  // Q12: 60x = 200 + 100x => x = -5 < 0 (negative algebraic only)
+  const q12 = solvePlans(60, 200, 100, 5);
+  assert.equal(q12.intersection.classification, 'negative_algebraic_only');
+  approx(q12.intersection.x, -5);
+
+  // Q13: y = 3 * 2^x on log10 y vs x
+  const q13 = analyzeLogDataset('exp', 10, 'lin', 'log');
+  assert.equal(q13.isLinearized, true);
+  approx(q13.expectedSlope, Math.log10(2));
+  approx(q13.expectedIntercept, Math.log10(3));
+
+  // Q14: distance 2 from y = 2
+  const q14 = evaluateLocus('parallel', { x: 0, y: 0 }, { L: { A: 0, B: 1, C: -2 }, d: 2, tol: 1e-9 });
+  assert.equal(q14.onLocus, true);
+  assert.equal(q14.lines.length, 2);
+
+  // Q15: x^2 + y^2 = 25 tangent to x = 5 at (5, 0)
+  const q15 = intersectCircleGeneralLine({ h: 0, k: 0, r: 5 }, verticalLine(5));
+  assert.equal(q15.relation, 'tangent');
+  assert.equal(q15.points.length, 1);
+  approx(q15.points[0].x, 5);
+  approx(q15.points[0].y, 0);
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -838,4 +926,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 31 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 35 ? 0 : 1);

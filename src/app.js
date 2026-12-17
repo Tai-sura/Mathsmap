@@ -8,7 +8,7 @@ import * as M from './mathEngine.js';
 import { PAL, stick } from './plotEngine.js';
 import { SCENES } from './scenes.js';
 import { GLOSSARY, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from './mathmapBridge.js';
-import { MASTERY_RANK, SessionStateStack, buildDeepLink, parseDeepLink, upgradeMastery } from './stateManager.js';
+import { MASTERY_RANK, SessionStateStack, buildDeepLink, clearProgress, loadProgress, parseDeepLink, saveProgress, upgradeMastery } from './stateManager.js';
 import { TourAudioEngine } from './tourAudioEngine.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +26,7 @@ export function initApp() {
   const stampsEl = $('stamps');
   const sceneInfoEl = $('sceneinfo');
   const playBtn = $('btn-play');
+  const speedBtn = $('btn-speed');
   const errEl = $('err');
   const telemetryBarEl = $('mobile-telemetry');
   const telemetryToggleBtn = $('btn-telemetry-toggle');
@@ -53,6 +54,7 @@ export function initApp() {
     durOverride: 0,
     goalDone: false,
     clock: 0,
+    speed: 1,
     playing: true,
     finished: false,
     sceneGap: 0,
@@ -60,6 +62,7 @@ export function initApp() {
     teacherMode: false,
     theatreMode: false,
     mobileDrawerOpen: false,
+    glossaryFilter: 'all',
     mastery: {},
     quizIndex: 0,
     quizAnswers: Array(QUIZ_BANK.length).fill(null),
@@ -95,6 +98,7 @@ export function initApp() {
     if (canvas.width !== cw || canvas.height !== ch) {
       canvas.width = cw;
       canvas.height = ch;
+      if (E.sc && E.st) draw();
     }
   }
 
@@ -133,6 +137,17 @@ export function initApp() {
     $('btn-quiz').textContent = tUi('quizBtn');
     $('btn-reset').textContent = tUi('resetBtn');
     $('btn-share').textContent = tUi('shareBtn');
+    if (speedBtn) {
+      speedBtn.textContent = `${E.speed}×`;
+      speedBtn.title = tUi('speedLabel');
+      speedBtn.setAttribute('aria-label', tUi('speedLabel'));
+    }
+    const resetProgBtn = $('btn-quiz-reset-progress');
+    if (resetProgBtn) resetProgBtn.textContent = tUi('resetProgressBtn');
+    const footEl = $('footer-text');
+    if (footEl) {
+      footEl.innerHTML = `${tUi('footerHtmlPrefix')}<a href="./一個點嘅旅程.html" style="color:var(--cyan)">${tUi('footerBaselineLink')}</a>${tUi('footerSuffix')}`;
+    }
     if (audioStatusEl) audioStatusEl.textContent = tUi('audioSilentLabel');
     if (telemetryToggleBtn) {
       telemetryToggleBtn.textContent = E.mobileDrawerOpen ? tUi('mobileDrawerClose') : tUi('mobileDrawerOpen');
@@ -190,7 +205,10 @@ export function initApp() {
     E.tweens = [];
     E.drag = null;
     E.playing = !E.teacherMode;
-    if (!resetMastery) upgradeMastery(E.mastery, E.sc.id, 'visited');
+    if (!resetMastery) {
+      upgradeMastery(E.mastery, E.sc.id, 'visited');
+      saveProgress(E.mastery, E.quizAnswers);
+    }
     updateChrome();
     enterBeat(0);
     updatePlayBtn();
@@ -231,6 +249,7 @@ export function initApp() {
       return;
     }
     upgradeMastery(E.mastery, sc.id, 'understood');
+    saveProgress(E.mastery, E.quizAnswers);
     updateStamps();
     if (E.sceneIdx < SCENES.length - 1) {
       E.sceneGap = 0.7;
@@ -259,6 +278,7 @@ export function initApp() {
     E.st.mood = 'happy';
     E.tweens = [];
     upgradeMastery(E.mastery, E.sc.id, 'understood');
+    saveProgress(E.mastery, E.quizAnswers);
     updateStamps();
     clearFeedback();
     buildControls();
@@ -273,19 +293,20 @@ export function initApp() {
 
   function update(rawDt, clampedDt) {
     E.clock += clampedDt;
+    const sp = E.speed || 1;
     if (E.sceneGap > 0) {
       if (E.playing) {
-        E.sceneGap -= rawDt;
+        E.sceneGap -= rawDt * sp;
         if (E.sceneGap <= 0) startScene(E.sceneIdx + 1);
       }
       return;
     }
     if (!E.st) return;
-    E.subT += rawDt;
+    E.subT += rawDt * sp;
     if (!E.playing) return;
     for (let i = E.tweens.length - 1; i >= 0; i--) {
       const tw = E.tweens[i];
-      tw.t += rawDt;
+      tw.t += rawDt * sp;
       const k = Math.min(1, tw.t / tw.d);
       const ease = 1 - Math.pow(1 - k, 3);
       E.st[tw.k] = tw.a + (tw.b - tw.a) * ease;
@@ -298,11 +319,16 @@ export function initApp() {
     if (E.teacherMode) return; // Teacher Mode never auto-advances beats unexpectedly
     const b = E.sc.beats[E.beatIdx];
     const dur = E.durOverride || (b && b.dur) || 4;
-    E.t += rawDt;
+    E.t += rawDt * sp;
     if (E.t >= dur) advance();
   }
 
   function updateTelemetryBar() {
+    if (controlsEl && E.st) {
+      controlsEl.querySelectorAll('.preset-row .seg[data-preset-id]').forEach((btn) => {
+        btn.classList.toggle('on', btn.dataset.presetId === E.st.activePreset);
+      });
+    }
     if (!telemetryBarEl || !E.sc || !E.st) return;
     const lines = typeof E.sc.getTelemetry === 'function' ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode }) : [];
     telemetryBarEl.innerHTML = '';
@@ -629,6 +655,7 @@ export function initApp() {
             upgradeMastery(E.mastery, targetScene.id, i === item.ans ? 'mastered' : 'applied');
             updateStamps();
           }
+          saveProgress(E.mastery, E.quizAnswers);
           renderQuizModal();
         }
       };
@@ -734,17 +761,56 @@ export function initApp() {
     pTitle.className = 'p-heading';
     pTitle.textContent = tUi('pastPaperTitle');
 
-    const pList = document.createElement('div');
-    pList.className = 'paper-list';
-    PAST_PAPER_SLOTS.forEach((slot) => {
-      const row = document.createElement('div');
-      row.className = 'p-row';
-      const types = E.lang === 'en' ? slot.typesEn : slot.typesZh;
-      row.innerHTML = `<div class="p-head"><strong>${slot.id.toUpperCase()}</strong> <span>${slot.paperTags.join(' · ')}</span></div><div class="p-types">${types}</div><div class="p-refs">${slot.verifiedRefs}</div>`;
-      pList.append(row);
+    const filterRow = document.createElement('div');
+    filterRow.className = 'seg-group';
+    [
+      ['all', tUi('filterAll')],
+      ['F', tUi('filterF')],
+      ['NF', tUi('filterNF')],
+    ].forEach(([key, label]) => {
+      const fb = document.createElement('button');
+      fb.className = 'seg' + (E.glossaryFilter === key ? ' on' : '');
+      fb.dataset.filter = key;
+      fb.textContent = label;
+      fb.onclick = () => {
+        E.glossaryFilter = key;
+        renderGlossaryModal();
+      };
+      filterRow.append(fb);
     });
 
-    body.append(gGrid, pTitle, pList);
+    const pList = document.createElement('div');
+    pList.className = 'paper-list';
+    PAST_PAPER_SLOTS
+      .filter((slot) => E.glossaryFilter === 'all' || slot.level === E.glossaryFilter)
+      .forEach((slot) => {
+        const row = document.createElement('div');
+        row.className = 'p-row';
+        const types = E.lang === 'en' ? slot.typesEn : slot.typesZh;
+        const head = document.createElement('div');
+        head.className = 'p-head';
+        const titleSpan = document.createElement('span');
+        titleSpan.innerHTML = `<strong>${slot.id.toUpperCase()}</strong> · ${slot.paperTags.join(' · ')}`;
+        const goBtn = document.createElement('button');
+        goBtn.className = 'seg';
+        goBtn.textContent = tUi('jumpStationShort');
+        goBtn.onclick = () => {
+          closeGlossaryModal();
+          startScene(slot.stationIdx);
+          draw();
+        };
+        head.append(titleSpan, goBtn);
+        const typeEl = document.createElement('div');
+        typeEl.className = 'p-types';
+        typeEl.textContent = types;
+        const refEl = document.createElement('div');
+        refEl.className = 'p-refs';
+        refEl.textContent = slot.verifiedRefs;
+        row.append(head, typeEl, refEl);
+        pList.append(row);
+      });
+
+    body.append(gGrid, pTitle, filterRow, pList);
   }
 
   /* ---------- Pointer Events with setPointerCapture ---------- */
@@ -760,6 +826,12 @@ export function initApp() {
     const q = pos(e);
     const h = E.sc.hit(q.x, q.y);
     if (h) {
+      if (h.action === 'goto' && h.stationIdx != null) {
+        startScene(h.stationIdx);
+        draw();
+        e.preventDefault();
+        return;
+      }
       E.drag = h.id;
       try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
       e.preventDefault();
@@ -772,7 +844,8 @@ export function initApp() {
       api.explore();
       checkGoal();
     } else if (E.sc && E.sc.hit) {
-      canvas.style.cursor = E.sc.hit(q.x, q.y) ? 'grab' : 'default';
+      const h = E.sc.hit(q.x, q.y);
+      canvas.style.cursor = h ? (h.action === 'goto' ? 'pointer' : 'grab') : 'default';
     }
   });
   function endDrag() {
@@ -812,7 +885,7 @@ export function initApp() {
   }
 
   function frame(now) {
-    const { rawDt, dt } = audioEngine.stepClocks(now, { playing: true });
+    const { rawDt, dt } = audioEngine.stepClocks(now, { playing: true, speed: E.speed });
     try {
       update(rawDt, dt);
     } catch (err) {
@@ -822,12 +895,40 @@ export function initApp() {
     requestAnimationFrame(frame);
   }
 
+  function setSpeed(next) {
+    const allowed = [0.5, 1, 1.5, 2];
+    const clean = allowed.includes(next) ? next : 1;
+    E.speed = clean;
+    if (audioEngine.audio) {
+      try { audioEngine.audio.playbackRate = clean; } catch (_) {}
+    }
+    syncHtmlLang();
+  }
+
+  function resetProgress() {
+    clearProgress();
+    SCENES.forEach((sc) => { E.mastery[sc.id] = 'unvisited'; });
+    E.quizAnswers = Array(QUIZ_BANK.length).fill(null);
+    E.quizRevealed = Array(QUIZ_BANK.length).fill(false);
+    if (E.sc) upgradeMastery(E.mastery, E.sc.id, 'visited');
+    updateStamps();
+    if (quizModal.classList.contains('open')) renderQuizModal();
+    setFeedback(tUi('resetProgressDone'), 'good');
+  }
+
   /* ---------- Wire Top & Bottom Buttons ---------- */
   playBtn.addEventListener('click', () => {
     if (E.finished) { startScene(0); return; }
     E.playing = !E.playing;
     updatePlayBtn();
   });
+  if (speedBtn) {
+    speedBtn.addEventListener('click', () => {
+      const order = [0.5, 1, 1.5, 2];
+      const idx = order.indexOf(E.speed);
+      setSpeed(order[(idx + 1) % order.length]);
+    });
+  }
   $('btn-prev-scene').addEventListener('click', () => startScene(E.sceneIdx - 1));
   $('btn-next-scene').addEventListener('click', () => startScene(E.sceneIdx + 1));
   $('btn-prev-beat').addEventListener('click', () => stepBeat(-1));
@@ -840,6 +941,8 @@ export function initApp() {
   $('btn-teacher').addEventListener('click', () => toggleTeacher());
   $('btn-quiz').addEventListener('click', () => openQuizModal());
   $('btn-quiz-close').addEventListener('click', () => closeQuizModal({ restore: true }));
+  const resetProgBtn = $('btn-quiz-reset-progress');
+  if (resetProgBtn) resetProgBtn.addEventListener('click', () => resetProgress());
   $('btn-glossary').addEventListener('click', () => openGlossaryModal());
   $('btn-glossary-close').addEventListener('click', () => closeGlossaryModal());
   $('btn-reset').addEventListener('click', () => startScene(E.sceneIdx));
@@ -886,22 +989,37 @@ export function initApp() {
     else if (e.code === 'ArrowLeft') stepBeat(-1);
   });
 
-  /* ---------- Bootstrap + Whitelisted Deep Link ---------- */
+  /* ---------- Bootstrap + Saved Progress + Whitelisted Deep Link ---------- */
   resize();
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
   window.addEventListener('resize', resize);
+
+  const saved = loadProgress(SCENES.map((s) => s.id), QUIZ_BANK.length);
+  if (saved) {
+    Object.assign(E.mastery, saved.mastery);
+    E.quizAnswers = saved.quizAnswers;
+  }
 
   const link = parseDeepLink(location.search, location.hash, SCENES.length);
   if (link.lang) E.lang = link.lang;
   syncHtmlLang();
   startScene(link.sceneIdx != null ? link.sceneIdx : 0);
   if (link.beatIdx != null) jumpToBeat(link.beatIdx);
+  let appliedDeepLink = false;
   if (link.preset && E.sc.presets) {
     const pr = E.sc.presets.find((p) => p.id === link.preset);
-    if (pr) { Object.assign(E.st, pr.vals); E.st.activePreset = pr.id; }
+    if (pr) {
+      Object.assign(E.st, pr.vals);
+      E.st.activePreset = pr.id;
+      appliedDeepLink = true;
+    }
   }
   if (Object.keys(link.stateOverrides).length > 0) {
     Object.assign(E.st, link.stateOverrides);
+    if (!link.preset) E.st.activePreset = null;
+    appliedDeepLink = true;
+  }
+  if (appliedDeepLink) {
     buildControls();
     updateTelemetryBar();
   }
@@ -923,7 +1041,9 @@ export function initApp() {
       teacherMode: E.teacherMode,
       theatreMode: E.theatreMode,
       playing: E.playing,
+      speed: E.speed,
       mastery: { ...E.mastery },
+      quizAnswers: [...E.quizAnswers],
       stackDepth: stack.stack.length,
     }),
     getPlotMetrics: () => {
@@ -940,10 +1060,13 @@ export function initApp() {
     },
     getTelemetry: () => (E.sc && typeof E.sc.getTelemetry === 'function' ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode }) : []),
     setLanguage: (l) => setLanguage(l),
+    setSpeed: (s) => setSpeed(s),
+    resetProgress: () => resetProgress(),
     goTo: (si, bi = 0, overrides = null) => {
       startScene(si);
       if (bi) jumpToBeat(bi);
       if (overrides && typeof overrides === 'object') {
+        if (!('activePreset' in overrides)) E.st.activePreset = null;
         Object.assign(E.st, overrides);
         buildControls();
         updateTelemetryBar();
@@ -977,6 +1100,7 @@ export function initApp() {
     answerQuiz: (idx) => {
       E.quizAnswers[E.quizIndex] = idx;
       E.quizRevealed[E.quizIndex] = true;
+      saveProgress(E.mastery, E.quizAnswers);
       renderQuizModal();
     },
   };
