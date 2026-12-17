@@ -5,11 +5,13 @@
  * Mobile Theatre Mode, and Teacher Mode.
  */
 import * as M from './mathEngine.js';
-import { PAL, stick } from './plotEngine.js';
+import { PAL } from './plotEngine.js';
 import { SCENES } from './scenes.js';
 import { GLOSSARY, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from './mathmapBridge.js';
 import { MASTERY_RANK, SessionStateStack, buildDeepLink, clearProgress, loadProgress, parseDeepLink, saveProgress, upgradeMastery } from './stateManager.js';
 import { TourAudioEngine } from './tourAudioEngine.js';
+import { TutorController } from './tutorEngine.js';
+import { resolveTutorCue } from './tutorCues.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -31,10 +33,12 @@ export function initApp() {
   const telemetryBarEl = $('mobile-telemetry');
   const telemetryToggleBtn = $('btn-telemetry-toggle');
   const voiceBtn = $('btn-voice');
+  const tutorBtn = $('btn-tutor');
   const shareModal = $('share-modal');
 
   const stack = new SessionStateStack();
   const audioEngine = new TourAudioEngine();
+  const tutor = new TutorController();
 
   let VW = 0;
   let VH = 0;
@@ -62,6 +66,9 @@ export function initApp() {
     drag: null,
     teacherMode: false,
     theatreMode: false,
+    tutorEnabled: true,
+    hoverNode: null,
+    pointerPos: null,
     voiceOn: false,
     mobileDrawerOpen: false,
     glossaryFilter: 'all',
@@ -150,6 +157,11 @@ export function initApp() {
       voiceBtn.classList.toggle('on', E.voiceOn);
       voiceBtn.setAttribute('aria-pressed', E.voiceOn ? 'true' : 'false');
     }
+    if (tutorBtn) {
+      tutorBtn.textContent = E.tutorEnabled ? tUi('tutorOn') : tUi('tutorOff');
+      tutorBtn.classList.toggle('on', E.tutorEnabled);
+      tutorBtn.setAttribute('aria-pressed', E.tutorEnabled ? 'true' : 'false');
+    }
     $('btn-glossary').textContent = tUi('glossaryBtn');
     $('btn-quiz').textContent = tUi('quizBtn');
     $('btn-reset').textContent = tUi('resetBtn');
@@ -200,6 +212,7 @@ export function initApp() {
     E.tweens = [];
     E.goalDone = false;
     E.drag = null;
+    tutor.resetBubble();
     const b = E.sc.beats[j];
     E.waiting = Boolean(b.wait) && !E.teacherMode;
     applySets(b.set || {}, b);
@@ -221,6 +234,8 @@ export function initApp() {
     E.finished = false;
     E.tweens = [];
     E.drag = null;
+    E.hoverNode = null;
+    tutor.resetScene();
     E.playing = !E.teacherMode;
     if (!resetMastery) {
       upgradeMastery(E.mastery, E.sc.id, 'visited');
@@ -290,6 +305,7 @@ export function initApp() {
   function completeInteraction(it) {
     E.waiting = false;
     E.goalDone = true;
+    tutor.triggerEureka(2.8);
     setSubtitle(it.doneSay || '');
     speakNow();
     E.t = 0;
@@ -312,6 +328,7 @@ export function initApp() {
 
   function update(rawDt, clampedDt) {
     E.clock += clampedDt;
+    tutor.step(clampedDt, { speaking: audioEngine.isSpeaking() });
     const sp = E.speed || 1;
     if (E.sceneGap > 0) {
       if (E.playing) {
@@ -557,7 +574,10 @@ export function initApp() {
     const next = typeof force === 'boolean' ? force : !E.theatreMode;
     E.theatreMode = next;
     document.body.classList.toggle('theatre-mode', next);
-    if (next) E.mobileDrawerOpen = false;
+    if (next) {
+      E.mobileDrawerOpen = false;
+      tutor.resetBubble();
+    }
     $('drawer-panel').classList.toggle('open', E.mobileDrawerOpen);
     syncHtmlLang();
     requestAnimationFrame(resize);
@@ -593,6 +613,14 @@ export function initApp() {
     if (next) speakNow();
     else audioEngine.stopSpeech();
     syncHtmlLang();
+  }
+
+  function toggleTutor(force) {
+    const next = typeof force === 'boolean' ? force : !E.tutorEnabled;
+    E.tutorEnabled = next;
+    if (!next) tutor.resetBubble();
+    syncHtmlLang();
+    draw();
   }
 
   /* ---------- Modals (Quiz + Glossary + Share) with SessionStateStack ---------- */
@@ -969,6 +997,7 @@ export function initApp() {
       lang: E.lang,
       teacher: Boolean(opts.teacher),
       theatre: Boolean(opts.theatre),
+      tutor: E.tutorEnabled,
       paused: Boolean(opts.paused),
       speed: E.speed,
       st: E.st,
@@ -1177,8 +1206,24 @@ export function initApp() {
     };
   }
   canvas.addEventListener('pointerdown', (e) => {
-    if (!E.sc || !E.sc.hit) return;
     const q = pos(e);
+    E.pointerPos = q;
+    if (E.tutorEnabled && !E.theatreMode) {
+      const th = tutor.hit(q.x, q.y);
+      if (th === 'close') {
+        tutor.resetBubble();
+        draw();
+        e.preventDefault();
+        return;
+      }
+      if (th === 'tutor' || th === 'bubble') {
+        tutor.cycleBubble(E.teacherMode);
+        draw();
+        e.preventDefault();
+        return;
+      }
+    }
+    if (!E.sc || !E.sc.hit) return;
     const h = E.sc.hit(q.x, q.y);
     if (h) {
       if (h.action === 'goto' && h.stationIdx != null) {
@@ -1194,14 +1239,22 @@ export function initApp() {
   });
   canvas.addEventListener('pointermove', (e) => {
     const q = pos(e);
+    E.pointerPos = q;
     if (E.drag && E.sc && E.sc.drag) {
+      E.hoverNode = null;
       E.sc.drag(E.drag, q.x, q.y);
       api.explore();
       checkGoal();
-    } else if (E.sc && E.sc.hit) {
-      const h = E.sc.hit(q.x, q.y);
-      canvas.style.cursor = h ? (h.action === 'goto' ? 'pointer' : 'grab') : 'default';
+    } else {
+      const th = (E.tutorEnabled && !E.theatreMode) ? tutor.hit(q.x, q.y) : null;
+      const h = (E.sc && E.sc.hit) ? E.sc.hit(q.x, q.y) : null;
+      E.hoverNode = (h && h.action === 'goto' && h.stationIdx != null) ? h.stationIdx : null;
+      canvas.style.cursor = th ? 'pointer' : (h ? (h.action === 'goto' ? 'pointer' : 'grab') : 'default');
     }
+  });
+  canvas.addEventListener('pointerleave', () => {
+    E.pointerPos = null;
+    E.hoverNode = null;
   });
   function endDrag() {
     if (E.drag) {
@@ -1224,11 +1277,35 @@ export function initApp() {
       showErr(err);
     }
     try {
-      const compact = VW < 860;
-      const sx = compact ? 24 : 42;
-      const sy = VH - (compact ? 64 : 88);
-      stick(ctx, sx, sy, compact ? 0.62 : 0.88, E.st.mood || 'idle', E.clock);
-    } catch (_) {}
+      if (E.tutorEnabled && E.sc && E.st) {
+        const handles = Array.isArray(E.sc._handles) ? E.sc._handles : [];
+        const cue = resolveTutorCue(E.sc.id, E.st, E.lang, E.sc._p || null, {
+          handles,
+          hoverNode: E.hoverNode,
+        });
+        tutor.render(ctx, {
+          W: VW,
+          H: VH,
+          time: E.clock,
+          lang: E.lang,
+          cue,
+          handles,
+          dragPos: E.drag ? E.pointerPos : null,
+          teacherMode: E.teacherMode,
+          theatreMode: E.theatreMode,
+          reducedMotion: reducedMotion(),
+          ui: {
+            tutorTapHint: tUi('tutorTapHint'),
+            tutorTrapBadge: tUi('tutorTrapBadge'),
+            tutorTeacherTitle: tUi('tutorTeacherTitle'),
+            tutorNextTip: tUi('tutorNextTip'),
+            tutorCloseTip: tUi('tutorCloseTip'),
+          },
+        });
+      }
+    } catch (err) {
+      showErr(err);
+    }
     const full = E.subFull || '';
     if (reducedMotion() || !E.playing || E.teacherMode || E.subT >= 90) {
       if (subEl) subEl.textContent = full;
@@ -1297,6 +1374,7 @@ export function initApp() {
   $('btn-replay').addEventListener('click', () => startScene(E.sceneIdx));
 
   if (voiceBtn) voiceBtn.addEventListener('click', () => toggleVoice());
+  if (tutorBtn) tutorBtn.addEventListener('click', () => toggleTutor());
   $('btn-lang').addEventListener('click', () => setLanguage(E.lang === 'zh' ? 'en' : 'zh'));
   $('btn-theatre').addEventListener('click', () => toggleTheatre());
   $('btn-theatre-exit').addEventListener('click', () => toggleTheatre(false));
@@ -1333,6 +1411,7 @@ export function initApp() {
       if (glossaryModal.classList.contains('open')) { closeGlossaryModal(); return; }
       if (E.voiceOn) audioEngine.stopSpeech();
       if (E.theatreMode) { toggleTheatre(false); return; }
+      if (tutor.isBubbleOpen()) { tutor.resetBubble(); draw(); return; }
       if (E.teacherMode) { toggleTeacher(false); return; }
     }
     const tag = (e.target && e.target.tagName) || '';
@@ -1350,6 +1429,12 @@ export function initApp() {
     }
     else if (e.code === 'ArrowRight') stepBeat(1);
     else if (e.code === 'ArrowLeft') stepBeat(-1);
+    else if (e.code === 'KeyH') {
+      if (E.theatreMode) return;
+      if (!E.tutorEnabled) toggleTutor(true);
+      tutor.cycleBubble(E.teacherMode);
+      draw();
+    }
     else if (e.code === 'KeyT') toggleTeacher();
     else if (e.code === 'KeyL') setLanguage(E.lang === 'zh' ? 'en' : 'zh');
     else if (e.code === 'KeyR') startScene(E.sceneIdx);
@@ -1396,6 +1481,8 @@ export function initApp() {
   if (link.speed) setSpeed(link.speed);
   if (link.teacher) toggleTeacher(true);
   if (link.theatre) toggleTheatre(true);
+  if (link.tutor === false) toggleTutor(false);
+  else if (link.tutor === true) toggleTutor(true);
   if (link.paused) { E.playing = false; audioEngine.stopSpeech(); E.subT = 99; updatePlayBtn(); }
   if (link.subFull) E.subT = 99;
   if (link.quiz) openQuizModal();
@@ -1411,6 +1498,8 @@ export function initApp() {
       st: clone(E.st),
       teacherMode: E.teacherMode,
       theatreMode: E.theatreMode,
+      tutorEnabled: E.tutorEnabled,
+      tutorState: tutor.getSnapshot(),
       voiceOn: E.voiceOn,
       playing: E.playing,
       speed: E.speed,
@@ -1436,6 +1525,20 @@ export function initApp() {
     setLanguage: (l) => setLanguage(l),
     setSpeed: (s) => setSpeed(s),
     toggleVoice: (on) => toggleVoice(on),
+    toggleTutor: (on) => toggleTutor(on),
+    clickTutor: () => {
+      if (E.theatreMode) return tutor.getSnapshot();
+      if (!E.tutorEnabled) toggleTutor(true);
+      tutor.cycleBubble(E.teacherMode);
+      draw();
+      return tutor.getSnapshot();
+    },
+    getTutorCue: () => (E.sc && E.st
+      ? resolveTutorCue(E.sc.id, E.st, E.lang, E.sc._p || null, {
+          handles: Array.isArray(E.sc._handles) ? E.sc._handles : [],
+          hoverNode: E.hoverNode,
+        })
+      : null),
     openShareModal: () => openShareModal(),
     closeShareModal: () => closeShareModal(),
     setQuizView: (view, filter) => {

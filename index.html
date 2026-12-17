@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>一個點嘅旅程 V2.3 · Uni+ HKDSE 互動數學之旅</title>
+<title>一個點嘅旅程 V2.4 · Uni+ HKDSE 互動數學之旅</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%2322d3ee'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -265,9 +265,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   body:not(.theatre-mode) .top { padding-bottom: 2px; gap: 4px 8px; }
   body:not(.theatre-mode) .brand p { display: none; }
   body:not(.theatre-mode) .brand h1 { font-size: 14px; }
-  body:not(.theatre-mode) .top .btn { padding: 4px 9px; font-size: 12px; min-height: 36px; }
+  body:not(.theatre-mode) .top .btn { padding: 3px 8px; font-size: 11.5px; min-height: 34px; }
   body:not(.theatre-mode) .drawer-toggle-row .btn { min-height: 36px; padding: 4px 10px; }
-  body:not(.theatre-mode) .stage { aspect-ratio: auto; height: 58dvh; max-height: 225px; }
+  body:not(.theatre-mode) .stage { aspect-ratio: auto; height: 56dvh; max-height: 220px; }
 }
 
 /* Mobile Theatre Mode: >= 68-72% unobstructed canvas + 76px bottom-right WhatsApp safe zone */
@@ -340,12 +340,13 @@ body.theatre-mode .bar-left { gap: 5px; }
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1 id="brand-title">一個點嘅旅程 · V2.3 互動數學之旅</h1>
+        <h1 id="brand-title">一個點嘅旅程 · V2.4 互動數學之旅</h1>
         <p id="brand-sub">由聯立方程到三角形四心 · HKDSE 必修課程</p>
       </div>
     </div>
     <div class="top-actions">
       <button class="btn" id="btn-voice" aria-pressed="false" aria-label="Cantonese Narration Toggle">粵語朗讀：關</button>
+      <button class="btn on" id="btn-tutor" aria-pressed="true" aria-label="Interactive Tutor Toggle">小老師：開</button>
       <button class="btn" id="btn-lang" aria-label="Switch Language">EN</button>
       <button class="btn" id="btn-theatre" aria-label="Theatre Mode">劇院模式</button>
       <button class="btn" id="btn-teacher" aria-label="Teacher Mode">教師模式</button>
@@ -354,7 +355,7 @@ body.theatre-mode .bar-left { gap: 5px; }
       <button class="btn" id="btn-share" aria-label="Share or Embed">分享／嵌入</button>
       <button class="btn" id="btn-reset" aria-label="Reset Station">重設本站</button>
     </div>
-    <span class="hint" id="top-hint">圖上拖點 · 下方滑桿／預設 · 空格＝播放／暫停 · ← →＝上一句／下一句 · T/L/R/0–9＝快捷鍵 · Esc＝還原</span>
+    <span class="hint" id="top-hint">圖上拖點 · 下方滑桿／預設 · 空格＝播放／暫停 · ← →＝上一句／下一句 · H＝小老師提示 · T/L/R/0–9＝快捷鍵 · Esc＝還原</span>
   </header>
 
   <div class="drawer-toggle-row">
@@ -391,7 +392,7 @@ body.theatre-mode .bar-left { gap: 5px; }
       <div class="sceneinfo" id="sceneinfo"></div>
     </div>
     <div class="stamps" id="stamps"></div>
-    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.3（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
+    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.4（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
   </main>
 </div>
 

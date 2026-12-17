@@ -182,6 +182,7 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
     preset: null,
     teacher: false,
     theatre: false,
+    tutor: null,
     paused: false,
     subFull: false,
     quiz: false,
@@ -222,6 +223,8 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
 
   if (q.get('teacher') === '1') out.teacher = true;
   if (q.get('theatre') === '1') out.theatre = true;
+  if (q.get('tutor') === '0') out.tutor = false;
+  else if (q.get('tutor') === '1') out.tutor = true;
   if (q.get('paused') === '1') out.paused = true;
   if (q.get('sub') === '1') out.subFull = true;
   if (q.get('quiz') === '1') out.quiz = true;
@@ -257,7 +260,7 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
   return out;
 }
 
-export function buildDeepLink({ origin = '', pathname = '/', sceneIdx, beatIdx, lang, teacher, theatre, paused, speed, st }) {
+export function buildDeepLink({ origin = '', pathname = '/', sceneIdx, beatIdx, lang, teacher, theatre, tutor, paused, speed, st }) {
   const q = new URLSearchParams();
   q.set('s', String(sceneIdx));
   if (beatIdx != null) q.set('b', String(beatIdx));
@@ -267,6 +270,7 @@ export function buildDeepLink({ origin = '', pathname = '/', sceneIdx, beatIdx, 
   }
   if (teacher) q.set('teacher', '1');
   if (theatre) q.set('theatre', '1');
+  if (tutor === false) q.set('tutor', '0');
   if (paused) q.set('paused', '1');
   if (speed && [0.5, 1.5, 2].includes(speed)) q.set('speed', String(speed));
   if (st && typeof st === 'object') {
