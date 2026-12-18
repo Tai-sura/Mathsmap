@@ -116,6 +116,50 @@ try {
   failures++;
 }
 
+// Verify audio/manifest.json (30 V2.5 MP3 tracks)
+let audioTracksCount = 0;
+try {
+  const am = JSON.parse(fs.readFileSync(path.join(ROOT, 'audio', 'manifest.json'), 'utf8'));
+  const tracks = Array.isArray(am.tracks) ? am.tracks : [];
+  audioTracksCount = tracks.length;
+  if (audioTracksCount !== 30) {
+    console.error(`FAIL [audio/manifest.json]: expected 30 tracks, got ${audioTracksCount}`);
+    failures++;
+  }
+  const counts = { tour_zh: 0, tutor_zh: 0, tour_en: 0 };
+  for (const t of tracks) {
+    if (Object.prototype.hasOwnProperty.call(counts, t.track)) counts[t.track]++;
+    else {
+      console.error(`FAIL [audio/manifest.json]: unknown track group "${t.track}" on ${t.id}`);
+      failures++;
+    }
+    const mp3Path = path.join(ROOT, t.outFile || '');
+    if (!fs.existsSync(mp3Path) || fs.statSync(mp3Path).size <= 0) {
+      console.error(`FAIL [audio/manifest.json]: missing or empty MP3 ${t.outFile}`);
+      failures++;
+    }
+    if (t.sampleRate !== 48000 || t.bitrateKbps !== 128 || t.channels !== 1) {
+      console.error(`FAIL [audio/manifest.json]: invalid audio format on ${t.id}`);
+      failures++;
+    }
+    if (!(typeof t.durationSec === 'number' && t.durationSec >= 1.0)) {
+      console.error(`FAIL [audio/manifest.json]: durationSec < 1.0 on ${t.id}: ${t.durationSec}`);
+      failures++;
+    }
+    if (!(typeof t.lufs === 'number' && t.lufs >= -21.2 && t.lufs <= -19.8)) {
+      console.error(`FAIL [audio/manifest.json]: LUFS out of [-21.2, -19.8] on ${t.id}: ${t.lufs}`);
+      failures++;
+    }
+  }
+  if (counts.tour_zh !== 10 || counts.tutor_zh !== 10 || counts.tour_en !== 10) {
+    console.error(`FAIL [audio/manifest.json]: bad track counts ${JSON.stringify(counts)}`);
+    failures++;
+  }
+} catch (err) {
+  console.error(`FAIL [audio/manifest.json]: ${err.message}`);
+  failures++;
+}
+
 const ok = failures === 0;
-console.log(JSON.stringify({ ok, filesChecked, quizItems: bridgeMod.QUIZ_BANK.length, glossaryTerms: bridgeMod.GLOSSARY.length, failures }, null, 2));
+console.log(JSON.stringify({ ok, filesChecked, quizItems: bridgeMod.QUIZ_BANK.length, glossaryTerms: bridgeMod.GLOSSARY.length, audioTracks: audioTracksCount, failures }, null, 2));
 process.exit(ok ? 0 : 1);

@@ -460,17 +460,33 @@ def main():
                 page.click("#btn-quiz-close")
                 assert page.evaluate("() => window.__sim.getState().stackDepth") == 0
 
-                # Voice toggle + Keyboard shortcuts even while button focused (AUD-V23-002) + Share/Embed modal
+                # Voice toggle + V2.5 3-track Audio-Master (tour_zh / tutor_zh / tour_en) + Keyboard shortcuts even while button focused (AUD-V23-002)
+                page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.manifestLoaded === true && a.trackCount === 30; }", timeout=10000)
                 page.click("#btn-voice")
                 assert page.get_attribute("#btn-voice", "aria-pressed") == "true"
                 assert page.evaluate("() => window.__sim.getState().voiceOn") is True
-                page.keyboard.press("KeyL")
+                page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.trackId === 'tour_zh_00_s0' && a.channel === 'tour' && a.cachedCount >= 1 && ['READY','PLAYING','PAUSED','COMPLETED'].includes(a.state); }", timeout=10000)
+
+                # Open stick-figure tutor tip -> switches mutually exclusively to tutor_zh (Male)
+                page.keyboard.press("KeyH")
+                page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.trackId === 'tutor_zh_00_s0' && a.channel === 'tutor' && a.cachedCount >= 2 && ['READY','PLAYING','PAUSED','COMPLETED'].includes(a.state); }", timeout=10000)
+
+                # Switch language to English -> switches to tour_en (English_WiseScholar)
+                page.click("#btn-lang")
                 assert page.evaluate("() => document.documentElement.lang") == "en"
                 assert "Voice: ON" in page.text_content("#btn-voice")
+                page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.trackId === 'tour_en_00_s0' && a.channel === 'tour' && a.voiceId === 'English_WiseScholar' && a.cachedCount >= 3 && ['READY','PLAYING','PAUSED','COMPLETED'].includes(a.state); }", timeout=10000)
+
+                # Restore Chinese and turn voice OFF cleanly
                 page.keyboard.press("KeyL")
                 assert page.evaluate("() => document.documentElement.lang") == "zh-HK"
+                page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.trackId === 'tour_zh_00_s0' && a.channel === 'tour' && ['READY','PLAYING','PAUSED','COMPLETED'].includes(a.state); }", timeout=10000)
                 page.click("#btn-voice")
                 assert page.get_attribute("#btn-voice", "aria-pressed") == "false"
+                st_voff = page.evaluate("() => window.__sim.getState()")
+                assert st_voff["voiceOn"] is False and st_voff["audioState"]["channel"] == "none", f"Voice OFF did not stop audio: {st_voff}"
+                page.keyboard.press("Escape")
+                assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 0
                 page.keyboard.press("Digit3")
                 page.keyboard.press("KeyT")
                 st_sc = page.evaluate("() => window.__sim.getState()")
