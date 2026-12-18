@@ -79,7 +79,8 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
       };
     }
   } else if (sceneId === 's1') {
-    const L1 = M.lineGeneralFromSlopeIntercept(1, 2);
+    const c1 = st.c1 ?? 2;
+    const L1 = M.lineGeneralFromSlopeIntercept(1, c1);
     const L2 = st.lineKind === 'vertical' ? M.verticalLine(st.x0 ?? 3) : M.lineGeneralFromSlopeIntercept(st.m2 ?? -1, st.c2 ?? 4);
     const res = M.classifyGeneralLines(L1, L2);
     if (res.classification === 'parallel') {
@@ -100,7 +101,7 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         cueId: 's1-coincident',
         mood: 'eureka',
         trap: false,
-        worldTarget: { x: 0, y: 2 },
+        worldTarget: { x: 0, y: c1 },
         title: { zh: '兩線重合（無限多解）', en: 'Coincident Lines (Infinite Solutions)' },
         hints: [
           { zh: 'L₁ 同 L₂ 完全疊埋同一條線——線上每一個點都係共同解！', en: 'L₁ and L₂ collapse into one identical line — infinitely many intersections!' },
@@ -113,11 +114,11 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         cueId: st.lineKind === 'vertical' ? 's1-vertical' : 's1-unique',
         mood: 'point',
         trap: false,
-        worldTarget: res.intersection || { x: 1, y: 3 },
+        worldTarget: res.intersection || { x: 1, y: 1 + c1 },
         title: { zh: st.lineKind === 'vertical' ? '垂直線亦可用一般式' : '唯一交點解', en: st.lineKind === 'vertical' ? 'Vertical Line Ax+By+C=0' : 'Unique Intersection' },
         hints: [
           { zh: st.lineKind === 'vertical' ? '垂直線 x = k 斜率未定義，用一般式 A=1, B=0 一樣精準解出交點！' : '當斜率唔同（A₁B₂ ≠ A₂B₁），兩條線必然鎖定唯一一個交點。', en: st.lineKind === 'vertical' ? 'Vertical x = k has undefined slope, yet general form 1·x + 0·y − k = 0 solves it seamlessly!' : 'Different slopes (A₁B₂ ≠ A₂B₁) guarantee exactly one intersection point.' },
-          { zh: '試將 m₂ 校到 1 再改變 c₂，親眼睇住唯一解點樣變成「無解／無限解」。', en: 'Match slope m₂ = 1 and vary c₂ to witness parallel vs coincident transitions.' },
+          { zh: '試將 m₂ 校到 1 再改變 c₂ 或 c₁，親眼睇住唯一解點樣變成「無解／無限解」。', en: 'Match slope m₂ = 1 and vary c₁ / c₂ to witness parallel vs coincident transitions.' },
         ],
         teacherQuestion: { zh: '課堂提問：為何 y = mx + c 畫唔到直線 x = 3，但一般式 Ax + By + C = 0 卻完全冇問題？', en: 'Class prompt: Why fails y = mx + c on x = 3 while Ax + By + C = 0 represents every line?' },
       };
@@ -181,13 +182,14 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         teacherQuestion: { zh: '課堂提問：A 同 C 分別代表學生邊兩種典型錯覺（「同斜率」vs「倒數唔變負號」）？', en: 'Class prompt: Which two classic student errors do distractors A and C represent?' },
       };
     } else {
+      const m1 = st.phase === 'q' ? 0.5 : (st.m1 ?? 0.5);
       const m2 = st.phase === 'q' ? (st.qChoice === 1 ? 0.5 : st.qChoice === 2 ? -2 : 2) : (st.m2 ?? -0.5);
       const c2 = st.phase === 'q' ? (st.qChoice === 1 ? -3 : st.qChoice === 2 ? 4 : 1) : 1;
-      const L1 = M.lineGeneralFromSlopeIntercept(0.5, 1);
+      const L1 = M.lineGeneralFromSlopeIntercept(m1, 1);
       const L2 = M.lineGeneralFromSlopeIntercept(m2, c2);
       const cls = M.classifyGeneralLines(L1, L2);
-      const isTrap = !st.hvPair && (Math.abs(m2 + 0.5) < 1e-6 || (st.phase === 'q' && st.qChoice !== 2));
       const isPerp = Boolean(st.hvPair || cls.perpendicular);
+      const isTrap = !st.hvPair && !isPerp && ((Math.abs(m2 + m1) < 1e-6 && Math.abs(Math.abs(m1) - 1) > 1e-6) || (st.phase === 'q' && st.qChoice !== 2));
       const qWrongParallel = st.phase === 'q' && st.qChoice === 1;
       const qWrongPosRecip = st.phase === 'q' && st.qChoice === 3;
       out = {
@@ -211,8 +213,8 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
             ]
           : isTrap
           ? [
-              { zh: '好多人見 m₁ = 1/2 就錯手填 −1/2（−0.5）！圖上明顯未夠 90°！', en: 'Common DSE mistake: negating +0.5 to −0.5 without inverting! Look at the angle — not 90°!' },
-              { zh: '垂直條件要求「負倒數」：m₁ × m₂ = −1 ⇒ (1/2) × m₂ = −1 ⇒ m₂ = −2！', en: 'Perpendicularity needs the negative reciprocal: m₁·m₂ = −1 ⇒ m₂ = −2!' },
+              { zh: `好多人見 m₁ = ${M.fmtNum(m1)} 就錯手填 −m₁（${M.fmtNum(-m1)}）！圖上明顯未夠 90°！`, en: `Common DSE mistake: negating m₁ = ${M.fmtNum(m1)} to ${M.fmtNum(-m1)} without inverting! Not 90°!` },
+              { zh: '垂直條件要求「負倒數」：m₁ × m₂ = −1（當 |m₁|≠1 時唔係只加負號）！', en: 'Perpendicularity needs the negative reciprocal m₁·m₂ = −1!' },
             ]
           : [
               { zh: '斜率乘積 m₁ × m₂ = −1 代表兩線方向向量正交（90° 直角標記亮起）。', en: 'Product m₁·m₂ = −1 guarantees orthogonal lines (green 90° marker).' },
@@ -223,33 +225,37 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
     }
   } else if (sceneId === 's3') {
     if (st.phase === 'garden') {
-      const g = M.analyzeGarden(24, st.x ?? 3);
+      const P = st.fenceLen ?? 24;
+      const maxWidth = P / 2;
+      const optX = P / 4;
+      const maxA = (P * P) / 8;
+      const g = M.analyzeGarden(P, st.x ?? 3);
       if (g.domainStatus === 'out_of_domain') {
         out = {
           cueId: 's3-garden-oob',
           mood: 'warn',
           trap: true,
-          worldTarget: { x: st.x ?? 12.5, y: g.area },
+          worldTarget: { x: st.x ?? (maxWidth + 0.5), y: g.area },
           title: { zh: '定義域越界陷阱！', en: 'Domain Out-of-Bounds Trap!' },
           hints: [
-            { zh: '留意左側實物花園畫格！當 x ≥ 12 時長度 L = 24 − 2x ≤ 0，現實砌唔出！', en: 'Look at the Garden PiP on the left! For x ≥ 12, length 24 − 2x ≤ 0 is impossible!' },
-            { zh: '必須標明實際定義域 0 < x < 12；虛線部分只屬於代數延伸，非有效解答。', en: 'Constrain valid geometry to 0 < x < 12; dashed wings are strictly algebraic extensions.' },
+            { zh: `留意左側實物花園畫格！當 x ≥ ${M.fmtNum(maxWidth)} 時長度 L = ${M.fmtNum(P)} − 2x ≤ 0，現實砌唔出！`, en: `Look at the Garden PiP on the left! For x ≥ ${M.fmtNum(maxWidth)}, length ${M.fmtNum(P)} − 2x ≤ 0 is impossible!` },
+            { zh: `必須標明實際定義域 0 < x < ${M.fmtNum(maxWidth)}；虛線部分只屬於代數延伸，非有效解答。`, en: `Constrain valid geometry to 0 < x < ${M.fmtNum(maxWidth)}; dashed wings are strictly algebraic extensions.` },
           ],
           teacherQuestion: { zh: '課堂提問：DSE 應用題若計算出兩個解分別喺實線區同虛線區，最後點處理？', en: 'Class prompt: In DSE word problems, how must we filter algebraic roots against domain constraints?' },
         };
       } else {
-        const isMax = Math.abs((st.x ?? 3) - 6) < 0.25;
+        const isMax = Math.abs((st.x ?? 3) - optX) < 0.25;
         out = {
           cueId: isMax ? 's3-garden-max' : 's3-garden',
           mood: isMax ? 'eureka' : 'point',
           trap: false,
           worldTarget: { x: st.x ?? 3, y: g.area },
-          title: { zh: isMax ? '最大面積 72 m² 達成！' : '花園面積與拋物線連動', en: isMax ? 'Max Area 72 m² Reached!' : 'Garden PiP ↔ Parabola Sync' },
+          title: { zh: isMax ? `最大面積 ${M.fmtNum(maxA)} m² 達成！` : '花園面積與拋物線連動', en: isMax ? `Max Area ${M.fmtNum(maxA)} m² Reached!` : 'Garden PiP ↔ Parabola Sync' },
           hints: [
-            { zh: '拖動 x 同時睇左邊實物長方形比例同右邊拋物線點 P 點樣完美同步！', en: 'Watch the physical garden width & area curve move lockstep as x changes!' },
-            { zh: '配方法 A = −2(x − 6)² + 72 直接讀出頂點 (6, 72)，正喺 0 < x < 12 正中間！', en: 'Completing the square A = −2(x−6)² + 72 yields exact maximum (6, 72).' },
+            { zh: '拖動 x 或總圍欄長度，同時睇實物長方形比例同右側拋物線點樣完美同步！', en: 'Watch the physical garden width & area curve move lockstep as x or fence length changes!' },
+            { zh: `配方法 A = −2(x − ${M.fmtNum(optX)})² + ${M.fmtNum(maxA)} 直接讀出頂點 (${M.fmtNum(optX)}, ${M.fmtNum(maxA)})！`, en: `Completing the square gives exact maximum (${M.fmtNum(optX)}, ${M.fmtNum(maxA)}) at midpoint of (0, ${M.fmtNum(maxWidth)}).` },
           ],
-          teacherQuestion: { zh: '課堂提問：幾時會出現「最大面積點正好落喺兩個 x-截距正中間」？對稱軸起到咩作用？', en: 'Class prompt: How does symmetry between roots x=0 and x=12 predict the optimal width before completing the square?' },
+          teacherQuestion: { zh: '課堂提問：幾時會出現「最大面積點正好落喺兩個 x-截距正中間」？對稱軸起到咩作用？', en: 'Class prompt: How does symmetry between roots predict the optimal width before completing the square?' },
         };
       }
     } else if (st.phase === 'vertex') {
@@ -282,21 +288,38 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         };
       }
     } else {
-      const qRes = M.solveQuadraticHorizontal(1, -4, 3, st.L ?? 2);
-      const isTan = qRes.classification === 'tangent';
-      const isNone = qRes.classification === 'none';
-      out = {
-        cueId: isTan ? 's3-delta-tan' : isNone ? 's3-delta-none' : 's3-delta-two',
-        mood: isTan ? 'eureka' : isNone ? 'warn' : 'point',
-        trap: isNone,
-        worldTarget: isTan ? qRes.points[0] : (qRes.points[0] || { x: 2, y: st.L ?? -1 }),
-        title: { zh: isTan ? 'Δ = 0 相切成功！' : isNone ? 'Δ < 0 冇實數交點' : '判別式 Δ 實時連動', en: isTan ? 'Δ = 0 Tangent Locked!' : isNone ? 'Δ < 0 No Real Intersections' : 'Discriminant Δ Live Sync' },
-        hints: [
-          { zh: '聯立 y = x²−4x+3 同 y = L 之後計算 Δ = b² − 4a(3 − L)，正負號直接話你知有幾多個交點！', en: 'Solve x²−4x+3 = L: Δ > 0 gives 2 crossings, Δ = 0 gives tangent, Δ < 0 gives 0!' },
-          { zh: '留意拋物線頂點 y = −1：水平線只要高過 −1 必兩交，低過 −1 必無交！', en: 'Compare L directly with the vertex y = −1 to double-check your Δ!' },
-        ],
-        teacherQuestion: { zh: '課堂提問：為何喺 y = x² − 4x + 3 − L 用 Δ = 0，會搵到同配方法完全一致嘅頂點 y = −1？', en: 'Class prompt: Why do Δ = 0 for a horizontal line and completing the square agree on vertex y?' },
-      };
+      const dA = st.deltaA ?? 1;
+      const dK = st.deltaK ?? -1;
+      if (Math.abs(dA) < 1e-9) {
+        out = {
+          cueId: 's3-delta-a0',
+          mood: 'warn',
+          trap: true,
+          worldTarget: { x: 2, y: dK },
+          title: { zh: 'a = 0 非二次判別！', en: 'a = 0 Non-Quadratic!' },
+          hints: [
+            { zh: '首項係數 a = 0 時方程變成水平直線 y = k，唔存在判別式 Δ = b²−4ac！', en: 'When a = 0, the curve degenerates into a flat line — Δ applies only to quadratics (a ≠ 0)!' },
+            { zh: '將 a 調回非零值（例如 1），再按一鍵相切鎖定 Δ = 0。', en: 'Move a away from 0, then snap y = L to the vertex to lock Δ = 0.' },
+          ],
+          teacherQuestion: { zh: '課堂提問：點解用判別式 Δ 之前一定要先檢查二次項係數唔等於 0？', en: 'Class prompt: Why must a ≠ 0 be checked before applying the discriminant Δ?' },
+        };
+      } else {
+        const qRes = M.solveQuadraticHorizontal(dA, -4 * dA, 4 * dA + dK, st.L ?? 2);
+        const isTan = qRes.classification === 'tangent';
+        const isNone = qRes.classification === 'none';
+        out = {
+          cueId: isTan ? 's3-delta-tan' : isNone ? 's3-delta-none' : 's3-delta-two',
+          mood: isTan ? 'eureka' : isNone ? 'warn' : 'point',
+          trap: isNone,
+          worldTarget: isTan ? qRes.points[0] : (qRes.points[0] || { x: 2, y: st.L ?? dK }),
+          title: { zh: isTan ? 'Δ = 0 相切成功！' : isNone ? 'Δ < 0 冇實數交點' : '判別式 Δ 實時連動', en: isTan ? 'Δ = 0 Tangent Locked!' : isNone ? 'Δ < 0 No Real Intersections' : 'Discriminant Δ Live Sync' },
+          hints: [
+            { zh: '聯立拋物線與 y = L 之後計算 Δ = b² − 4ac，正負號直接話你知有幾多個交點！', en: 'Solve parabola = L: Δ > 0 gives 2 crossings, Δ = 0 gives tangent, Δ < 0 gives 0!' },
+            { zh: `留意拋物線頂點 (2, ${M.fmtNum(dK)})：只要將水平線移至 L = ${M.fmtNum(dK)} 必精準相切！`, en: `Vertex sits at (2, ${M.fmtNum(dK)}): tangent occurs cleanly at L = ${M.fmtNum(dK)}!` },
+          ],
+          teacherQuestion: { zh: '課堂提問：為何聯立求解 Δ = 0，永遠會搵到同配方法完全一致嘅頂點 y 坐標？', en: 'Class prompt: Why do Δ = 0 for a horizontal line and completing the square always agree on vertex y?' },
+        };
+      }
     }
   } else if (sceneId === 's4') {
     if (st.phase === 'order') {
@@ -354,7 +377,10 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
       }
     }
   } else if (sceneId === 's5') {
-    const info = M.analyzeLogDataset(st.dataset || 'power', st.base || 10, st.sx || 'lin', st.sy || 'lin');
+    const ds = st.dataset || 'power';
+    const b = st.base || 10;
+    const lp = ds === 'exp' ? { k: st.expK ?? 3, aBase: st.expA ?? 2 } : { k: st.powerK ?? 2, n: st.powerN ?? 2 };
+    const info = M.analyzeLogDataset(ds, b, st.sx || 'lin', st.sy || 'lin', lp);
     if (info.invalidPoints && info.invalidPoints.length > 0) {
       const bad = info.invalidPoints[0];
       out = {
@@ -378,8 +404,8 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         worldTarget: mid ? { x: mid.u, y: mid.v } : { x: 1, y: 1 },
         title: { zh: '成功拉直為直線！', en: 'Linearized Into Straight Line!' },
         hints: [
-          { zh: st.dataset === 'exp' ? 'y 軸取對數後變 log y = (log a)x + log k，可直接讀斜率同 y-截距！' : '雙對數圖斜率正係冪次 n (= 2)，截距對應 log k！', en: st.dataset === 'exp' ? 'Semi-log turns y = k·aˣ into straight line log y = (log a)x + log k!' : 'Log-log slope gives exponent n = 2 and y-intercept gives log k!' },
-          { zh: `換去底數 log₂ 亦係同一條直線概念，注意反解時要用 ${st.base || 10}^截距 求 k！`, en: `Remember to invert y-intercept using base b = ${st.base || 10} (k = b^intercept)!` },
+          { zh: ds === 'exp' ? `y 軸取對數後變 log y = (log ${M.fmtNum(lp.aBase)})x + log ${M.fmtNum(lp.k)}，可直接讀斜率同 y-截距！` : `雙對數圖斜率正係冪次 n = ${M.fmtNum(lp.n)}，截距對應 log ${M.fmtNum(lp.k)}！`, en: ds === 'exp' ? `Semi-log turns y = ${M.fmtNum(lp.k)}·${M.fmtNum(lp.aBase)}ˣ into straight line log y = (log a)x + log k!` : `Log-log slope gives exponent n = ${M.fmtNum(lp.n)} and y-intercept gives log(${M.fmtNum(lp.k)})!` },
+          { zh: `換去底數 log₂ 亦係同一條直線概念，注意反解時要用 ${b}^截距 求 k！`, en: `Remember to invert y-intercept using base b = ${b} (k = b^intercept)!` },
         ],
         teacherQuestion: { zh: '課堂提問：同學最常將 y-截距「當成係 k 本身」，實際 k 應該點由截距同底數計返出嚟？', en: 'Class prompt: Students often treat the y-intercept as k directly — how do we recover k from intercept c and base b?' },
       };
@@ -392,7 +418,7 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         worldTarget: pt ? { x: pt.u, y: pt.v } : { x: 2, y: 10 },
         title: { zh: '選擇對應對數坐標軸', en: 'Choose Linearizing Axes' },
         hints: [
-          { zh: st.dataset === 'exp' ? '指數模型 y = 3·2ˣ：應固定 x 線性、只對 y 軸開 log（半對數）！' : '冪次模型 y = 2x²：左右兩邊同時取對數 ⇒ 需要 x 與 y 雙對數軸！', en: st.dataset === 'exp' ? 'For y = 3·2ˣ, switch y-axis to log while keeping x linear!' : 'For y = 2x², take log on BOTH axes (log-log)!' },
+          { zh: ds === 'exp' ? `指數模型 y = ${M.fmtNum(lp.k)}·${M.fmtNum(lp.aBase)}ˣ：應固定 x 線性、只對 y 軸開 log（半對數）！` : `冪次模型 y = ${M.fmtNum(lp.k)}x^${M.fmtNum(lp.n)}：左右兩邊同時取對數 ⇒ 需要 x 與 y 雙對數軸！`, en: ds === 'exp' ? `For y = ${M.fmtNum(lp.k)}·${M.fmtNum(lp.aBase)}ˣ, switch y-axis to log while keeping x linear!` : `For y = ${M.fmtNum(lp.k)}x^${M.fmtNum(lp.n)}, take log on BOTH axes (log-log)!` },
           { zh: '先寫低目標變換式 log y = m·X + c，再睇圖邊條變直線。', en: 'Write log y in terms of X or log x to match y = mX + c directly.' },
         ],
         teacherQuestion: { zh: '課堂提問：比較 y = k·xⁿ 與 y = k·aˣ，喺邊個變量做指數先決定用「雙對數」定「半對數」？', en: 'Class prompt: How do we look at where the variable x sits (base vs exponent) to pick log-log vs semi-log?' },
@@ -400,7 +426,24 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
     }
   } else if (sceneId === 's6') {
     const P = { x: st.px ?? 1.2, y: st.py ?? 3.2 };
-    const ev = M.evaluateLocus(st.mode || 'bisector', P, { A: { x: 0, y: 0 }, B: { x: 6, y: 0 }, r: 3, L: { A: 0, B: 1, C: -2 }, d: 2, tol: 0.25 });
+    const bx = st.locusBx ?? 6;
+    const r = st.locusR ?? 3;
+    const d = st.locusD ?? 2;
+    const refK = st.locusRefK ?? 2;
+    const angDeg = st.locusAngleDeg ?? 90;
+    const rad = (angDeg * Math.PI) / 180;
+    const angleCfg = Math.abs(angDeg - 90) < 1e-6
+      ? {}
+      : { L1: { A: 0, B: 1, C: 0 }, L2: { A: Math.sin(rad), B: -Math.cos(rad), C: 0 } };
+    const ev = M.evaluateLocus(st.mode || 'bisector', P, {
+      A: { x: 0, y: 0 },
+      B: { x: bx, y: 0 },
+      r,
+      L: { A: 0, B: 1, C: -refK },
+      d,
+      tol: 0.25,
+      ...angleCfg,
+    });
     const needPair = st.mode === 'angle' || st.mode === 'parallel';
     out = {
       cueId: `s6-${st.mode || 'bisector'}-${ev.onLocus ? 'on' : 'off'}`,
@@ -413,12 +456,12 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
       },
       hints: needPair
         ? [
-            { zh: st.mode === 'angle' ? '兩相交直線有兩對補角 ⇒ 到兩線等距嘅角平分線必有 2 條（互相垂直 y = ±x）！' : '與定線 y = 2 保持距離 d = 2，上下各有一條（y = 4 同 y = 0）！', en: st.mode === 'angle' ? 'Two intersecting lines form 2 pairs of angles ⇒ 2 perpendicular angle bisectors (y = ±x)!' : 'Distance d = 2 from line y = 2 exists on BOTH sides: y = 4 AND y = 0!' },
+            { zh: st.mode === 'angle' ? '兩相交直線有兩對補角 ⇒ 到兩線等距嘅角平分線必有 2 條（互相垂直）！' : `與定線 y = ${M.fmtNum(refK)} 保持距離 d = ${M.fmtNum(d)}，上下各有一條平行線！`, en: st.mode === 'angle' ? 'Two intersecting lines form 2 pairs of angles ⇒ 2 perpendicular angle bisectors!' : `Distance d = ${M.fmtNum(d)} from line y = ${M.fmtNum(refK)} exists on BOTH sides!` },
             { zh: 'DSE MC 最常設「只有一條線」做干擾項，見到「距兩相交線等距」或「距定線固定距離」即揀一對！', en: 'DSE MC distractor alerts: never drop the second bisector or the opposite parallel line!' },
           ]
         : [
-            { zh: ev.onLocus ? '點 P 正確留低軌跡綠點！再拖去其他符合條件位置睇成條軌跡形狀。' : '將 P 周圍拖動，同時留意右側距離數據——當偏差趨向 0，就搵到軌跡！', en: ev.onLocus ? 'Great! P stays on the locus — trace more positions to see the full shape.' : 'Drag P freely and watch the live distances converge to exact equality.' },
-            { zh: st.mode === 'circle' ? '到定點距離等於定長 r ⇒ 圓方程 (x − h)² + (y − k)² = r²！' : '到兩定點等距 ⇒ 連接 AB 嘅垂直平分線！', en: st.mode === 'circle' ? 'Fixed distance to one point A ⇒ circle equation!' : 'Equidistant to fixed points A & B ⇒ perpendicular bisector of AB!' },
+            { zh: ev.onLocus ? '點 P 正確留低軌跡綠點！再拖去其他符合條件位置睇成條軌跡形狀。' : '將 P 周圍拖動，同時留意距離數據——當偏差趨向 0，就搵到軌跡！', en: ev.onLocus ? 'Great! P stays on the locus — trace more positions to see the full shape.' : 'Drag P freely and watch the live distances converge to exact equality.' },
+            { zh: st.mode === 'circle' ? `到定點距離等於定長 r = ${M.fmtNum(r)} ⇒ 圓方程 x² + y² = ${M.fmtNum(r * r)}！` : `到 A(0,0) 與 B(${M.fmtNum(bx)},0) 等距 ⇒ 垂直平分線 x = ${M.fmtNum(bx / 2)}！`, en: st.mode === 'circle' ? `Fixed distance r = ${M.fmtNum(r)} to origin ⇒ circle x² + y² = ${M.fmtNum(r * r)}!` : `Equidistant to A(0,0) & B(${M.fmtNum(bx)},0) ⇒ perpendicular bisector x = ${M.fmtNum(bx / 2)}!` },
           ],
       teacherQuestion: { zh: '課堂提問：點解「到一直線距離為 d」會有 2 條平行線，但「到一點距離為 r」只有 1 個圓？', en: 'Class prompt: Why does fixed distance to a line yield 2 parallel lines whereas fixed distance to a point gives 1 circle?' },
     };
@@ -444,12 +487,12 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
           mood: 'warn',
           trap: true,
           worldTarget: Number.isFinite(ci.h) ? { x: ci.h, y: ci.k } : { x: 2, y: 2 },
-          title: { zh: 'DSE 必中陷阱：2x² + 2y²！', en: 'DSE Trap: Leading Coeff k = 2!' },
+          title: { zh: `DSE 必中陷阱：k = ${M.fmtNum(st.leadCoeff)}！`, en: `DSE Trap: Leading Coeff k = ${M.fmtNum(st.leadCoeff)}!` },
           hints: [
-            { zh: '千祈唔好直接用 D/2！因為 x² 同 y² 前面係 2，未化標準式！', en: 'NEVER plug D/2 directly before dividing out leading coefficient k = 2!' },
-            { zh: '第一步必須全式除以 2，得出真正嘅 d, e, f 先計圓心 (−d/2, −e/2) 同 r²！', en: 'Divide the entire equation by k = 2 first to get true d, e, f!' },
+            { zh: `千祈唔好直接用 D/2！因為 x² 同 y² 前面係 ${M.fmtNum(st.leadCoeff)}，未化標準式！`, en: `NEVER plug D/2 directly before dividing out leading coefficient k = ${M.fmtNum(st.leadCoeff)}!` },
+            { zh: `第一步必須全式除以 ${M.fmtNum(st.leadCoeff)}，得出真正嘅 d, e, f 先計圓心 (−d/2, −e/2) 同 r²！`, en: `Divide the entire equation by k = ${M.fmtNum(st.leadCoeff)} first to get true d, e, f!` },
           ],
-          teacherQuestion: { zh: '課堂提問：如果學生唔小心忘記全式除以 2 直接抄 D, E 除 −2，圓心錯咗幾多倍？', en: 'Class prompt: If a student forgets to divide 2x² + 2y² + ... by 2, how far off is the inferred centre?' },
+          teacherQuestion: { zh: '課堂提問：如果學生唔小心忘記全式除以 k 直接抄 D, E 除 −2，圓心錯咗幾多倍？', en: 'Class prompt: If a student forgets to divide kx² + ky² + ... by k, how far off is the inferred centre?' },
         };
       } else if (ci.status === 'no_real_locus') {
         out = {
@@ -479,7 +522,8 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         };
       }
     } else {
-      const L = st.lineKind === 'vertical' ? M.verticalLine(st.xVert ?? 5) : M.lineGeneralFromSlopeIntercept(1, st.lineB ?? 3);
+      const m = st.lineM ?? 1;
+      const L = st.lineKind === 'vertical' ? M.verticalLine(st.xVert ?? 5) : M.lineGeneralFromSlopeIntercept(m, st.lineB ?? 3);
       const res = M.intersectCircleGeneralLine({ h: 0, k: 0, r: 5 }, L);
       const isTan = res.relation === 'tangent';
       out = {
@@ -490,7 +534,7 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         title: { zh: isTan ? '切線垂直標記亮起！' : '圓心距 d vs 半徑 r ＆ Δ', en: isTan ? 'Tangent Perpendicularity!' : 'Distance d vs r & Δ' },
         hints: [
           { zh: isTan ? '睇切點嗰個直角方塊！幾何法 d = r 同代數法 Δ = 0 永遠同時成立，半徑 ⊥ 切線！' : '比較圓心 O 到直線 L 嘅垂直距離 d 與 r = 5：d < r 有 2 交點；d = r 相切；d > r 外離。', en: isTan ? 'Notice the right-angle square at the tangency point! d = r coincides with Δ = 0 and radius ⊥ tangent!' : 'Compare distance d to radius r = 5: d < r cuts twice, d = r touches once, d > r misses!' },
-          { zh: '垂直切線 x = 5 都可以拖到！呢度用距離法 d = |5 − 0| 甚至比代入二次方程更快。', en: 'For vertical x = x₀, comparing d = |x₀ − h| directly against r is faster than substitution!' },
+          { zh: '按「✨ 一鍵解析相切 (Δ=0)」可根據當前斜率 m 即時解析計算準確切線 b = ±r√(1+m²)！', en: 'Click ✨ Analytic Tangent (Δ=0) to solve exact tangent b = ±r√(1+m²) for any slope m!' },
         ],
         teacherQuestion: { zh: '課堂提問：做圓與直線交點問題時，幾時用「距離 d vs r」快過「聯立方程計 Δ」？', en: 'Class prompt: When is point-to-line distance d vs r faster than substituting into quadratic Δ?' },
       };

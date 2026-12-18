@@ -56,6 +56,8 @@ const NUMERIC_ALLOWLIST = {
   rateA: [10, 300],
   baseB: [0, 1200],
   rateB: [10, 300],
+  m1: [-6, 6],
+  c1: [-8, 8],
   m2: [-8, 8],
   c2: [-12, 12],
   x0: [-10, 10],
@@ -63,6 +65,19 @@ const NUMERIC_ALLOWLIST = {
   y1: [-6, 6],
   x2: [-6, 6],
   y2: [-6, 6],
+  fenceLen: [12, 40],
+  deltaA: [-3, 3],
+  deltaK: [-6, 6],
+  powerK: [0.5, 12],
+  powerN: [0.5, 4],
+  expK: [0.5, 12],
+  expA: [1.5, 6],
+  locusBx: [2, 10],
+  locusR: [1, 6],
+  locusD: [0.5, 5],
+  locusRefK: [-3, 6],
+  locusAngleDeg: [20, 90],
+  lineM: [-4, 4],
   refX: [-5, 5],
   m: [5, 200],
   c: [-50, 1000],
@@ -100,6 +115,7 @@ const ENUM_ALLOWLIST = {
   sy: ['lin', 'log'],
   active: ['O', 'I', 'G', 'H'],
   lineKind: ['slope', 'vertical'],
+  mapFilter: ['all', 'F', 'NF'],
 };
 
 const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection', 'showPerp'];
@@ -180,6 +196,9 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
     beatIdx: null,
     lang: null,
     preset: null,
+    view: null,
+    tour: false,
+    info: null,
     teacher: false,
     theatre: false,
     tutor: null,
@@ -216,11 +235,17 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
   const preset = q.get('preset');
   if (preset && /^[a-z0-9_-]{2,40}$/i.test(preset)) out.preset = preset;
 
+  const view = q.get('view');
+  if (view === 'all' || view === 'F' || view === 'NF') out.view = view;
+
   if (q.has('speed')) {
     const sp = Number(q.get('speed'));
     if (sp === 0.5 || sp === 1 || sp === 1.5 || sp === 2) out.speed = sp;
   }
 
+  if (q.get('tour') === '1') out.tour = true;
+  if (q.get('info') === '0') out.info = false;
+  else if (q.get('info') === '1') out.info = true;
   if (q.get('teacher') === '1') out.teacher = true;
   if (q.get('theatre') === '1') out.theatre = true;
   if (q.get('tutor') === '0') out.tutor = false;
@@ -260,11 +285,14 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
   return out;
 }
 
-export function buildDeepLink({ origin = '', pathname = '/', sceneIdx, beatIdx, lang, teacher, theatre, tutor, paused, speed, st }) {
+export function buildDeepLink({ origin = '', pathname = '/', sceneIdx, beatIdx, lang, view, tour, info, teacher, theatre, tutor, paused, speed, st }) {
   const q = new URLSearchParams();
   q.set('s', String(sceneIdx));
   if (beatIdx != null) q.set('b', String(beatIdx));
   q.set('lang', lang === 'en' ? 'en' : 'zh-HK');
+  if (view === 'F' || view === 'NF') q.set('view', view);
+  if (tour) q.set('tour', '1');
+  if (info === false) q.set('info', '0');
   if (st && typeof st.activePreset === 'string' && /^[a-z0-9_-]{2,40}$/i.test(st.activePreset)) {
     q.set('preset', st.activePreset);
   }

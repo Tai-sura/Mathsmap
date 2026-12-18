@@ -32,6 +32,7 @@ import {
   evaluateLocus,
   analyzeGeneralCircle,
   intersectCircleGeneralLine,
+  solveCircleLineTangent,
   analyzeTriangleCentres,
   footOfPerpendicular,
   checkAspectEqual,
@@ -46,6 +47,7 @@ import {
   computeSmartDodge,
 } from '../src/tutorEngine.js';
 import { resolveTutorCue } from '../src/tutorCues.js';
+import { SCENES } from '../src/scenes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_PATH = path.resolve(__dirname, '../src/mathEngine.js');
@@ -1194,6 +1196,124 @@ defineTest('MAT-044', 'Deep link tutor=0/1 allowlist serializes and parses clean
   assert.equal(pDef.tutor, null);
 });
 
+// MAT-045: analyzeLogDataset custom params + default preservation
+defineTest('MAT-045', 'analyzeLogDataset supports custom power/exp parameters while preserving defaults', () => {
+  const defP = analyzeLogDataset('power', 10, 'log', 'log');
+  approx(defP.expectedSlope, 2, 1e-9, 'default power slope n=2');
+  approx(defP.expectedIntercept, Math.log10(2), 1e-9, 'default power intercept log10(2)');
+
+  const custP = analyzeLogDataset('power', 10, 'log', 'log', { k: 3, n: 2.5 });
+  approx(custP.expectedSlope, 2.5, 1e-9, 'custom power slope n=2.5');
+  approx(custP.expectedIntercept, Math.log10(3), 1e-9, 'custom power intercept log10(3)');
+  approx(custP.validPoints[1].y, 3 * Math.pow(custP.validPoints[1].x, 2.5), 1e-9, 'custom power point accuracy');
+
+  const custE = analyzeLogDataset('exp', 10, 'lin', 'log', { k: 2, aBase: 3 });
+  approx(custE.expectedSlope, Math.log10(3), 1e-9, 'custom exp slope log10(3)');
+  approx(custE.expectedIntercept, Math.log10(2), 1e-9, 'custom exp intercept log10(2)');
+  approx(custE.validPoints[2].y, 2 * Math.pow(3, custE.validPoints[2].x), 1e-9, 'custom exp point accuracy');
+});
+
+// MAT-046: solveCircleLineTangent exact Δ = 0 across slopes and vertical lines
+defineTest('MAT-046', 'solveCircleLineTangent computes exact Δ=0 tangents across slopes and verticals', () => {
+  for (const side of [1, -1]) {
+    for (const slope of [-1.5, 0, 0.75, 2]) {
+      const tan = solveCircleLineTangent(2, 3, 5, 'slope', slope, side);
+      assert.equal(tan.valid, true, `valid tangent for slope=${slope}, side=${side}`);
+      const hit = intersectCircleGeneralLine({ h: 2, k: 3, r: 5 }, tan.line);
+      assert.equal(hit.relation, 'tangent', `circle-line intersection must be tangent for slope=${slope}`);
+      assert.equal(hit.points.length, 1, 'tangent has exactly 1 contact point');
+      approx(Math.hypot(hit.points[0].x - 2, hit.points[0].y - 3), 5, 1e-9, 'tangent contact lies on circle');
+    }
+    const vTan = solveCircleLineTangent(2, 3, 5, 'vertical', 0, side);
+    assert.equal(vTan.valid, true);
+    approx(vTan.xVert, side >= 0 ? 7 : -3, 1e-9, 'vertical tangent x = cx +- r');
+    const vHit = intersectCircleGeneralLine({ h: 2, k: 3, r: 5 }, vTan.line);
+    assert.equal(vHit.relation, 'tangent');
+    approx(vHit.points[0].x, vTan.xVert, 1e-9);
+    approx(vHit.points[0].y, 3, 1e-9);
+  }
+  assert.equal(solveCircleLineTangent(0, 0, -1, 'slope', 1, 1).valid, false, 'negative radius rejected');
+  assert.equal(solveCircleLineTangent(0, 0, 0, 'slope', 1, 1).lineB, 0, 'point circle tangent passes through center');
+});
+
+// MAT-047: V2.6 Deep Link allowlist round-trip and invalid rejection
+defineTest('MAT-047', 'V2.6 Deep Link allowlist supports view, tour, info, and expanded sliders cleanly', () => {
+  const link = buildDeepLink({
+    origin: 'https://unipluseducation.com',
+    pathname: '/mathsmap/',
+    sceneIdx: 6,
+    lang: 'en',
+    view: 'NF',
+    tour: true,
+    info: false,
+    st: { m1: -1.5, c1: 3, fenceLen: 30, deltaK: 6, powerK: 4, powerN: 2.5, locusAngleDeg: 45, lineM: 0.75, mapFilter: 'NF' },
+  });
+  const parsed = parseDeepLink(new URL(link).search, '', 10);
+  assert.equal(parsed.view, 'NF');
+  assert.equal(parsed.tour, true);
+  assert.equal(parsed.info, false);
+  approx(parsed.stateOverrides.m1, -1.5, 1e-9);
+  approx(parsed.stateOverrides.fenceLen, 30, 1e-9);
+  approx(parsed.stateOverrides.locusAngleDeg, 45, 1e-9);
+  assert.equal(parsed.stateOverrides.mapFilter, 'NF');
+
+  const bad = parseDeepLink('?view=evil&tour=99&info=xyz&mapFilter=bad&c1=999&__proto__=1', '', 10);
+  assert.equal(bad.view, null);
+  assert.equal(bad.tour, false);
+  assert.equal(bad.info, null);
+  assert.equal(bad.stateOverrides.mapFilter, undefined);
+  approx(bad.stateOverrides.c1, 8, 1e-9);
+  assert.equal(Object.prototype.hasOwnProperty.call(bad.stateOverrides, '__proto__'), false);
+  assert.equal(parseDeepLink('?c1=abc', '', 10).stateOverrides.c1, undefined);
+});
+
+// MAT-048: resolveTutorCue reacts dynamically to V2.6 editable scene parameters
+defineTest('MAT-048', 'resolveTutorCue tracks custom c1, m1, fenceLen, deltaK, and lineM dynamically', () => {
+  const s1Co = resolveTutorCue('s1', { m2: 1, c1: 3, c2: 3 }, 'zh', null);
+  assert.equal(s1Co.cueId, 's1-coincident');
+
+  const s2Perp = resolveTutorCue('s2', { m1: 2, m2: -0.5, x1: 0, y1: 0, x2: 2, y2: 4 }, 'zh', null);
+  assert.equal(s2Perp.cueId, 's2-perp-ok');
+
+  const s2NotTrap = resolveTutorCue('s2', { m1: 1, m2: -1, x1: 0, y1: 0, x2: 1, y2: 1 }, 'zh', null);
+  assert.equal(s2NotTrap.cueId, 's2-perp-ok');
+
+  const s3Custom = resolveTutorCue('s3', { phase: 'delta', deltaA: -1, deltaK: 6, L: 10 }, 'zh', null);
+  assert.equal(s3Custom.trap, true);
+  assert.equal(s3Custom.cueId, 's3-delta-none');
+
+  const s3Tan = resolveTutorCue('s3', { phase: 'delta', deltaA: -1, deltaK: 6, L: 6 }, 'zh', null);
+  assert.equal(s3Tan.cueId, 's3-delta-tan');
+
+  const s3GardenMax = resolveTutorCue('s3', { phase: 'garden', fenceLen: 40, x: 10 }, 'zh', null);
+  assert.equal(s3GardenMax.cueId, 's3-garden-max');
+
+  const s7Tan = resolveTutorCue('s7', { phase: 'line', cx: 0, cy: 0, r: 5, lineM: 0, lineB: 5 }, 'en', null);
+  assert.equal(s7Tan.cueId, 's7-line-tangent');
+});
+
+// MAT-049: V2.6 SCENES metadata completeness (1-10, F/NF/ALL, A-D modes, i-v presets, buildLabControls)
+defineTest('MAT-049', 'All 10 SCENES satisfy V2.6 dockTitle, level, modes, presets, and buildLabControls contracts', () => {
+  assert.equal(SCENES.length, 10, 'SCENES must have 10 stations');
+  SCENES.forEach((sc, idx) => {
+    assert.ok(['F', 'NF', 'ALL'].includes(sc.level), `${sc.id} level must be F, NF, or ALL`);
+    assert.ok(sc.dockTitle?.zh && sc.dockTitle?.en, `${sc.id} missing bilingual dockTitle`);
+    assert.ok(Array.isArray(sc.modes) && sc.modes.length >= 2 && sc.modes.length <= 4, `${sc.id} must define 2..4 modes`);
+    sc.modes.forEach((m) => {
+      assert.ok(m.id && m.label?.zh && m.label?.en, `${sc.id} mode ${m.id} missing label`);
+      assert.equal(typeof m.isActive, 'function', `${sc.id} mode ${m.id} missing isActive`);
+      assert.equal(typeof m.apply, 'function', `${sc.id} mode ${m.id} missing apply`);
+    });
+    assert.ok(Array.isArray(sc.presets) && sc.presets.length >= 3 && sc.presets.length <= 5, `${sc.id} presets count out of 3..5`);
+    const pIds = new Set(sc.presets.map((p) => p.id));
+    assert.equal(pIds.size, sc.presets.length, `${sc.id} duplicate preset IDs`);
+    sc.presets.forEach((p) => {
+      assert.ok(p.label?.zh && p.label?.en, `${sc.id} preset ${p.id} missing bilingual label`);
+    });
+    assert.equal(typeof sc.buildLabControls, 'function', `${sc.id} (${idx}) missing buildLabControls`);
+  });
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1208,4 +1328,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 44 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 49 ? 0 : 1);

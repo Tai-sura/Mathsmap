@@ -25,7 +25,18 @@ export function initApp() {
   const controlsEl = $('controls');
   const fbEl = $('feedback');
   const timelineEl = $('timeline');
-  const stampsEl = $('stamps');
+  const tourBarEl = $('tour-bar');
+  const tourBtn = $('btn-tour');
+  const tourExitBtn = $('btn-tour-exit');
+  const dockPills1 = $('dock-pills-1');
+  const dockPills2 = $('dock-pills-2');
+  const dockPills3 = $('dock-pills-3');
+  const dockTag1 = $('dock-tag-1');
+  const dockTag2 = $('dock-tag-2');
+  const dockTag3 = $('dock-tag-3');
+  const loopScrub = $('loop-scrub');
+  const loopBadge = $('loop-badge');
+  const perspectiveGroup = $('perspective-group');
   const sceneInfoEl = $('sceneinfo');
   const playBtn = $('btn-play');
   const speedBtn = $('btn-speed');
@@ -33,7 +44,6 @@ export function initApp() {
   const telemetryBarEl = $('mobile-telemetry');
   const telemetryToggleBtn = $('btn-telemetry-toggle');
   const voiceBtn = $('btn-voice');
-  const tutorBtn = $('btn-tutor');
   const shareModal = $('share-modal');
 
   const stack = new SessionStateStack();
@@ -70,6 +80,16 @@ export function initApp() {
     hoverNode: null,
     pointerPos: null,
     voiceOn: false,
+    tourMode: false,
+    viewFilter: 'all',
+    showInfo: true,
+    loopTime: 0,
+    loopDuration: 8.0,
+    loopHold: 0.6,
+    loopFrac: 0,
+    loopCount: 0,
+    _scrubbing: false,
+    _explicitBeatQuiz: false,
     mobileDrawerOpen: false,
     glossaryFilter: 'all',
     quizFilter: 'all',
@@ -181,6 +201,7 @@ export function initApp() {
 
   function syncHtmlLang() {
     document.documentElement.lang = E.lang === 'en' ? 'en' : 'zh-HK';
+    document.title = tUi('brandTitle');
     $('brand-title').textContent = tUi('brandTitle');
     $('brand-sub').textContent = tUi('brandSub');
     $('top-hint').textContent = tUi('hint');
@@ -188,25 +209,70 @@ export function initApp() {
     $('btn-theatre').textContent = E.theatreMode ? tUi('theatreExit') : tUi('theatreEnter');
     $('btn-teacher').textContent = E.teacherMode ? tUi('teacherOn') : tUi('teacherOff');
     $('btn-teacher').classList.toggle('on', E.teacherMode);
+    if (perspectiveGroup) {
+      const viewMap = { all: tUi('viewAll'), F: tUi('viewF'), NF: tUi('viewNF') };
+      perspectiveGroup.querySelectorAll('[data-view]').forEach((btn) => {
+        const vk = btn.dataset.view;
+        if (viewMap[vk]) btn.textContent = viewMap[vk];
+        const on = vk === E.viewFilter;
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    if (tourBtn) {
+      tourBtn.textContent = E.tourMode ? tUi('tourBtnOn') : tUi('tourBtnOff');
+      tourBtn.classList.toggle('on', E.tourMode);
+      tourBtn.setAttribute('aria-pressed', E.tourMode ? 'true' : 'false');
+    }
+    if (tourExitBtn) tourExitBtn.textContent = tUi('tourExitBtn');
+    const tourBadgeEl = $('tour-badge');
+    if (tourBadgeEl) tourBadgeEl.textContent = E.lang === 'en' ? '🎧 Voice Guided Tour' : '🎧 語音導覽';
     if (voiceBtn) {
       voiceBtn.textContent = E.voiceOn ? tUi('voiceOn') : tUi('voiceOff');
       voiceBtn.classList.toggle('on', E.voiceOn);
       voiceBtn.setAttribute('aria-pressed', E.voiceOn ? 'true' : 'false');
     }
-    if (tutorBtn) {
-      tutorBtn.textContent = E.tutorEnabled ? tUi('tutorOn') : tUi('tutorOff');
-      tutorBtn.classList.toggle('on', E.tutorEnabled);
-      tutorBtn.setAttribute('aria-pressed', E.tutorEnabled ? 'true' : 'false');
+    if (dockTag1) dockTag1.textContent = tUi('dockRow1Tag');
+    if (dockTag2) dockTag2.textContent = tUi('dockRow2Tag');
+    if (dockTag3) dockTag3.textContent = tUi('dockRow3Tag');
+    const infoLayerBtn = $('btn-layer-info');
+    if (infoLayerBtn) {
+      infoLayerBtn.textContent = E.showInfo ? tUi('layerInfoOn') : tUi('layerInfoOff');
+      infoLayerBtn.classList.toggle('on', E.showInfo);
+      infoLayerBtn.setAttribute('aria-pressed', E.showInfo ? 'true' : 'false');
     }
+    const dynTutorBtn = $('btn-tutor');
+    if (dynTutorBtn) {
+      dynTutorBtn.textContent = E.tutorEnabled ? tUi('tutorOn') : tUi('tutorOff');
+      dynTutorBtn.classList.toggle('on', E.tutorEnabled);
+      dynTutorBtn.setAttribute('aria-pressed', E.tutorEnabled ? 'true' : 'false');
+    }
+    const dynResetBtn = $('btn-reset');
+    if (dynResetBtn) dynResetBtn.textContent = tUi('resetBtn');
     $('btn-glossary').textContent = tUi('glossaryBtn');
     $('btn-quiz').textContent = tUi('quizBtn');
-    $('btn-reset').textContent = tUi('resetBtn');
     $('btn-share').textContent = tUi('shareBtn');
     if (speedBtn) {
       speedBtn.textContent = `${E.speed}×`;
       speedBtn.title = tUi('speedLabel');
       speedBtn.setAttribute('aria-label', tUi('speedLabel'));
     }
+    if (loopScrub) loopScrub.setAttribute('aria-label', tUi('loopScrubLabel'));
+    syncLoopUI();
+    [
+      ['btn-prev-scene', 'prevScene'],
+      ['btn-replay', 'replayScene'],
+      ['btn-next-scene', 'nextScene'],
+      ['btn-prev-beat', 'prevBeat'],
+      ['btn-next-beat', 'nextBeat'],
+    ].forEach(([id, key]) => {
+      const btnEl = $(id);
+      if (btnEl) {
+        const lbl = tUi(key);
+        btnEl.title = lbl;
+        btnEl.setAttribute('aria-label', lbl);
+      }
+    });
     const resetProgBtn = $('btn-quiz-reset-progress');
     if (resetProgBtn) resetProgBtn.textContent = tUi('resetProgressBtn');
     const footEl = $('footer-text');
@@ -271,22 +337,42 @@ export function initApp() {
     E.tweens = [];
     E.drag = null;
     E.hoverNode = null;
+    E._explicitBeatQuiz = false;
+    E.beatIdx = 0;
+    E.waiting = false;
+    E.t = 0;
+    E.durOverride = 0;
+    E.loopTime = 0;
+    E.loopFrac = 0;
+    E.loopCount = 0;
     tutor.resetScene();
     E.playing = !E.teacherMode;
     if (!resetMastery) {
       upgradeMastery(E.mastery, E.sc.id, 'visited');
       saveProgress(E.mastery, E.quizAnswers);
     }
+    if (E.tourMode) {
+      enterBeat(0);
+      if (E.voiceOn && E.playing && !E.teacherMode) playStationVoice();
+    } else {
+      const introSay = (E.sc.beats && E.sc.beats[0] && E.sc.beats[0].say) || E.sc.title;
+      setSubtitle(introSay);
+      clearFeedback();
+      buildControls(false);
+      updateTimeline();
+    }
     updateChrome();
-    enterBeat(0);
+    syncLoopUI();
     updatePlayBtn();
-    if (E.voiceOn && E.playing && !E.teacherMode) playStationVoice();
   }
 
   function jumpToBeat(j) {
     const n = E.sc.beats.length;
     j = Math.max(0, Math.min(n - 1, j));
-    if (j === E.beatIdx) return;
+    const bTarget = E.sc.beats[j];
+    const nextExplicitQuiz = Boolean(!E.tourMode && j > 0 && bTarget && bTarget.ctrl && ['predict', 'q', 'q1', 'match'].includes(bTarget.ctrl));
+    if (j === E.beatIdx && nextExplicitQuiz === E._explicitBeatQuiz) return;
+    E._explicitBeatQuiz = nextExplicitQuiz;
     if (E.snapshots[j]) {
       enterBeat(j);
     } else {
@@ -297,6 +383,7 @@ export function initApp() {
       E.snapshots[j] = clone(E.st);
       enterBeat(j);
     }
+    renderLabDock();
     clearFeedback();
   }
 
@@ -319,7 +406,7 @@ export function initApp() {
     }
     upgradeMastery(E.mastery, sc.id, 'understood');
     saveProgress(E.mastery, E.quizAnswers);
-    updateStamps();
+    renderLabDock();
     if (E.sceneIdx < SCENES.length - 1) {
       E.sceneGap = 0.7;
     } else {
@@ -366,38 +453,74 @@ export function initApp() {
     E.clock += clampedDt;
     tutor.step(clampedDt, { speaking: audioEngine.isSpeaking() });
     const sp = E.speed || 1;
-    if (E.sceneGap > 0) {
-      if (E.playing) {
-        E.sceneGap -= rawDt * sp;
-        if (E.sceneGap <= 0) startScene(E.sceneIdx + 1);
-      }
-      return;
-    }
     if (!E.st) return;
-    E.subT += rawDt * sp;
-    if (!E.playing) return;
-    for (let i = E.tweens.length - 1; i >= 0; i--) {
-      const tw = E.tweens[i];
-      tw.t += rawDt * sp;
-      const k = Math.min(1, tw.t / tw.d);
-      const ease = 1 - Math.pow(1 - k, 3);
-      E.st[tw.k] = tw.a + (tw.b - tw.a) * ease;
-      if (k >= 1) E.tweens.splice(i, 1);
-    }
-    if (E.waiting) {
-      checkGoal();
+
+    if (E.tourMode || E._explicitBeatQuiz) {
+      if (E.sceneGap > 0) {
+        if (E.playing) {
+          E.sceneGap -= rawDt * sp;
+          if (E.sceneGap <= 0) startScene(E.sceneIdx + 1);
+        }
+        return;
+      }
+      E.subT += rawDt * sp;
+      if (!E.playing) return;
+      for (let i = E.tweens.length - 1; i >= 0; i--) {
+        const tw = E.tweens[i];
+        tw.t += rawDt * sp;
+        const k = Math.min(1, tw.t / tw.d);
+        const ease = 1 - Math.pow(1 - k, 3);
+        E.st[tw.k] = tw.a + (tw.b - tw.a) * ease;
+        if (k >= 1) E.tweens.splice(i, 1);
+      }
+      if (E.waiting) {
+        checkGoal();
+        return;
+      }
+      if (E.teacherMode) return;
+      const b = E.sc.beats[E.beatIdx];
+      const dur = E.durOverride || (b && b.dur) || 4;
+      E.t += rawDt * sp;
+      if (E.t >= dur) advance();
       return;
     }
-    if (E.teacherMode) return; // Teacher Mode never auto-advances beats unexpectedly
-    const b = E.sc.beats[E.beatIdx];
-    const dur = E.durOverride || (b && b.dur) || 4;
-    E.t += rawDt * sp;
-    if (E.t >= dur) advance();
+
+    // Default Free Lab Mode: never auto-switch station or overwrite user parameters; loop 0 -> 1 infinitely
+    E.subT += rawDt * sp;
+    if (!E.playing || E.teacherMode || E._scrubbing) return;
+    const cycle = E.loopDuration + E.loopHold;
+    E.loopTime += rawDt * sp;
+    if (E.loopTime >= cycle) {
+      E.loopTime = E.loopTime % cycle;
+      E.loopCount += 1;
+    }
+    E.loopFrac = Math.min(1, Math.max(0, E.loopTime / E.loopDuration));
+    if (E.sc && E.sc.id === 's8' && E.st && E.st.phase === 'construct' && !E.st.stepLocked) {
+      const nextStep = 1 + Math.min(6, Math.floor(E.loopFrac * 7));
+      if (E.st.constrStep !== nextStep) {
+        E.st.constrStep = nextStep;
+        if (E.sc._stepSlider) E.sc._stepSlider.set(nextStep);
+        if (E.sc._stepLbl && E.sc._stepsArr) E.sc._stepLbl.textContent = E.sc._stepsArr[nextStep - 1] || '';
+        updateTelemetryBar();
+      }
+    }
+    syncLoopUI();
   }
 
   function updateTelemetryBar() {
     if (controlsEl && E.st) {
       controlsEl.querySelectorAll('.preset-row .seg[data-preset-id]').forEach((btn) => {
+        btn.classList.toggle('on', btn.dataset.presetId === E.st.activePreset);
+      });
+    }
+    if (dockPills2 && E.sc && E.sc.modes && E.st) {
+      dockPills2.querySelectorAll('.dock-pill[data-mode-id]').forEach((btn) => {
+        const modeObj = E.sc.modes.find((m) => m.id === btn.dataset.modeId);
+        btn.classList.toggle('on', Boolean(modeObj && modeObj.isActive(E.st)));
+      });
+    }
+    if (dockPills3 && E.st) {
+      dockPills3.querySelectorAll('.dock-pill[data-preset-id]').forEach((btn) => {
         btn.classList.toggle('on', btn.dataset.presetId === E.st.activePreset);
       });
     }
@@ -421,12 +544,12 @@ export function initApp() {
     explore() {
       if (E.sc) {
         upgradeMastery(E.mastery, E.sc.id, 'explored');
-        updateStamps();
+        renderLabDock();
       }
       updateTelemetryBar();
     },
     check() { checkGoal(); updateTelemetryBar(); },
-    refresh() { buildControls(); updateTelemetryBar(); },
+    refresh() { buildControls(E.tourMode && E.finished); renderLabDock(); updateTelemetryBar(); },
     feedback(msg, kind) { setFeedback(msg, kind); },
     skip() { skipInteraction(); },
     jumpBeat(j) { jumpToBeat(j); },
@@ -436,7 +559,7 @@ export function initApp() {
   function buildControls(end = false) {
     controlsEl.innerHTML = '';
     let any = false;
-    if (end) {
+    if (end && E.tourMode) {
       const row = document.createElement('div');
       row.className = 'row';
       const lbl = document.createElement('span');
@@ -468,7 +591,7 @@ export function initApp() {
         tRow.append(tag, txtNode);
         controlsEl.append(tRow);
         any = true;
-      } else if (E.waiting && b.wait) {
+      } else if (E.tourMode && E.waiting && b && b.wait) {
         const it = (E.sc.ints && E.sc.ints[b.wait]) || {};
         const gRow = document.createElement('div');
         gRow.className = 'goalrow';
@@ -486,20 +609,17 @@ export function initApp() {
         controlsEl.append(gRow);
         any = true;
       }
-      if (b && b.ctrl && E.sc.ctrls && E.sc.ctrls[b.ctrl]) {
+      const useBeatCtrl = (E.tourMode || E._explicitBeatQuiz) && b && b.ctrl && E.sc.ctrls && E.sc.ctrls[b.ctrl];
+      if (useBeatCtrl) {
         try {
           const node = E.sc.ctrls[b.ctrl](api);
           if (node) { controlsEl.append(node); any = true; }
         } catch (err) { showErr(err); }
-      } else if (E.sc.ctrls) {
-        // Fallback: expose primary control when paused/teacher mode so users can always interact
-        const firstKey = Object.keys(E.sc.ctrls)[0];
-        if (firstKey && E.teacherMode) {
-          try {
-            const node = E.sc.ctrls[firstKey](api);
-            if (node) { controlsEl.append(node); any = true; }
-          } catch (err) { showErr(err); }
-        }
+      } else if (typeof E.sc.buildLabControls === 'function') {
+        try {
+          const node = E.sc.buildLabControls(api);
+          if (node) { controlsEl.append(node); any = true; }
+        } catch (err) { showErr(err); }
       }
     }
     controlsEl.style.display = any ? '' : 'none';
@@ -518,33 +638,122 @@ export function initApp() {
     if (!E.sc) return;
     kickEl.textContent = E.sc.chapter[E.lang] || E.sc.chapter.zh;
     titleEl.textContent = E.sc.title[E.lang] || E.sc.title.zh;
-    updateStamps();
+    renderLabDock();
     updateTelemetryBar();
   }
 
-  function updateStamps() {
-    stampsEl.innerHTML = '';
+  function renderLabDock() {
     const mLabels = tUi('masteryLabels');
-    SCENES.forEach((sc, i) => {
-      const rankKey = E.mastery[sc.id] || 'unvisited';
-      const b = document.createElement('button');
-      b.className = 'stamp' + (i === E.sceneIdx ? ' current' : '') + (MASTERY_RANK[rankKey] >= 3 ? ' done' : '');
-      b.title = `${sc.short[E.lang]} (${mLabels[rankKey]})`;
-      b.onclick = () => startScene(i);
-      const dotEl = document.createElement('span');
-      dotEl.className = 'stamp-dot';
-      const nameEl = document.createElement('span');
-      nameEl.className = 'stamp-name';
-      nameEl.textContent = sc.short[E.lang];
-      const badgeEl = document.createElement('span');
-      badgeEl.className = 'stamp-rank';
-      badgeEl.textContent = rankKey === 'unvisited' ? '' : `· ${mLabels[rankKey]}`;
-      b.append(dotEl, nameEl, badgeEl);
-      stampsEl.append(b);
-    });
-    const chap = E.sc ? E.sc.chapter[E.lang] : '';
+    const roman = ['i', 'ii', 'iii', 'iv', 'v'];
+    if (dockPills1) {
+      dockPills1.innerHTML = '';
+      let activeBtn = null;
+      SCENES.forEach((sc, i) => {
+        const rankKey = E.mastery[sc.id] || 'unvisited';
+        const isCurrent = i === E.sceneIdx;
+        const dimmed = (E.viewFilter === 'F' && sc.level === 'NF')
+          || (E.viewFilter === 'NF' && sc.level === 'F');
+        const b = document.createElement('button');
+        b.className = 'dock-pill'
+          + (isCurrent ? ' on' : '')
+          + (MASTERY_RANK[rankKey] >= 3 ? ' done' : '')
+          + (dimmed ? ' dimmed' : '');
+        b.dataset.sceneIdx = String(i);
+        b.title = `${i + 1}. ${sc.short[E.lang]} (${mLabels[rankKey]})`;
+        b.onclick = () => startScene(i);
+        const num = document.createElement('span');
+        num.className = 'dock-num';
+        num.textContent = String(i + 1);
+        const lbl = document.createElement('span');
+        const dockTxt = (sc.dockTitle && (sc.dockTitle[E.lang] || sc.dockTitle.zh)) || sc.short[E.lang];
+        lbl.textContent = dockTxt;
+        b.append(num, lbl);
+        dockPills1.append(b);
+        if (isCurrent) activeBtn = b;
+      });
+      if (activeBtn && window.innerWidth < 860 && dockPills1.scrollWidth > dockPills1.clientWidth) {
+        const targetLeft = Math.max(0, activeBtn.offsetLeft - (dockPills1.clientWidth - activeBtn.offsetWidth) / 2);
+        dockPills1.scrollTo({ left: targetLeft, behavior: 'smooth' });
+      }
+    }
+
+    if (dockPills2) {
+      dockPills2.innerHTML = '';
+      const modes = (E.sc && E.sc.modes) || [];
+      modes.forEach((m) => {
+        const active = Boolean(E.st && m.isActive(E.st));
+        const b = document.createElement('button');
+        b.className = 'dock-pill' + (active ? ' on' : '');
+        b.dataset.modeId = m.id;
+        b.onclick = () => {
+          if (!E.st) return;
+          m.apply(E.st);
+          E._explicitBeatQuiz = false;
+          upgradeMastery(E.mastery, E.sc.id, 'explored');
+          buildControls(E.tourMode && E.finished);
+          renderLabDock();
+          updateTelemetryBar();
+          draw();
+        };
+        const num = document.createElement('span');
+        num.className = 'dock-num';
+        num.textContent = m.id;
+        const lbl = document.createElement('span');
+        lbl.textContent = (m.label && (m.label[E.lang] || m.label.zh)) || m.id;
+        b.append(num, lbl);
+        dockPills2.append(b);
+      });
+      const sep = document.createElement('span');
+      sep.className = 'dock-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      dockPills2.append(sep);
+
+      const infoBtn = document.createElement('button');
+      infoBtn.id = 'btn-layer-info';
+      infoBtn.className = 'dock-pill' + (E.showInfo ? ' on' : '');
+      infoBtn.setAttribute('aria-pressed', E.showInfo ? 'true' : 'false');
+      infoBtn.textContent = E.showInfo ? tUi('layerInfoOn') : tUi('layerInfoOff');
+      infoBtn.onclick = () => toggleInfo();
+
+      const tBtn = document.createElement('button');
+      tBtn.id = 'btn-tutor';
+      tBtn.className = 'dock-pill' + (E.tutorEnabled ? ' on' : '');
+      tBtn.setAttribute('aria-pressed', E.tutorEnabled ? 'true' : 'false');
+      tBtn.textContent = E.tutorEnabled ? tUi('tutorOn') : tUi('tutorOff');
+      tBtn.onclick = () => toggleTutor();
+
+      const rBtn = document.createElement('button');
+      rBtn.id = 'btn-reset';
+      rBtn.className = 'dock-pill';
+      rBtn.textContent = tUi('resetBtn');
+      rBtn.onclick = () => startScene(E.sceneIdx);
+
+      dockPills2.append(infoBtn, tBtn, rBtn);
+    }
+
+    if (dockPills3) {
+      dockPills3.innerHTML = '';
+      const presets = (E.sc && E.sc.presets) || [];
+      presets.forEach((pr, idx) => {
+        const active = Boolean(E.st && E.st.activePreset === pr.id);
+        const b = document.createElement('button');
+        b.className = 'dock-pill' + (active ? ' on' : '');
+        b.dataset.presetId = pr.id;
+        b.onclick = () => simApi.applyPreset(pr.id);
+        const num = document.createElement('span');
+        num.className = 'dock-num';
+        num.textContent = roman[idx] || String(idx + 1);
+        const lbl = document.createElement('span');
+        lbl.textContent = (pr.label && (pr.label[E.lang] || pr.label.zh)) || pr.id;
+        b.append(num, lbl);
+        dockPills3.append(b);
+      });
+    }
+
+    const chap = E.sc ? (E.sc.chapter[E.lang] || E.sc.chapter.zh) : '';
     sceneInfoEl.textContent = `${chap} · ${E.sceneIdx + 1} / ${SCENES.length}`;
   }
+  const updateStamps = renderLabDock;
 
   function updateTimeline() {
     timelineEl.innerHTML = '';
@@ -594,12 +803,12 @@ export function initApp() {
     if (E.lang === clean) return;
     E.lang = clean;
     syncHtmlLang();
-    // Preserve exact E.sceneIdx, E.beatIdx, and E.st (MAT-030)!
+    // Preserve exact E.sceneIdx, E.beatIdx, E.loopFrac, and E.st!
     updateChrome();
     const b = E.sc && E.sc.beats[E.beatIdx];
     if (b) setSubtitle(b.say || '');
-    if (E.voiceOn && !E.teacherMode) playStationVoice();
-    buildControls(E.finished);
+    if (E.tourMode && E.voiceOn && !E.teacherMode) playStationVoice();
+    buildControls(E.tourMode && E.finished);
     updateTimeline();
     renderGlossaryModal();
     renderQuizModal();
@@ -659,6 +868,122 @@ export function initApp() {
       if (audioEngine.activeChannel === 'tutor') audioEngine.stop();
     }
     syncHtmlLang();
+    renderLabDock();
+    draw();
+  }
+
+  function syncLoopUI() {
+    const pct = Math.round(Math.max(0, Math.min(1, E.loopFrac)) * 100);
+    if (loopScrub) loopScrub.value = String(pct);
+    if (loopBadge) {
+      loopBadge.textContent = E.lang === 'en'
+        ? `${tUi('loopPrefix')} · #${E.loopCount + 1} · ${pct}%`
+        : `${tUi('loopPrefix')} · 第 ${E.loopCount + 1} 輪 · ${pct}%`;
+    }
+  }
+
+  function setLoopFrac(f) {
+    const clean = Math.max(0, Math.min(1, Number(f) || 0));
+    E.loopFrac = clean;
+    E.loopTime = clean * E.loopDuration;
+    if (E.sc && E.sc.id === 's8' && E.st && E.st.phase === 'construct' && !E.st.stepLocked) {
+      const nextStep = 1 + Math.min(6, Math.floor(clean * 7));
+      if (E.st.constrStep !== nextStep) {
+        E.st.constrStep = nextStep;
+        if (E.sc._stepSlider) E.sc._stepSlider.set(nextStep);
+        if (E.sc._stepLbl && E.sc._stepsArr) E.sc._stepLbl.textContent = E.sc._stepsArr[nextStep - 1] || '';
+        updateTelemetryBar();
+      }
+    }
+    syncLoopUI();
+    draw();
+  }
+
+  function setViewFilter(next) {
+    const allowed = ['all', 'F', 'NF'];
+    E.viewFilter = allowed.includes(next) ? next : 'all';
+    syncHtmlLang();
+    renderLabDock();
+  }
+
+  function toggleInfo(force) {
+    const next = typeof force === 'boolean' ? force : !E.showInfo;
+    E.showInfo = next;
+    if (window.innerWidth < 860) {
+      E.mobileDrawerOpen = next;
+      const dp = $('drawer-panel');
+      if (dp) dp.classList.toggle('open', next);
+    }
+    syncHtmlLang();
+    renderLabDock();
+    draw();
+  }
+
+  function toggleTour(force) {
+    const next = typeof force === 'boolean' ? force : !E.tourMode;
+    if (next === E.tourMode) {
+      if (tourBarEl) tourBarEl.hidden = !next;
+      syncHtmlLang();
+      return;
+    }
+    if (next) {
+      stack.push('tour', {
+        sceneIdx: E.sceneIdx,
+        st: clone(E.st),
+        playing: E.playing,
+        loopFrac: E.loopFrac,
+        loopTime: E.loopTime,
+        loopCount: E.loopCount,
+        voiceOn: E.voiceOn,
+      });
+      E.tourMode = true;
+      E._explicitBeatQuiz = false;
+      if (tourBarEl) tourBarEl.hidden = false;
+      E.st = E.sc.init();
+      E.snapshots = [];
+      E.finished = false;
+      E.sceneGap = 0;
+      E.playing = !E.teacherMode;
+      enterBeat(0);
+      E.voiceOn = true;
+      audioEngine.setVoiceEnabled(true);
+      if (E.playing && !E.teacherMode) playStationVoice();
+      syncHtmlLang();
+      updateChrome();
+      updatePlayBtn();
+      draw();
+      return;
+    }
+    E.tourMode = false;
+    E._explicitBeatQuiz = false;
+    if (tourBarEl) tourBarEl.hidden = true;
+    audioEngine.stop();
+    const snap = stack.pop('tour');
+    if (snap) {
+      E.sceneIdx = snap.sceneIdx;
+      E.sc = SCENES[snap.sceneIdx];
+      E.st = clone(snap.st);
+      E.playing = snap.playing;
+      E.loopFrac = snap.loopFrac != null ? snap.loopFrac : 0;
+      E.loopTime = snap.loopTime != null ? snap.loopTime : 0;
+      E.loopCount = snap.loopCount != null ? snap.loopCount : 0;
+      E.voiceOn = Boolean(snap.voiceOn);
+      audioEngine.setVoiceEnabled(E.voiceOn);
+    }
+    E.waiting = false;
+    E.finished = false;
+    E.tweens = [];
+    E.sceneGap = 0;
+    E.durOverride = 0;
+    E.beatIdx = 0;
+    const introSay = (E.sc && E.sc.beats && E.sc.beats[0] && E.sc.beats[0].say) || (E.sc && E.sc.title) || '';
+    setSubtitle(introSay);
+    clearFeedback();
+    syncHtmlLang();
+    updateChrome();
+    buildControls(false);
+    updatePlayBtn();
+    syncLoopUI();
     draw();
   }
 
@@ -696,11 +1021,12 @@ export function initApp() {
       E.beatIdx = snap.beatIdx;
       E.playing = snap.playing;
       E.finished = snap.finished;
+      E._explicitBeatQuiz = Boolean(!E.tourMode && E.beatIdx > 0 && E.sc.beats[E.beatIdx] && E.sc.beats[E.beatIdx].ctrl && ['predict', 'q', 'q1', 'match'].includes(E.sc.beats[E.beatIdx].ctrl));
       updateChrome();
       updateTimeline();
       const b = E.sc.beats[E.beatIdx];
       setSubtitle((b && b.say) || '');
-      buildControls(E.finished);
+      buildControls(E.tourMode && E.finished);
       updatePlayBtn();
     }
   }
@@ -1037,6 +1363,9 @@ export function initApp() {
       teacher: Boolean(opts.teacher),
       theatre: Boolean(opts.theatre),
       tutor: E.tutorEnabled,
+      view: E.viewFilter,
+      tour: E.tourMode,
+      info: E.showInfo,
       paused: Boolean(opts.paused),
       speed: E.speed,
       st: E.st,
@@ -1303,6 +1632,7 @@ export function initApp() {
     if (E.drag) {
       E.drag = null;
       checkGoal();
+      renderLabDock();
       updateTelemetryBar();
     }
   }
@@ -1315,7 +1645,11 @@ export function initApp() {
     ctx.clearRect(0, 0, VW, VH);
     if (!E.sc || !E.st) return;
     try {
-      E.sc.render(ctx, VW, VH, E.st, E.clock, E.lang, { teacherMode: E.teacherMode });
+      E.sc.render(ctx, VW, VH, E.st, E.clock, E.lang, {
+        teacherMode: E.teacherMode,
+        showInfo: E.showInfo,
+        loopFrac: E.loopFrac,
+      });
     } catch (err) {
       showErr(err);
     }
@@ -1388,17 +1722,17 @@ export function initApp() {
     E.quizView = 'question';
     E.quizStickyIdx = null;
     if (E.sc) upgradeMastery(E.mastery, E.sc.id, 'visited');
-    updateStamps();
+    renderLabDock();
     if (quizModal.classList.contains('open')) renderQuizModal();
     setFeedback(tUi('resetProgressDone'), 'good');
   }
 
   /* ---------- Wire Top & Bottom Buttons ---------- */
   playBtn.addEventListener('click', () => {
-    if (E.finished) { startScene(0); return; }
+    if (E.tourMode && E.finished) { startScene(0); return; }
     E.playing = !E.playing;
     if (E.playing) {
-      if (E.voiceOn) {
+      if (E.tourMode && E.voiceOn) {
         if (audioEngine.audio && !audioEngine.audio.ended && audioEngine.activeChannel !== 'none') {
           audioEngine.resume();
         } else {
@@ -1419,12 +1753,45 @@ export function initApp() {
   }
   $('btn-prev-scene').addEventListener('click', () => startScene(E.sceneIdx - 1));
   $('btn-next-scene').addEventListener('click', () => startScene(E.sceneIdx + 1));
-  $('btn-prev-beat').addEventListener('click', () => stepBeat(-1));
-  $('btn-next-beat').addEventListener('click', () => stepBeat(1));
-  $('btn-replay').addEventListener('click', () => startScene(E.sceneIdx));
+  if ($('btn-prev-beat')) $('btn-prev-beat').addEventListener('click', () => stepBeat(-1));
+  if ($('btn-next-beat')) $('btn-next-beat').addEventListener('click', () => stepBeat(1));
+  $('btn-replay').addEventListener('click', () => {
+    if (E.tourMode) {
+      startScene(E.sceneIdx);
+      return;
+    }
+    E.loopTime = 0;
+    E.loopFrac = 0;
+    if (E.sc && E.sc.id === 's8' && E.st && E.st.phase === 'construct') {
+      E.st.stepLocked = false;
+      E.st.constrStep = 1;
+      if (E.sc._stepSlider) E.sc._stepSlider.set(1);
+      if (E.sc._stepLbl && E.sc._stepsArr) E.sc._stepLbl.textContent = E.sc._stepsArr[0] || '';
+    }
+    E.playing = !E.teacherMode;
+    syncLoopUI();
+    updatePlayBtn();
+    draw();
+  });
+
+  if (tourBtn) tourBtn.addEventListener('click', () => toggleTour());
+  if (tourExitBtn) tourExitBtn.addEventListener('click', () => toggleTour(false));
+  if (perspectiveGroup) {
+    perspectiveGroup.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => setViewFilter(btn.dataset.view));
+    });
+  }
+  if (loopScrub) {
+    loopScrub.addEventListener('pointerdown', () => { E._scrubbing = true; });
+    loopScrub.addEventListener('pointerup', () => { E._scrubbing = false; });
+    loopScrub.addEventListener('pointercancel', () => { E._scrubbing = false; });
+    loopScrub.addEventListener('input', () => {
+      const f = Math.max(0, Math.min(1, Number(loopScrub.value) / 100));
+      setLoopFrac(f);
+    });
+  }
 
   if (voiceBtn) voiceBtn.addEventListener('click', () => toggleVoice());
-  if (tutorBtn) tutorBtn.addEventListener('click', () => toggleTutor());
   $('btn-lang').addEventListener('click', () => setLanguage(E.lang === 'zh' ? 'en' : 'zh'));
   $('btn-theatre').addEventListener('click', () => toggleTheatre());
   $('btn-theatre-exit').addEventListener('click', () => toggleTheatre(false));
@@ -1435,13 +1802,14 @@ export function initApp() {
   if (resetProgBtn) resetProgBtn.addEventListener('click', () => resetProgress());
   $('btn-glossary').addEventListener('click', () => openGlossaryModal());
   $('btn-glossary-close').addEventListener('click', () => closeGlossaryModal());
-  $('btn-reset').addEventListener('click', () => startScene(E.sceneIdx));
 
   if (telemetryToggleBtn) {
     telemetryToggleBtn.addEventListener('click', () => {
       E.mobileDrawerOpen = !E.mobileDrawerOpen;
       $('drawer-panel').classList.toggle('open', E.mobileDrawerOpen);
+      if (window.innerWidth < 860) E.showInfo = E.mobileDrawerOpen;
       syncHtmlLang();
+      renderLabDock();
     });
   }
 
@@ -1467,6 +1835,7 @@ export function initApp() {
         draw();
         return;
       }
+      if (E.tourMode) { toggleTour(false); return; }
       if (E.teacherMode) { toggleTeacher(false); return; }
     }
     const tag = (e.target && e.target.tagName) || '';
@@ -1482,8 +1851,14 @@ export function initApp() {
       e.preventDefault();
       playBtn.click();
     }
-    else if (e.code === 'ArrowRight') stepBeat(1);
-    else if (e.code === 'ArrowLeft') stepBeat(-1);
+    else if (e.code === 'ArrowRight') {
+      if (E.tourMode) stepBeat(1);
+      else setLoopFrac((E.loopFrac + 0.1) % 1);
+    }
+    else if (e.code === 'ArrowLeft') {
+      if (E.tourMode) stepBeat(-1);
+      else setLoopFrac((E.loopFrac + 0.9) % 1);
+    }
     else if (e.code === 'KeyH') {
       if (E.theatreMode) return;
       if (!E.tutorEnabled) toggleTutor(true);
@@ -1516,9 +1891,12 @@ export function initApp() {
 
   const link = parseDeepLink(location.search, location.hash, SCENES.length);
   if (link.lang) E.lang = link.lang;
+  if (link.view) E.viewFilter = link.view;
+  if (typeof link.info === 'boolean') E.showInfo = link.info;
   syncHtmlLang();
   startScene(link.sceneIdx != null ? link.sceneIdx : 0);
-  if (link.beatIdx != null) jumpToBeat(link.beatIdx);
+  if (link.tour) toggleTour(true);
+  if (link.beatIdx != null && (link.tour || link.beatIdx > 0)) jumpToBeat(link.beatIdx);
   let appliedDeepLink = false;
   if (link.preset && E.sc.presets) {
     const pr = E.sc.presets.find((p) => p.id === link.preset);
@@ -1535,6 +1913,7 @@ export function initApp() {
   }
   if (appliedDeepLink) {
     buildControls();
+    renderLabDock();
     updateTelemetryBar();
   }
   if (link.speed) setSpeed(link.speed);
@@ -1560,6 +1939,11 @@ export function initApp() {
       tutorEnabled: E.tutorEnabled,
       tutorState: tutor.getSnapshot(),
       voiceOn: E.voiceOn,
+      tourMode: E.tourMode,
+      viewFilter: E.viewFilter,
+      showInfo: E.showInfo,
+      loopFrac: E.loopFrac,
+      loopCount: E.loopCount,
       audioState: audioEngine.getAudioState(),
       playing: E.playing,
       speed: E.speed,
@@ -1585,6 +1969,10 @@ export function initApp() {
     setLanguage: (l) => setLanguage(l),
     setSpeed: (s) => setSpeed(s),
     toggleVoice: (on) => toggleVoice(on),
+    toggleTour: (on) => toggleTour(on),
+    setViewFilter: (f) => setViewFilter(f),
+    toggleInfo: (on) => toggleInfo(on),
+    setLoopFrac: (f) => setLoopFrac(f),
     playTutorVoice: () => playTutorVoice(),
     toggleTutor: (on) => toggleTutor(on),
     clickTutor: () => {
@@ -1619,6 +2007,7 @@ export function initApp() {
         if (!('activePreset' in overrides)) E.st.activePreset = null;
         Object.assign(E.st, overrides);
         buildControls();
+        renderLabDock();
         updateTelemetryBar();
       }
       draw();
@@ -1629,7 +2018,9 @@ export function initApp() {
       if (!pr) return false;
       Object.assign(E.st, pr.vals);
       E.st.activePreset = id;
+      E._explicitBeatQuiz = false;
       buildControls();
+      renderLabDock();
       updateTelemetryBar();
       draw();
       return true;
@@ -1664,7 +2055,11 @@ export function initApp() {
     jumpToBeat,
     checkGoal,
     stepBeat,
-    play() { E.playing = true; if (E.voiceOn) playStationVoice(); updatePlayBtn(); },
+    toggleTour,
+    setViewFilter,
+    toggleInfo,
+    setLoopFrac,
+    play() { E.playing = true; if (E.tourMode && E.voiceOn) playStationVoice(); updatePlayBtn(); },
     pause() { E.playing = false; audioEngine.pause(); updatePlayBtn(); },
     tick(dt) { update(dt || 0.05, dt || 0.05); },
     draw() { draw(); },

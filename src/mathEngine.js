@@ -920,12 +920,21 @@ export function validateLogPoint(x, y, base = 10, mode = 'semilog') {
   return { valid: true, u, v, reason: null };
 }
 
-export function analyzeLogDataset(datasetKind = 'power', base = 10, sx = 'lin', sy = 'lin') {
+export function analyzeLogDataset(datasetKind = 'power', base = 10, sx = 'lin', sy = 'lin', params = {}) {
   const kind = datasetKind === 'exp' ? 'exp' : 'power';
   const lx = sx === 'log';
   const ly = sy === 'log';
   const logMode = lx && ly ? 'loglog' : ly ? 'semilog' : lx ? 'semilog_x' : 'linear';
-  const rawPts = kind === 'exp' ? [[0, 3], [1, 6], [2, 12], [3, 24]] : [[1, 2], [3, 18], [9, 162]];
+
+  const k = kind === 'exp'
+    ? (Number.isFinite(params?.k) && params.k > 0 ? params.k : 3)
+    : (Number.isFinite(params?.k) && params.k > 0 ? params.k : 2);
+  const n = Number.isFinite(params?.n) && params.n > 0 ? params.n : 2;
+  const aBase = Number.isFinite(params?.aBase) && params.aBase > 0 && Math.abs(params.aBase - 1) > EPS ? params.aBase : 2;
+
+  const rawPts = kind === 'exp'
+    ? [0, 1, 2, 3].map((x) => [x, cleanZero(k * Math.pow(aBase, x))])
+    : [1, 3, 9].map((x) => [x, cleanZero(k * Math.pow(x, n))]);
 
   const validPoints = [];
   const invalidPoints = [];
@@ -941,18 +950,19 @@ export function analyzeLogDataset(datasetKind = 'power', base = 10, sx = 'lin', 
   const expectedSlope = !baseValid
     ? null
     : kind === 'exp'
-      ? cleanZero(Math.log(2) / lnB)
-      : 2;
+      ? cleanZero(Math.log(aBase) / lnB)
+      : cleanZero(n);
   const expectedIntercept = !baseValid
     ? null
-    : kind === 'exp'
-      ? cleanZero(Math.log(3) / lnB)
-      : cleanZero(Math.log(2) / lnB);
+    : cleanZero(Math.log(k) / lnB);
 
   return {
     datasetKind: kind,
     base,
     logMode,
+    k,
+    n: kind === 'power' ? n : null,
+    aBase: kind === 'exp' ? aBase : null,
     validPoints,
     invalidPoints,
     isLinearized,
@@ -1332,6 +1342,22 @@ export function intersectCircleGeneralLine(circle, lineGeneral) {
     foot,
     distanceAgreement,
   };
+}
+
+export function solveCircleLineTangent(cx, cy, r, lineKind = 'slope', slopeOrX = 1, side = 1) {
+  if (![cx, cy, r, slopeOrX].every(Number.isFinite) || r < 0) {
+    return { valid: false, reason: 'invalid_input' };
+  }
+  const sgn = side < 0 ? -1 : 1;
+  if (lineKind === 'vertical') {
+    const xVert = cleanZero(cx + sgn * r);
+    const line = verticalLine(xVert);
+    return { valid: true, lineKind: 'vertical', xVert, line };
+  }
+  const m = slopeOrX;
+  const lineB = cleanZero((cy - m * cx) + sgn * r * Math.hypot(1, m));
+  const line = lineGeneralFromSlopeIntercept(m, lineB);
+  return { valid: true, lineKind: 'slope', m, lineB, line };
 }
 
 /* ============================================================================

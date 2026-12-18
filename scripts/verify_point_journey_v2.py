@@ -128,13 +128,13 @@ def main():
                 # 2b. Verify V2.2 S2 Two-Point Form & Perpendicular Through P1 (s2-twopoint) + AUD-V22-003 preset DOM sync
                 page.evaluate("() => window.__sim.goTo(2, 5)")
                 assert page.evaluate("() => window.__sim.applyPreset('s2-twopoint')") is True
-                assert page.locator("#controls .preset-row .seg[data-preset-id='s2-twopoint'].on").count() == 1, "Preset DOM .on missing after applyPreset"
+                assert page.locator("#dock-row-3 .dock-pill[data-preset-id='s2-twopoint'].on").count() == 1, "Preset DOM .on missing after applyPreset"
                 pm_2pt = page.evaluate("() => window.__sim.getPlotMetrics()")
                 assert pm_2pt["equalAspect"] is True, f"[{browser_name}] S2 twopoint equalAspect fail: {pm_2pt}"
                 page.evaluate("() => window.__sim.dragPointWorld('P1', -2, -1)")
                 s2_2pt_st = page.evaluate("() => window.__sim.getState().st")
                 assert s2_2pt_st["x1"] == -2 and s2_2pt_st["y1"] == -1 and s2_2pt_st["activePreset"] is None, f"S2 P1 drag fail: {s2_2pt_st}"
-                assert page.locator("#controls .preset-row .seg.on").count() == 0, "AUD-V22-003 stale preset .seg.on remained after P1 drag!"
+                assert page.locator("#dock-row-3 .dock-pill.on").count() == 0, "AUD-V22-003 stale preset .dock-pill.on remained after P1 drag!"
                 assert "P₁(-2,-1)" in page.text_content("#controls"), f"AUD-V22-003 S2 readout did not update: {page.text_content('#controls')}"
                 s2_2pt_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
                 assert "⊥ (P₁):" in s2_2pt_tele and "m =" in s2_2pt_tele, f"S2 twopoint telemetry missing perp/slope: {s2_2pt_tele}"
@@ -163,7 +163,7 @@ def main():
                 s4_drag_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
                 assert abs(s4_drag_st["refX"] + 2) < 1e-6 and s4_drag_st["activePreset"] is None, f"S4 drag P fail: {s4_drag_st}"
                 assert "P(-2, -2)" in s4_drag_tele, f"AUD-V22-001 s4 drag telemetry P(-2, -2) missing: {s4_drag_tele}"
-                assert page.locator("#controls .preset-row .seg.on").count() == 0, "AUD-V22-003 stale preset .seg.on remained after S4 P drag!"
+                assert page.locator("#dock-row-3 .dock-pill.on").count() == 0, "AUD-V22-003 stale preset .dock-pill.on remained after S4 P drag!"
 
                 # 4b. Verify V2.2 S5 Exponential Semilog (s5-exp-semilog), panelR clearance (AUD-V22-002) & x=0 Domain Guard
                 page.evaluate("() => window.__sim.goTo(5, 0)")
@@ -174,7 +174,7 @@ def main():
                 assert "k=3, a=2" in s5_exp_tele, f"S5 exp semilog telemetry fail: {s5_exp_tele}"
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "14_desktop_s5_exp_semilog.png"))
-                page.locator("#controls .seg-group").nth(1).locator("button", has_text="log").click()
+                page.locator("#dock-row-2 .dock-pill[data-mode-id='C']").click()
                 s5_guard_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
                 assert "(0, 3)" in s5_guard_tele and ("定義域保護" in s5_guard_tele or "Domain guard" in s5_guard_tele), f"S5 x=0 domain guard fail: {s5_guard_tele}"
 
@@ -185,7 +185,7 @@ def main():
                 assert abs(s6_st["px"] - 1.0) < 0.2, f"Bug 2 free drag locked px: {s6_st}"
                 page.evaluate("() => window.__sim.goTo(6, 1, { mode: 'angle', px: 2, py: -2 })")
                 s6_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
-                assert "y = x" in s6_tele and "y = −x" in s6_tele, f"Bug 2 second bisector missing: {s6_tele}"
+                assert "y = x" in s6_tele and ("y = −x" in s6_tele or "y = -x" in s6_tele), f"Bug 2 second bisector missing: {s6_tele}"
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "03_desktop_s6_angle_bisectors.png"))
                 assert page.evaluate("() => window.__sim.applyPreset('s6-parallel')") is True
@@ -356,7 +356,7 @@ def main():
                 page.set_viewport_size({"width": 1440, "height": 900})
                 page.goto(f"{base_url}?lang=en&s=5&preset=s5-exp-semilog&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
-                assert page.locator('#controls .seg[data-preset-id="s5-exp-semilog"].on').count() == 1, "AUD-V22-004 pure ?preset= did not highlight active preset in #controls!"
+                assert page.locator('#dock-row-3 .dock-pill[data-preset-id="s5-exp-semilog"].on').count() == 1, "AUD-V22-004 pure ?preset= did not highlight active preset in #dock-row-3!"
                 assert "y = 3 · 2ˣ" in page.text_content("#mobile-telemetry"), f"AUD-V22-004 pure ?preset= left #mobile-telemetry stale: {page.text_content('#mobile-telemetry')}"
 
                 page.goto(f"{base_url}?lang=en&s=8&preset=s8-obtuse&paused=1&teacher=1", wait_until="domcontentloaded")
@@ -460,10 +460,12 @@ def main():
                 page.click("#btn-quiz-close")
                 assert page.evaluate("() => window.__sim.getState().stackDepth") == 0
 
-                # Voice toggle + V2.5 3-track Audio-Master (tour_zh / tutor_zh / tour_en) + Keyboard shortcuts even while button focused (AUD-V23-002)
+                # Voice toggle via #btn-tour + V2.5 3-track Audio-Master (tour_zh / tutor_zh / tour_en) + Keyboard shortcuts even while button focused (AUD-V23-002)
                 page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.manifestLoaded === true && a.trackCount === 30; }", timeout=10000)
-                page.click("#btn-voice")
+                page.click("#btn-tour")
+                assert page.locator("#tour-bar").is_visible()
                 assert page.get_attribute("#btn-voice", "aria-pressed") == "true"
+                assert page.evaluate("() => window.__sim.getState().tourMode") is True
                 assert page.evaluate("() => window.__sim.getState().voiceOn") is True
                 page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.trackId === 'tour_zh_00_s0' && a.channel === 'tour' && a.cachedCount >= 1 && ['READY','PLAYING','PAUSED','COMPLETED'].includes(a.state); }", timeout=10000)
 
@@ -477,7 +479,7 @@ def main():
                 assert "Voice: ON" in page.text_content("#btn-voice")
                 page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.trackId === 'tour_en_00_s0' && a.channel === 'tour' && a.voiceId === 'English_WiseScholar' && a.cachedCount >= 3 && ['READY','PLAYING','PAUSED','COMPLETED'].includes(a.state); }", timeout=10000)
 
-                # Restore Chinese and turn voice OFF cleanly
+                # Restore Chinese and turn voice OFF + exit tour cleanly
                 page.keyboard.press("KeyL")
                 assert page.evaluate("() => document.documentElement.lang") == "zh-HK"
                 page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.trackId === 'tour_zh_00_s0' && a.channel === 'tour' && ['READY','PLAYING','PAUSED','COMPLETED'].includes(a.state); }", timeout=10000)
@@ -485,6 +487,10 @@ def main():
                 assert page.get_attribute("#btn-voice", "aria-pressed") == "false"
                 st_voff = page.evaluate("() => window.__sim.getState()")
                 assert st_voff["voiceOn"] is False and st_voff["audioState"]["channel"] == "none", f"Voice OFF did not stop audio: {st_voff}"
+                page.click("#btn-tour-exit")
+                assert page.locator("#tour-bar").is_hidden()
+                assert page.evaluate("() => window.__sim.getState().tourMode") is False
+                assert page.evaluate("() => window.__sim.getState().stackDepth") == 0
                 page.keyboard.press("Escape")
                 assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 0
                 page.keyboard.press("Digit3")
@@ -579,6 +585,128 @@ def main():
                 page.wait_for_timeout(120)
                 assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 0, "Theatre mode must collapse tutor bubble!"
                 check_theatre_metrics(page, browser_name, "390x844-tutor-theatre")
+
+                # 11e. Verify V2.6 Lab Dock (3 non-merging rows), Continuous Loop, Tour Restore, F/NF Filter, Info Toggle, S7 Δ=0 & S8 stepLocked
+                for vw, vh, tag in [(1440, 900, "v26-1440x900"), (1920, 1080, "v26-1920x1080")]:
+                    page.set_viewport_size({"width": vw, "height": vh})
+                    page.goto(base_url, wait_until="domcontentloaded")
+                    page.wait_for_function("() => window.__ready === true", timeout=10000)
+                    dock_m = page.evaluate("""() => {
+                        const r1 = document.getElementById('dock-row-1').getBoundingClientRect();
+                        const r2 = document.getElementById('dock-row-2').getBoundingClientRect();
+                        const r3 = document.getElementById('dock-row-3').getBoundingClientRect();
+                        const dock = document.getElementById('lab-dock').getBoundingClientRect();
+                        return {
+                            row1Bottom: r1.bottom, row2Top: r2.top, row2Bottom: r2.bottom, row3Top: r3.top,
+                            dockBottom: dock.bottom, winH: window.innerHeight,
+                            r1Pills: document.querySelectorAll('#dock-pills-1 .dock-pill').length,
+                            tourHidden: document.getElementById('tour-bar').hidden,
+                        };
+                    }""")
+                    assert dock_m["r1Pills"] == 10, f"[{tag}] Expected 10 stations in Row 1: {dock_m}"
+                    assert dock_m["tourHidden"] is True, f"[{tag}] #tour-bar should be hidden in Lab Mode"
+                    assert dock_m["row1Bottom"] <= dock_m["row2Top"] + 1 and dock_m["row2Bottom"] <= dock_m["row3Top"] + 1, f"[{tag}] 3 dock rows merged or overlapping: {dock_m}"
+                    if vw == 1440:
+                        assert dock_m["dockBottom"] <= dock_m["winH"] + 2, f"[{tag}] #lab-dock clipped below 900px fold: {dock_m}"
+                    assert_layout_clean(page, f"{browser_name}-{tag}")
+
+                # Continuous Loop on s0 without auto-switching stations or overwriting rateA slider
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.evaluate("""() => {
+                    const sliders = Array.from(document.querySelectorAll('#controls label.slider'));
+                    const sRateA = sliders.find(c => c.textContent.includes('Plan A'));
+                    const inp = sRateA.querySelector('input[type="range"]');
+                    inp.value = '140';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                }""")
+                for _ in range(5):
+                    page.evaluate("() => window.__film.tick(4.5)")
+                loop_st = page.evaluate("() => window.__sim.getState()")
+                assert loop_st["tourMode"] is False and loop_st["sceneIdx"] == 0, f"Continuous loop switched away from s0: {loop_st}"
+                assert loop_st["loopCount"] >= 2, f"Expected loopCount >= 2 after 22.5s: {loop_st['loopCount']}"
+                assert loop_st["st"]["rateA"] == 140, f"Continuous loop overwrote user rateA=140: {loop_st['st']}"
+
+                # Tour Mode SessionStateStack save/restore preserves user station & sliders
+                page.click("#btn-tour")
+                assert page.evaluate("() => window.__sim.getState().tourMode") is True
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='2']").click()
+                assert page.evaluate("() => window.__sim.getState().sceneIdx") == 2
+                page.click("#btn-tour-exit")
+                restored_st = page.evaluate("() => window.__sim.getState()")
+                assert restored_st["tourMode"] is False and restored_st["sceneIdx"] == 0 and restored_st["st"]["rateA"] == 140, f"Tour exit failed to restore Lab s0/rateA=140: {restored_st}"
+
+                # Perspective filter (F / NF / all) dims non-matching pills without shifting positions or losing parameters
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='1']").click()
+                page.evaluate("""() => {
+                    const sliders = Array.from(document.querySelectorAll('#controls label.slider'));
+                    const c1Ctrl = sliders.find(c => c.textContent.includes('c₁'));
+                    const inp = c1Ctrl.querySelector('input[type="range"]');
+                    inp.value = '4';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                }""")
+                page.click("#btn-view-nf")
+                f_m = page.evaluate("() => ({ pills: document.querySelectorAll('#dock-pills-1 .dock-pill').length, dimmed: document.querySelectorAll('#dock-pills-1 .dock-pill.dimmed').length, st: window.__sim.getState() })")
+                assert f_m["pills"] == 10 and f_m["dimmed"] == 4 and f_m["st"]["sceneIdx"] == 1 and f_m["st"]["st"]["c1"] == 4, f"NF filter failed: {f_m}"
+                page.click("#btn-view-f")
+                assert page.locator("#dock-pills-1 .dock-pill.dimmed").count() == 5, "F filter should dim 5 NF stations (s4..s8)"
+                page.click("#btn-view-all")
+                assert page.locator("#dock-pills-1 .dock-pill.dimmed").count() == 0
+
+                # Row 2 Info Box Layer Toggle
+                page.click("#btn-layer-info")
+                assert page.evaluate("() => window.__sim.getState().showInfo") is False and page.get_attribute("#btn-layer-info", "aria-pressed") == "false"
+                page.click("#btn-layer-info")
+                assert page.evaluate("() => window.__sim.getState().showInfo") is True and page.get_attribute("#btn-layer-info", "aria-pressed") == "true"
+
+                # Station 7 Free m Slider + Analytic Tangent Δ=0 button
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.locator("#dock-row-2 .dock-pill[data-mode-id='B']").click()
+                page.evaluate("""() => {
+                    const sliders = Array.from(document.querySelectorAll('#controls label.slider'));
+                    const mCtrl = sliders.find(c => c.textContent.includes('m ('));
+                    const inp = mCtrl.querySelector('input[type="range"]');
+                    inp.value = '0.75';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                }""")
+                page.locator("#controls button", has_text=re.compile(r"相切|Tangent")).click()
+                page.wait_for_timeout(80)
+                s7_tan = page.evaluate("() => ({ st: window.__sim.getState().st, tele: window.__sim.getTelemetry().map(x => x.t).join(' | ') })")
+                assert abs(s7_tan["st"]["lineM"] - 0.75) < 1e-6 and ("相切" in s7_tan["tele"] or "Tangent" in s7_tan["tele"]), f"S7 analytic tangent failed: {s7_tan}"
+                assert_layout_clean(page, f"{browser_name}-v26-s7-tangent")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "25_desktop_v26_dock_s7_tangent.png"))
+
+                # Station 8 Construction Loop Auto-Step + Manual stepLocked + Replay Unlock
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='8']").click()
+                page.locator("#dock-row-2 .dock-pill[data-mode-id='B']").click()
+                page.evaluate("() => window.__film.tick(3.5)")
+                s8_auto = page.evaluate("() => window.__sim.getState().st")
+                assert s8_auto["constrStep"] > 1 and s8_auto["stepLocked"] is False, f"S8 loop auto-step failed: {s8_auto}"
+                page.locator("#controls button.btn", has_text=re.compile(r"^▶$")).click()
+                locked_step = page.evaluate("() => window.__sim.getState().st.constrStep")
+                assert page.evaluate("() => window.__sim.getState().st.stepLocked") is True
+                page.evaluate("() => window.__film.tick(3.0)")
+                assert page.evaluate("() => window.__sim.getState().st.constrStep") == locked_step, "Locked constrStep overwritten by loop!"
+                page.click("#btn-replay")
+                s8_rep = page.evaluate("() => window.__sim.getState().st")
+                assert s8_rep["stepLocked"] is False and s8_rep["constrStep"] == 1, f"Replay did not reset S8 step lock: {s8_rep}"
+
+                # Mobile 390x844 V2.6 3-Row Dock Check
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(180)
+                mob_dock = page.evaluate("""() => {
+                    const r1 = document.getElementById('dock-row-1').getBoundingClientRect();
+                    const r2 = document.getElementById('dock-row-2').getBoundingClientRect();
+                    const r3 = document.getElementById('dock-row-3').getBoundingClientRect();
+                    return { r1h: r1.height, r2h: r2.height, r3h: r3.height, r1b: r1.bottom, r2t: r2.top, r2b: r2.bottom, r3t: r3.top };
+                }""")
+                assert mob_dock["r1b"] <= mob_dock["r2t"] + 1 and mob_dock["r2b"] <= mob_dock["r3t"] + 1, f"Mobile 3-row dock merged: {mob_dock}"
+                assert_layout_clean(page, f"{browser_name}-v26-mobile-390-dock")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "26_mobile_390_v26_dock.png"))
 
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")

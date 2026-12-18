@@ -139,7 +139,7 @@ export function panel(c, x, y, lines, opt = {}) {
  * so narrow mobile viewports never suffer overlapping formula boxes!
  */
 export function panelR(c, W, y, lines, opt = {}) {
-  if (W < 860 || !lines || !lines.length) return { x: W, w: 0, h: 0 };
+  if (opt.hidden || W < 860 || !lines || !lines.length) return { x: W, w: 0, h: 0 };
   const lh = opt.lh || 25;
   const pad = opt.pad || 12;
   let w = 0;
@@ -192,8 +192,8 @@ export class Plot {
     this.y1 = y1;
     const compact = W < 860;
     const leftPad = compact ? 44 : 74;
-    const topPad = compact ? 64 : 74;
-    const bottomPad = H < 400 ? 52 : compact ? 74 : 114;
+    const topPad = compact ? 64 : 70;
+    const bottomPad = H < 430 ? 58 : compact ? 74 : 96;
     let a = opt.area || {
       x: leftPad,
       y: topPad,
