@@ -72,11 +72,26 @@ const NUMERIC_ALLOWLIST = {
   powerN: [0.5, 4],
   expK: [0.5, 12],
   expA: [1.5, 6],
-  locusBx: [2, 10],
+  locusAx: [-6, 10],
+  locusAy: [-6, 10],
+  locusBx: [-4, 10],
+  locusBy: [-6, 10],
   locusR: [1, 6],
   locusD: [0.5, 5],
   locusRefK: [-3, 6],
-  locusAngleDeg: [20, 90],
+  locusM: [-3, 3],
+  locusC1: [-6, 8],
+  locusC2: [-6, 8],
+  locusOx: [-4, 8],
+  locusOy: [-4, 8],
+  locusAngleDeg: [20, 150],
+  locusFocusX: [-4, 9],
+  locusFocusY: [-4, 8],
+  locusDirK: [-4, 6],
+  extUx: [-10, 18],
+  extUy: [-14, 12],
+  chordAngA: [-7, 7],
+  chordAngB: [-7, 7],
   lineM: [-4, 4],
   refX: [-5, 5],
   m: [5, 200],
@@ -92,23 +107,25 @@ const NUMERIC_ALLOWLIST = {
   leadCoeff: [-5, 5],
   lineB: [-12, 12],
   xVert: [-10, 10],
-  px: [-10, 14],
+  px: [-10, 16],
   py: [-10, 14],
-  ax: [-8, 14],
-  ay: [-8, 14],
-  bx: [-8, 14],
-  by: [-8, 14],
-  cx: [-8, 14],
-  cy: [-8, 14],
+  ax: [-8, 16],
+  ay: [-8, 16],
+  bx: [-8, 16],
+  by: [-8, 16],
+  cx: [-8, 16],
+  cy: [-8, 16],
   constrStep: [0, 7],
   base: [2, 10],
-  selected: [1, 4],
+  selected: [1, 5],
   euler: [0, 1],
 };
 
 const ENUM_ALLOWLIST = {
-  phase: ['mc', 'perp', 'q', 'twopoint', 'garden', 'vertex', 'delta', 'build', 'order', 'general', 'line', 'free', 'construct', 'constraint'],
-  mode: ['bisector', 'circle', 'angle', 'parallel'],
+  phase: ['mc', 'perp', 'q', 'twopoint', 'garden', 'vertex', 'delta', 'build', 'order', 'general', 'line', 'cross', 'free', 'construct', 'constraint'],
+  mode: ['bisector', 'circle', 'diameter', 'parallel', 'midline', 'angle', 'parabola'],
+  locusMethod: ['geom', 'algebra'],
+  crossKind: ['chord2017', 'tangent2024'],
   dataset: ['power', 'exp'],
   family: ['quad', 'abs', 'cubic', 'asym'],
   sx: ['lin', 'log'],
@@ -118,11 +135,11 @@ const ENUM_ALLOWLIST = {
   mapFilter: ['all', 'F', 'NF'],
 };
 
-const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection', 'showPerp'];
+const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection', 'showPerp', 'showFullLocus', 'show2019Bisector'];
 
 export const STORAGE_KEY = 'uniplus_point_journey_v2_progress';
 
-export function loadProgress(sceneIds = [], quizLen = 15) {
+export function loadProgress(sceneIds = [], quizLen = 19) {
   try {
     if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -143,8 +160,9 @@ export function loadProgress(sceneIds = [], quizLen = 15) {
     }
 
     const quizAnswers = Array(quizLen).fill(null);
-    if (Array.isArray(parsed.quizAnswers) && parsed.quizAnswers.length === quizLen) {
-      for (let i = 0; i < quizLen; i++) {
+    if (Array.isArray(parsed.quizAnswers)) {
+      const nCopy = Math.min(parsed.quizAnswers.length, quizLen);
+      for (let i = 0; i < nCopy; i++) {
         const a = parsed.quizAnswers[i];
         if (a === 0 || a === 1 || a === 2 || a === 3) quizAnswers[i] = a;
       }
@@ -270,7 +288,7 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
       let clamped = Math.max(min, Math.min(max, val));
       if (key === 'base') clamped = clamped === 2 ? 2 : 10;
       else if (key === 'euler') clamped = clamped >= 0.5 ? 1 : 0;
-      else if (key === 'selected') clamped = clampInt(clamped, 1, 4);
+      else if (key === 'selected') clamped = clampInt(clamped, 1, 5);
       else if (key === 'constrStep') clamped = clampInt(clamped, 1, 7);
       else if (key === 'leadCoeff' && Math.abs(clamped) < 1e-9) clamped = 1;
       out.stateOverrides[key] = clamped;

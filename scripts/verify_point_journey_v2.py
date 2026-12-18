@@ -271,13 +271,13 @@ def main():
                 page.locator("#glossary-modal .paper-list .p-row button.seg").first.click()
                 assert page.locator("#glossary-modal.open").count() == 0, "Glossary jump did not close modal!"
 
-                # 9. Verify SessionStateStack on Quiz open -> 15 dots -> Escape restore & Quiz Jump -> q3, q5, q9
+                # 9. Verify SessionStateStack on Quiz open -> 19 dots -> Escape restore & Quiz Jump -> q3, q5, q9
                 page.evaluate("() => window.__sim.goTo(8, 0)")
                 page.evaluate("() => window.__sim.applyPreset('s8-obtuse')")
                 before_quiz = page.evaluate("() => window.__sim.getState()")
                 page.click("#btn-quiz")
                 assert page.locator("#quiz-modal.open").count() == 1
-                assert page.locator("#quiz-modal .q-dot").count() == 15, f"Expected 15 quiz dots, got {page.locator('#quiz-modal .q-dot').count()}"
+                assert page.locator("#quiz-modal .q-dot").count() == 19, f"Expected 19 quiz dots, got {page.locator('#quiz-modal .q-dot').count()}"
                 assert page.locator("#quiz-modal .q-explain").count() == 0, "AUD-014 empty q-explain box visible!"
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "05_desktop_quiz_modal.png"))
@@ -721,7 +721,7 @@ def main():
                     page.locator(f"#dock-pills-1 .dock-pill[data-scene-idx='{s_i}']").click()
                     page.wait_for_timeout(60)
                     p_labels = page.evaluate("""() => Array.from(document.querySelectorAll('#dock-pills-3 .dock-pill')).map(el => el.textContent.trim())""")
-                    assert 3 <= len(p_labels) <= 5, f"[{browser_name}] Station {s_i} preset count invalid: {p_labels}"
+                    assert 3 <= len(p_labels) <= 7, f"[{browser_name}] Station {s_i} preset count invalid: {p_labels}"
                     for lbl in p_labels:
                         assert re.search(r"\bP[1-8]\b", lbl) is None, f"[{browser_name}] Station {s_i} leaked Pn prefix: {lbl}"
 
@@ -801,8 +801,8 @@ def main():
                     return { text: m.innerText, verified, pending, refs };
                 }""")
                 assert "Centroid (divides each median 2:1)" in gl_check["text"], f"[{browser_name}] Missing aligned EN Centroid in glossary"
-                assert len(gl_check["verified"]) == 1 and "Verified Papers" in gl_check["verified"][0], f"[{browser_name}] Bad verified badge: {gl_check['verified']}"
-                assert len(gl_check["pending"]) >= 6, f"[{browser_name}] Missing pending badges: {gl_check['pending']}"
+                assert len(gl_check["verified"]) == 3 and "Verified Papers" in gl_check["verified"][0], f"[{browser_name}] Bad verified badge: {gl_check['verified']}"
+                assert len(gl_check["pending"]) == 5, f"[{browser_name}] Unexpected pending badges: {gl_check['pending']}"
                 for rtxt in gl_check["refs"]:
                     assert re.search(r"[\u4e00-\u9fff]", rtxt) is None, f"[{browser_name}] CJK leaked into EN .p-refs: {rtxt}"
                 if browser_name == "chromium":
@@ -826,6 +826,117 @@ def main():
 
                 page.evaluate("() => { window.location.hash = '#s4b2'; }")
                 page.wait_for_function("() => { const s = window.__sim.getState(); return s.sceneIdx === 4 && s.beatIdx === 2 && s.playing === false; }", timeout=5000)
+
+                # 11g. V2.8 Option A — Full 6-Type HKDSE Locus, Cross-Topic Circle/Centres, Quiz Hints & Glossary Quick-Ref
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(100)
+                assert page.locator("#dock-pills-2 .dock-pill[data-mode-id]").count() == 6, f"[{browser_name}] S6 expected 6 modes A-F"
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-diameter']").click()
+                page.wait_for_timeout(100)
+                sub_diam = page.inner_text("#subtitle")
+                tele_diam = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                pm_diam = page.evaluate("() => window.__sim.getPlotMetrics()")
+                assert "∠APB = 90°" in sub_diam and "剔除" in sub_diam and pm_diam["equalAspect"] is True, f"[{browser_name}] s6-diameter failed: {sub_diam}"
+                assert "∠APB" in tele_diam, f"[{browser_name}] s6-diameter telemetry fail: {tele_diam}"
+                assert_layout_clean(page, f"{browser_name}-v28-s6-diameter")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "30_desktop_v28_s6_diameter.png"))
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-midline']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.dragPointWorld('P', 2.0, 3.0)")
+                page.wait_for_timeout(60)
+                st_mid = page.evaluate("() => window.__sim.getState().st")
+                assert len(st_mid["trail"]) >= 1, f"[{browser_name}] s6-midline drag did not record trail: {st_mid}"
+                page.click("#btn-locus-method")
+                assert page.evaluate("() => window.__sim.getState().st.locusMethod") == "dist"
+                page.click("#btn-locus-method")
+                assert_layout_clean(page, f"{browser_name}-v28-s6-midline")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "31_desktop_v28_s6_midline_2018.png"))
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-parabola']").click()
+                page.wait_for_timeout(100)
+                sub_para = page.inner_text("#subtitle")
+                assert "拋物線" in sub_para and "(x − 3)²" in sub_para, f"[{browser_name}] s6-parabola fail: {sub_para}"
+                assert_layout_clean(page, f"{browser_name}-v28-s6-parabola")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "32_desktop_v28_s6_parabola.png"))
+
+                # Teacher Mode hides S6 Full Locus initially, then reveal toggles on
+                page.click("#btn-teacher")
+                page.wait_for_timeout(80)
+                assert page.evaluate("() => window.__sim.getState().st.teacherShowLocus") is False
+                page.click("#btn-locus-reveal")
+                assert page.evaluate("() => window.__sim.getState().st.teacherShowLocus") is True
+                page.click("#btn-teacher")
+
+                # S7 Mode D Cross-Topic Presets
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-chord-2017']").click()
+                page.wait_for_timeout(100)
+                sub_c2017 = page.inner_text("#subtitle")
+                assert "2017" in sub_c2017 and "G(3, 2)" in sub_c2017, f"[{browser_name}] s7-chord-2017 fail: {sub_c2017}"
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-tangent-2024']").click()
+                page.wait_for_timeout(100)
+                tele_t2024 = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                pm_t2024 = page.evaluate("() => window.__sim.getPlotMetrics()")
+                assert "102.1" in tele_t2024 and "> 100" in tele_t2024 and pm_t2024["equalAspect"] is True, f"[{browser_name}] s7-tangent-2024 fail: {tele_t2024}"
+                assert_layout_clean(page, f"{browser_name}-v28-s7-tangent-2024")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "33_desktop_v28_s7_tangent_2024.png"))
+
+                # S8 2019 Incentre Preset & S9 R5 Route
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='8']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s8-2019-incentre']").click()
+                page.wait_for_timeout(100)
+                tele_s8 = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
+                assert "8x − y − 60 = 0" in tele_s8 and "pr=2a" in tele_s8, f"[{browser_name}] s8-2019-incentre fail: {tele_s8}"
+
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='9']").click()
+                page.wait_for_timeout(80)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s9-r5']").click()
+                page.wait_for_timeout(80)
+                st_r5 = page.evaluate("() => window.__sim.getState().st")
+                assert st_r5["selected"] == 5 and st_r5["r5"] is True, f"[{browser_name}] S9 R5 fail: {st_r5}"
+
+                # Glossary #locus-quick-ref jump + Quiz 19 non-spoiler hint toggle
+                page.click("#btn-glossary")
+                page.wait_for_timeout(100)
+                assert page.locator("#locus-quick-ref .locus-ref-row").count() == 6, f"[{browser_name}] Expected 6 LOCUS_QUICK_REF rows"
+                page.locator("#locus-quick-ref button[data-locus-preset='s6-parabola']").click()
+                page.wait_for_timeout(100)
+                assert page.locator("#glossary-modal.open").count() == 0
+                st_jmp = page.evaluate("() => window.__sim.getState()")
+                assert st_jmp["sceneIdx"] == 6 and st_jmp["st"]["mode"] == "parabola", f"[{browser_name}] Quick-ref jump fail: {st_jmp}"
+
+                page.click("#btn-quiz")
+                page.wait_for_timeout(100)
+                assert page.locator("#quiz-modal .q-dot").count() == 19
+                page.locator("#quiz-modal .q-dot", has_text=re.compile(r"^16$")).click()
+                page.wait_for_timeout(60)
+                assert page.locator("#quiz-modal .q-hint").count() == 0
+                assert page.locator("#quiz-modal .q-explain").count() == 0
+                page.click("#btn-quiz-hint")
+                page.wait_for_timeout(80)
+                assert page.locator("#quiz-modal .q-hint").count() == 1
+                assert page.locator("#quiz-modal .q-explain").count() == 0, f"[{browser_name}] Quiz hint revealed answer!"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "34_desktop_v28_quiz_hint_19.png"))
+                page.click("#btn-quiz-close")
+
+                # Mobile 390x844 clean layout on V2.8 6-mode S6
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-midline']").click()
+                page.wait_for_timeout(120)
+                assert_layout_clean(page, f"{browser_name}-v28-mobile-390-s6")
+                page.set_viewport_size({"width": 1280, "height": 800})
 
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")

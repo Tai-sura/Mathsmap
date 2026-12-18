@@ -33,12 +33,13 @@ import {
   analyzeGeneralCircle,
   intersectCircleGeneralLine,
   solveCircleLineTangent,
+  solveExternalTangents,
   analyzeTriangleCentres,
   footOfPerpendicular,
   checkAspectEqual,
 } from '../src/mathEngine.js';
 
-import { GLOSSARY, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from '../src/mathmapBridge.js';
+import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, ROUTES, UI_TEXT } from '../src/mathmapBridge.js';
 import { buildDeepLink, parseDeepLink } from '../src/stateManager.js';
 import {
   solveTwoBoneArm,
@@ -797,7 +798,7 @@ defineTest('MAT-029', 'checkAspectEqual equal-aspect sx === sy enforcement', () 
 
 // MAT-030: Cross-module SSOT consistency with QUIZ_BANK in mathmapBridge.js
 defineTest('MAT-030', 'SSOT engine answers QUIZ_BANK items consistently without hardcoding', () => {
-  assert.equal(QUIZ_BANK.length, 15);
+  assert.equal(QUIZ_BANK.length, 19);
 
   // Q1: 2x - y + 3 = 0 perp to x + 2y - 4 = 0
   const q1 = classifyGeneralLines({ A: 2, B: -1, C: 3 }, { A: 1, B: 2, C: -4 });
@@ -1022,8 +1023,8 @@ defineTest('MAT-038', 'buildDeepLink and parseDeepLink preserve preset, base, co
 });
 
 // MAT-039: QUIZ_BANK V2.3 HKDSE marking metadata completeness
-defineTest('MAT-039', 'All 15 QUIZ_BANK items include F/NF level, marks, and bilingual markingPoints', () => {
-  assert.equal(QUIZ_BANK.length, 15);
+defineTest('MAT-039', 'All 19 QUIZ_BANK items include F/NF level, marks, and bilingual markingPoints', () => {
+  assert.equal(QUIZ_BANK.length, 19);
   for (const item of QUIZ_BANK) {
     assert.ok(item.level === 'F' || item.level === 'NF', `${item.id} invalid level`);
     assert.ok(typeof item.marks === 'string' && item.marks.length > 0, `${item.id} missing marks`);
@@ -1298,13 +1299,13 @@ defineTest('MAT-049', 'All 10 SCENES satisfy V2.6 dockTitle, level, modes, prese
   SCENES.forEach((sc, idx) => {
     assert.ok(['F', 'NF', 'ALL'].includes(sc.level), `${sc.id} level must be F, NF, or ALL`);
     assert.ok(sc.dockTitle?.zh && sc.dockTitle?.en, `${sc.id} missing bilingual dockTitle`);
-    assert.ok(Array.isArray(sc.modes) && sc.modes.length >= 2 && sc.modes.length <= 4, `${sc.id} must define 2..4 modes`);
+    assert.ok(Array.isArray(sc.modes) && sc.modes.length >= 2 && sc.modes.length <= 6, `${sc.id} must define 2..6 modes`);
     sc.modes.forEach((m) => {
       assert.ok(m.id && m.label?.zh && m.label?.en, `${sc.id} mode ${m.id} missing label`);
       assert.equal(typeof m.isActive, 'function', `${sc.id} mode ${m.id} missing isActive`);
       assert.equal(typeof m.apply, 'function', `${sc.id} mode ${m.id} missing apply`);
     });
-    assert.ok(Array.isArray(sc.presets) && sc.presets.length >= 3 && sc.presets.length <= 5, `${sc.id} presets count out of 3..5`);
+    assert.ok(Array.isArray(sc.presets) && sc.presets.length >= 3 && sc.presets.length <= 7, `${sc.id} presets count out of 3..7`);
     const pIds = new Set(sc.presets.map((p) => p.id));
     assert.equal(pIds.size, sc.presets.length, `${sc.id} duplicate preset IDs`);
     sc.presets.forEach((p) => {
@@ -1411,6 +1412,121 @@ defineTest('MAT-053', 'UI_TEXT keys match identically, GLOSSARY & PAST_PAPER_SLO
   }
 });
 
+// MAT-054: V2.8 Full 6-Type HKDSE Locus evaluation (diameter excl A/B, midline 2018 scale-alignment, oblique parallel, parabola, general bisector/angle)
+defineTest('MAT-054', 'evaluateLocus computes all 6 HKDSE Locus types including diameter exclusion, 2018 midline & parabola', () => {
+  // Type 1b: Diameter ∠APB = 90° excluding endpoints A, B
+  const diamOn = evaluateLocus('diameter', { x: 3, y: 5 }, { A: { x: 0, y: 2 }, B: { x: 6, y: 2 } });
+  assert.equal(diamOn.valid, true);
+  assert.equal(diamOn.onLocus, true);
+  approx(diamOn.angleDeg, 90, 1e-6);
+  const diamAtA = evaluateLocus('diameter', { x: 0, y: 2 }, { A: { x: 0, y: 2 }, B: { x: 6, y: 2 } });
+  assert.equal(diamAtA.isExcludedEndpoint, true);
+  assert.equal(diamAtA.onLocus, false);
+
+  // Type 3: 2018 P2 Q25 scale-aligned midline between 6x - 2y + 5 = 0 and 12x - 4y + 7 = 0 -> 24x - 8y + 17 = 0
+  const mid2018 = evaluateLocus('midline', { x: 0, y: 17 / 8 }, {
+    L1: { A: 6, B: -2, C: 5 },
+    L2: { A: 12, B: -4, C: 7 },
+  });
+  assert.equal(mid2018.valid, true);
+  assert.equal(mid2018.onLocus, true);
+  approx(mid2018.line.A / mid2018.line.B, -3, 1e-6);
+  approx(mid2018.line.C / mid2018.line.A, 17 / 24, 1e-6);
+
+  // Type 2: Oblique parallel y = x + c +- 2*sqrt(2)
+  const oblPar = evaluateLocus('parallel', { x: 0, y: 2 * Math.SQRT2 }, { L: { A: -1, B: 1, C: 0 }, d: 2 });
+  assert.equal(oblPar.valid, true);
+  assert.equal(oblPar.onLocus, true);
+  approx(oblPar.verticalOffset, 2 * Math.SQRT2, 1e-6);
+
+  // Type 6: SM16 Example Parabola A(8, 3), directrix y = -1 -> y = 0.125(x - 8)^2 + 1
+  const para = evaluateLocus('parabola', { x: 12, y: 3 }, { focus: { x: 8, y: 3 }, dirK: -1 });
+  assert.equal(para.valid, true);
+  assert.equal(para.onLocus, true);
+  approx(para.a, 0.125, 1e-9);
+  assert.deepEqual(para.vertex, { x: 8, y: 1 });
+});
+
+// MAT-055: solveExternalTangents computes 2024 P1 Q17(b)(ii) concyclic UVWG circle on diameter GU
+defineTest('MAT-055', 'solveExternalTangents resolves 2024 P1 Q17 concyclic area π*(GU/2)^2 > 100 and rejects interior U', () => {
+  const G = { h: 3, k: -5, r: Math.sqrt(65) };
+  const tan = solveExternalTangents(G, { x: 10, y: 4 });
+  assert.equal(tan.valid, true);
+  approx(tan.d, Math.sqrt(130), 1e-9);
+  approx(tan.circumRadius, Math.sqrt(130) / 2, 1e-9);
+  approx(tan.circumArea, Math.PI * 32.5, 1e-6);
+  assert.ok(tan.circumArea > 100, `Expected 2024 P1 area > 100, got ${tan.circumArea}`);
+  // Radius GV perpendicular to tangent UV & radius GW perpendicular to UW
+  const dotV = (G.h - tan.V.x) * (10 - tan.V.x) + (G.k - tan.V.y) * (4 - tan.V.y);
+  const dotW = (G.h - tan.W.x) * (10 - tan.W.x) + (G.k - tan.W.y) * (4 - tan.W.y);
+  approx(dotV, 0, 1e-6);
+  approx(dotW, 0, 1e-6);
+
+  const inside = solveExternalTangents(G, { x: 3, y: -4 });
+  assert.equal(inside.valid, false);
+});
+
+// MAT-056: V2.8 q16-q19 past-paper SSOT verification + all 19 quiz hints non-empty bilingual
+defineTest('MAT-056', 'QUIZ_BANK q16-q19 verified via SSOT and all 19 items carry non-empty bilingual hints', () => {
+  assert.equal(QUIZ_BANK.length, 19);
+  for (const q of QUIZ_BANK) {
+    assert.ok(typeof q.hint?.zh === 'string' && q.hint.zh.trim().length >= 8, `Missing zh hint on ${q.id}`);
+    assert.ok(typeof q.hint?.en === 'string' && q.hint.en.trim().length >= 8, `Missing en hint on ${q.id}`);
+  }
+  // q16: 2016 P2 Q26 C on x - 2y = 0 with AC = BC, A(9,-2), B(-1,8) -> C(2,1)
+  const q16 = evaluateLocus('bisector', { x: 2, y: 1 }, { A: { x: 9, y: -2 }, B: { x: -1, y: 8 }, tol: 1e-9 });
+  assert.equal(q16.onLocus, true);
+  // q17: 2017 P2 Q27 circle centre (3, 2) on x + 2y + k = 0 -> k = -7
+  const q17c = analyzeGeneralCircle(-6, -4, -87, 1);
+  assert.deepEqual({ h: q17c.h, k: q17c.k }, { h: 3, k: 2 });
+  assert.equal(-(q17c.h + 2 * q17c.k), -7);
+  // q19: 2023 P2 Q26 9x+12y-37=0 & 12x+16y+85=0 parallel midline
+  const q19 = evaluateLocus('midline', { x: 1, y: -0.5 }, { L1: { A: 9, B: 12, C: -37 }, L2: { A: 12, B: 16, C: 85 } });
+  assert.equal(q19.valid, true);
+});
+
+// MAT-057: LOCUS_QUICK_REF 6-row table, ROUTES R5, and all-verified s6/s7/s8 Exam Index metadata
+defineTest('MAT-057', 'LOCUS_QUICK_REF has 6 mapped presets, ROUTES includes R5 [6,7,8], and s6-s8 Exam Index verified', () => {
+  assert.equal(LOCUS_QUICK_REF.length, 6);
+  const s6PresetIds = new Set(SCENES[6].presets.map((p) => p.id));
+  for (const row of LOCUS_QUICK_REF) {
+    assert.ok(s6PresetIds.has(row.presetId), `LOCUS_QUICK_REF invalid presetId: ${row.presetId}`);
+    assert.ok(row.condZh && row.condEn && row.shapeZh && row.shapeEn && row.trapZh && row.trapEn && row.eq);
+  }
+  assert.equal(ROUTES.length, 5);
+  assert.equal(ROUTES[4].id, 'R5');
+  assert.deepEqual(ROUTES[4].nodes, [6, 7, 8]);
+  for (const id of ['s6', 's7', 's8']) {
+    const slot = PAST_PAPER_SLOTS.find((x) => x.id === id);
+    assert.equal(slot?.verifiedStatus, 'verified', `${id} must have verifiedStatus='verified'`);
+  }
+});
+
+// MAT-058: V2.8 resolveLabSubtitle & resolveTutorCue cover all new S6/S7/S8 modes and Teacher Mode hiding
+defineTest('MAT-058', 'V2.8 cues and subtitles cover S6 diameter/midline/parabola, S7 cross presets, and S8 2019 incentre', () => {
+  const s6 = SCENES[6];
+  const s7 = SCENES[7];
+  const s8 = SCENES[8];
+  const stFor = (sc, pid) => ({ ...sc.init(), ...sc.presets.find((p) => p.id === pid).vals, activePreset: pid });
+
+  const s6Diam = resolveLabSubtitle('s6', stFor(s6, 's6-diameter'), 'zh');
+  assert.ok(s6Diam.includes('90°') && s6Diam.includes('剔除'), `s6-diameter subtitle fail: ${s6Diam}`);
+  const s6Mid = resolveLabSubtitle('s6', stFor(s6, 's6-midline'), 'en');
+  assert.ok(s6Mid.includes('2018') && s6Mid.includes('align'), `s6-midline subtitle fail: ${s6Mid}`);
+  const s6Para = resolveLabSubtitle('s6', stFor(s6, 's6-parabola'), 'zh');
+  assert.ok(s6Para.includes('拋物線') && s6Para.includes('(x − 3)²'), `s6-parabola subtitle fail: ${s6Para}`);
+
+  const s7Tan = resolveLabSubtitle('s7', stFor(s7, 's7-tangent-2024'), 'en');
+  assert.ok(s7Tan.includes('2024') && s7Tan.includes('102.1'), `s7-tangent-2024 subtitle fail: ${s7Tan}`);
+  const s7Chord = resolveLabSubtitle('s7', stFor(s7, 's7-chord-2017'), 'zh');
+  assert.ok(s7Chord.includes('2017') && s7Chord.includes('G(3, 2)'), `s7-chord-2017 subtitle fail: ${s7Chord}`);
+
+  const s8In = resolveLabSubtitle('s8', stFor(s8, 's8-2019-incentre'), 'zh');
+  assert.ok(s8In.includes('2019') && s8In.includes('8x − y − 60 = 0'), `s8-2019-incentre subtitle fail: ${s8In}`);
+  const s8Cue = resolveTutorCue('s8', stFor(s8, 's8-2019-incentre'), 'en');
+  assert.equal(s8Cue.cueId, 's8-2019-incentre');
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1425,4 +1541,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 53 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 58 ? 0 : 1);
