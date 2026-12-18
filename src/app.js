@@ -7,7 +7,7 @@
 import * as M from './mathEngine.js';
 import { PAL } from './plotEngine.js';
 import { SCENES } from './scenes.js';
-import { GLOSSARY, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from './mathmapBridge.js';
+import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from './mathmapBridge.js';
 import { MASTERY_RANK, SessionStateStack, buildDeepLink, clearProgress, loadProgress, parseDeepLink, saveProgress, upgradeMastery } from './stateManager.js';
 import { TourAudioEngine } from './tourAudioEngine.js';
 import { TutorController } from './tutorEngine.js';
@@ -101,6 +101,7 @@ export function initApp() {
     quizIndex: 0,
     quizAnswers: Array(QUIZ_BANK.length).fill(null),
     quizRevealed: Array(QUIZ_BANK.length).fill(false),
+    quizHintOpen: Array(QUIZ_BANK.length).fill(false),
     curFill: null,
   };
   SCENES.forEach((sc) => { E.mastery[sc.id] = 'unvisited'; });
@@ -717,7 +718,7 @@ export function initApp() {
 
   function renderLabDock() {
     const mLabels = tUi('masteryLabels');
-    const roman = ['i', 'ii', 'iii', 'iv', 'v'];
+    const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii'];
     if (dockPills1) {
       dockPills1.innerHTML = '';
       let activeBtn = null;
@@ -929,6 +930,9 @@ export function initApp() {
       }
     }
     E.teacherMode = next;
+    if (next && E.sc && E.sc.id === 's6' && E.st) {
+      E.st.teacherShowLocus = false;
+    }
     syncHtmlLang();
     buildControls(E.finished);
     updateTelemetryBar();
@@ -1343,6 +1347,29 @@ export function initApp() {
       optsWrap.append(btn);
     });
 
+    let hintRow = null;
+    let hintBox = null;
+    const itemHint = item.hint && (item.hint[lang] || item.hint.zh);
+    if (itemHint) {
+      hintRow = document.createElement('div');
+      hintRow.className = 'q-hint-row';
+      const hintBtn = document.createElement('button');
+      hintBtn.id = 'btn-quiz-hint';
+      hintBtn.className = 'btn' + (E.quizHintOpen[E.quizIndex] ? ' on' : '');
+      hintBtn.style.setProperty('--bc', 'var(--amber)');
+      hintBtn.textContent = E.quizHintOpen[E.quizIndex] ? tUi('quizHintHideBtn') : tUi('quizHintBtn');
+      hintBtn.onclick = () => {
+        E.quizHintOpen[E.quizIndex] = !E.quizHintOpen[E.quizIndex];
+        renderQuizModal();
+      };
+      hintRow.append(hintBtn);
+      if (E.quizHintOpen[E.quizIndex]) {
+        hintBox = document.createElement('div');
+        hintBox.className = 'q-hint';
+        hintBox.textContent = itemHint;
+      }
+    }
+
     let expBox = null;
     if (E.teacherMode && !E.quizRevealed[E.quizIndex]) {
       expBox = document.createElement('div');
@@ -1421,6 +1448,8 @@ export function initApp() {
 
     navRow.append(prevQ, jumpBtn, nextQ);
     container.append(dots, qText, optsWrap);
+    if (hintRow) container.append(hintRow);
+    if (hintBox) container.append(hintBox);
     if (expBox) container.append(expBox);
     container.append(navRow);
   }
@@ -1608,6 +1637,67 @@ export function initApp() {
       gGrid.append(card);
     });
 
+    const qRefWrap = document.createElement('section');
+    qRefWrap.id = 'locus-quick-ref';
+    qRefWrap.className = 'locus-ref-wrap';
+    const qRefTitle = document.createElement('h3');
+    qRefTitle.className = 'p-heading';
+    qRefTitle.textContent = tUi('locusQuickRefTitle');
+    const qRefHead = document.createElement('div');
+    qRefHead.className = 'locus-ref-head';
+    ['locusColCond', 'locusColShape', 'locusColEq', 'locusTestBtn'].forEach((k) => {
+      const s = document.createElement('span');
+      s.textContent = tUi(k);
+      qRefHead.append(s);
+    });
+    const qRefList = document.createElement('div');
+    qRefList.className = 'locus-ref-list';
+    LOCUS_QUICK_REF.forEach((entry) => {
+      const row = document.createElement('div');
+      row.className = 'locus-ref-row';
+
+      const cCol = document.createElement('div');
+      cCol.className = 'locus-ref-cell';
+      const condEl = document.createElement('div');
+      condEl.className = 'locus-ref-cond';
+      condEl.textContent = `${entry.typeNo}. ${E.lang === 'en' ? entry.condEn : entry.condZh}`;
+      const tagEl = document.createElement('span');
+      tagEl.className = 'locus-ref-tag';
+      tagEl.textContent = E.lang === 'en' ? entry.tagEn : entry.tagZh;
+      cCol.append(condEl, tagEl);
+
+      const sCol = document.createElement('div');
+      sCol.className = 'locus-ref-cell';
+      const shapeEl = document.createElement('div');
+      shapeEl.textContent = E.lang === 'en' ? entry.shapeEn : entry.shapeZh;
+      const trapEl = document.createElement('div');
+      trapEl.className = 'locus-ref-trap';
+      trapEl.textContent = E.lang === 'en' ? entry.trapEn : entry.trapZh;
+      sCol.append(shapeEl, trapEl);
+
+      const eCol = document.createElement('div');
+      eCol.className = 'locus-ref-cell mono';
+      eCol.textContent = entry.eq;
+
+      const actCol = document.createElement('div');
+      actCol.className = 'locus-ref-act';
+      const tryBtn = document.createElement('button');
+      tryBtn.className = 'seg';
+      tryBtn.dataset.locusPreset = entry.presetId;
+      tryBtn.textContent = tUi('locusTestBtn');
+      tryBtn.onclick = () => {
+        closeGlossaryModal();
+        startScene(6);
+        simApi.applyPreset(entry.presetId);
+        draw();
+      };
+      actCol.append(tryBtn);
+
+      row.append(cCol, sCol, eCol, actCol);
+      qRefList.append(row);
+    });
+    qRefWrap.append(qRefTitle, qRefHead, qRefList);
+
     const pTitle = document.createElement('h3');
     pTitle.className = 'p-heading';
     pTitle.textContent = tUi('pastPaperTitle');
@@ -1671,7 +1761,7 @@ export function initApp() {
         pList.append(row);
       });
 
-    body.append(gGrid, pTitle, filterRow, pList);
+    body.append(gGrid, qRefWrap, pTitle, filterRow, pList);
   }
 
   /* ---------- Pointer Events with setPointerCapture ---------- */
@@ -1827,6 +1917,7 @@ export function initApp() {
     SCENES.forEach((sc) => { E.mastery[sc.id] = 'unvisited'; });
     E.quizAnswers = Array(QUIZ_BANK.length).fill(null);
     E.quizRevealed = Array(QUIZ_BANK.length).fill(false);
+    E.quizHintOpen = Array(QUIZ_BANK.length).fill(false);
     E.quizIndex = 0;
     E.quizFilter = 'all';
     E.quizView = 'question';

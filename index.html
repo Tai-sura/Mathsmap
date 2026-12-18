@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>一個點嘅旅程 V2.7 · Uni+ HKDSE 互動數學實驗室</title>
+<title>一個點嘅旅程 V2.8 · Uni+ HKDSE 互動數學實驗室</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%2322d3ee'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -422,6 +422,93 @@ body.theatre-mode .bar-left { gap: 5px; }
 body.theatre-mode .loop-wrap { flex: 1 1 84px; min-width: 64px; padding: 2px 8px; }
 body.theatre-mode #loop-badge { display: none; }
 
+.q-hint-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.q-hint {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(251, 191, 36, .08);
+  border: 1px solid rgba(251, 191, 36, .35);
+  color: #fde68a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.locus-ref-wrap {
+  margin-top: 16px;
+}
+.locus-ref-head, .locus-ref-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.1fr) minmax(200px, 1.5fr) minmax(150px, 1.1fr) 98px;
+  gap: 10px;
+  align-items: start;
+  padding: 9px 10px;
+  border-radius: 10px;
+}
+.locus-ref-head {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  color: var(--cyan);
+  background: rgba(34, 211, 238, .08);
+  border: 1px solid rgba(34, 211, 238, .22);
+  margin-bottom: 6px;
+}
+.locus-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.locus-ref-row {
+  background: rgba(255, 255, 255, .025);
+  border: 1px solid rgba(125, 180, 255, .14);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.locus-ref-cond {
+  font-weight: 600;
+  color: var(--ink);
+}
+.locus-ref-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--amber);
+  background: rgba(251, 191, 36, .12);
+  border: 1px solid rgba(251, 191, 36, .28);
+}
+.locus-ref-trap {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--pink);
+}
+.locus-ref-cell.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #a5f3fc;
+  font-size: 12px;
+  word-break: break-word;
+}
+.locus-ref-act {
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 720px) {
+  .locus-ref-head { display: none; }
+  .locus-ref-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .locus-ref-act { justify-content: flex-start; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
@@ -433,7 +520,7 @@ body.theatre-mode #loop-badge { display: none; }
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1 id="brand-title">一個點嘅旅程 · V2.7 互動數學實驗室</h1>
+        <h1 id="brand-title">一個點嘅旅程 · V2.8 互動數學實驗室</h1>
         <p id="brand-sub">由聯立方程到三角形四心 · HKDSE 必修課程（含初中四心必考銜接＋歐拉線延伸）</p>
       </div>
     </div>
@@ -448,10 +535,10 @@ body.theatre-mode #loop-badge { display: none; }
       <button class="btn" id="btn-theatre" aria-label="Theatre Mode">劇院模式</button>
       <button class="btn" id="btn-teacher" aria-label="Teacher Mode">教師模式</button>
       <button class="btn" id="btn-glossary" aria-label="Glossary and Exam Index">雙語詞彙／考點</button>
-      <button class="btn" id="btn-quiz" aria-label="DSE Quiz">DSE 小測 (15)</button>
+      <button class="btn" id="btn-quiz" aria-label="DSE Quiz">DSE 小測 (19)</button>
       <button class="btn" id="btn-share" aria-label="Share or Embed">分享／嵌入</button>
     </div>
-    <span class="hint" id="top-hint">圖上拖點 · 下方滑桿自由調節 · 固定三列 Dock (1–10 / A–D / i–v) · 空格＝播放／暫停 · T/L/R/0–9＝快捷鍵 · Esc＝還原</span>
+    <span class="hint" id="top-hint">圖上拖點 · 下方滑桿自由調節 · 固定三列 Dock (1–10 / A–F / i–vii) · 空格＝播放／暫停 · T/L/R/0–9＝快捷鍵 · Esc＝還原</span>
   </header>
 
   <div class="drawer-toggle-row">
@@ -511,7 +598,7 @@ body.theatre-mode #loop-badge { display: none; }
         <div class="dock-pills" id="dock-pills-3"></div>
       </div>
     </section>
-    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.7 互動實驗室（三列系統控制台 × 不斷循環重播 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
+    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.8 互動實驗室（三列系統控制台 × 不斷循環重播 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
   </main>
 </div>
 

@@ -69,13 +69,17 @@ if (JSON.stringify(zhKeys) !== JSON.stringify(enKeys)) {
   console.error('FAIL [mathmapBridge.js]: UI_TEXT zh and en keys differ!');
   failures++;
 }
-if (bridgeMod.QUIZ_BANK.length !== 15) {
-  console.error(`FAIL [mathmapBridge.js]: expected 15 quiz items, got ${bridgeMod.QUIZ_BANK.length}`);
+if (bridgeMod.QUIZ_BANK.length !== 19) {
+  console.error(`FAIL [mathmapBridge.js]: expected 19 quiz items, got ${bridgeMod.QUIZ_BANK.length}`);
   failures++;
 }
 for (const q of bridgeMod.QUIZ_BANK) {
   if (!q.zh?.q || !q.en?.q || q.zh.opts.length !== 4 || q.en.opts.length !== 4 || !q.zh.explain || !q.en.explain) {
     console.error(`FAIL [mathmapBridge.js]: incomplete bilingual quiz item ${q.id}`);
+    failures++;
+  }
+  if (!q.hint?.zh || !q.hint?.en) {
+    console.error(`FAIL [mathmapBridge.js]: quiz item ${q.id} missing bilingual hint`);
     failures++;
   }
   if (q.level !== 'F' && q.level !== 'NF') {
@@ -90,6 +94,10 @@ for (const q of bridgeMod.QUIZ_BANK) {
     console.error(`FAIL [mathmapBridge.js]: quiz item ${q.id} missing bilingual markingPoints`);
     failures++;
   }
+}
+if (!Array.isArray(bridgeMod.LOCUS_QUICK_REF) || bridgeMod.LOCUS_QUICK_REF.length !== 6) {
+  console.error(`FAIL [mathmapBridge.js]: expected 6 LOCUS_QUICK_REF rows, got ${bridgeMod.LOCUS_QUICK_REF?.length}`);
+  failures++;
 }
 for (const slot of bridgeMod.PAST_PAPER_SLOTS) {
   if (slot.level !== 'F' && slot.level !== 'NF') {

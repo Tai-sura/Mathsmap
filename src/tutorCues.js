@@ -17,6 +17,65 @@ function mapTarget(plot, wt) {
   };
 }
 
+function resolveS6CueCfg(st = {}) {
+  const mode = st.mode || 'bisector';
+  if (mode === 'bisector') {
+    return {
+      A: { x: st.locusAx ?? 0, y: st.locusAy ?? 0 },
+      B: { x: st.locusBx ?? 6, y: st.locusBy ?? 0 },
+      tol: 0.25,
+    };
+  }
+  if (mode === 'circle') {
+    return {
+      A: { x: st.locusAx ?? 0, y: st.locusAy ?? 0 },
+      r: st.locusR ?? 3,
+      tol: 0.25,
+    };
+  }
+  if (mode === 'diameter') {
+    return {
+      A: { x: st.locusAx ?? 0, y: st.locusAy ?? 2 },
+      B: { x: st.locusBx ?? 6, y: st.locusBy ?? 2 },
+      tol: 0.25,
+    };
+  }
+  if (mode === 'parallel') {
+    return {
+      L: M.lineGeneralFromSlopeIntercept(st.locusM ?? 0, st.locusRefK ?? 2),
+      d: st.locusD ?? 2,
+      tol: 0.25,
+    };
+  }
+  if (mode === 'midline') {
+    const m = st.locusM ?? 0.5;
+    return {
+      L1: M.lineGeneralFromSlopeIntercept(m, st.locusC1 ?? 5),
+      L2: M.lineGeneralFromSlopeIntercept(m, st.locusC2 ?? -1),
+      tol: 0.25,
+    };
+  }
+  if (mode === 'angle') {
+    const Ox = st.locusOx ?? 0;
+    const Oy = st.locusOy ?? 0;
+    const angDeg = st.locusAngleDeg ?? 90;
+    if (Math.abs(angDeg - 90) < 1e-6 && Math.abs(Ox) < 1e-6 && Math.abs(Oy) < 1e-6) {
+      return { tol: 0.25 };
+    }
+    const rad = (angDeg * Math.PI) / 180;
+    return {
+      L1: { A: 0, B: 1, C: -Oy },
+      L2: { A: Math.sin(rad), B: -Math.cos(rad), C: -(Math.sin(rad) * Ox - Math.cos(rad) * Oy) },
+      tol: 0.25,
+    };
+  }
+  return {
+    focus: { x: st.locusFocusX ?? 3, y: st.locusFocusY ?? 4 },
+    dirK: st.locusDirK ?? 0,
+    tol: 0.25,
+  };
+}
+
 export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts = {}) {
   let out = {
     cueId: `${sceneId}-default`,
@@ -425,48 +484,124 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
       };
     }
   } else if (sceneId === 's6') {
+    const mode = st.mode || 'bisector';
     const P = { x: st.px ?? 1.2, y: st.py ?? 3.2 };
-    const bx = st.locusBx ?? 6;
-    const r = st.locusR ?? 3;
-    const d = st.locusD ?? 2;
-    const refK = st.locusRefK ?? 2;
-    const angDeg = st.locusAngleDeg ?? 90;
-    const rad = (angDeg * Math.PI) / 180;
-    const angleCfg = Math.abs(angDeg - 90) < 1e-6
-      ? {}
-      : { L1: { A: 0, B: 1, C: 0 }, L2: { A: Math.sin(rad), B: -Math.cos(rad), C: 0 } };
-    const ev = M.evaluateLocus(st.mode || 'bisector', P, {
-      A: { x: 0, y: 0 },
-      B: { x: bx, y: 0 },
-      r,
-      L: { A: 0, B: 1, C: -refK },
-      d,
-      tol: 0.25,
-      ...angleCfg,
-    });
-    const needPair = st.mode === 'angle' || st.mode === 'parallel';
-    out = {
-      cueId: `s6-${st.mode || 'bisector'}-${ev.onLocus ? 'on' : 'off'}`,
-      mood: ev.onLocus ? 'eureka' : (needPair ? 'point' : 'think'),
-      trap: false,
-      worldTarget: P,
-      title: {
-        zh: ev.onLocus ? '符合軌跡條件！' : needPair ? '切記：一對軌跡（兩條線）！' : '自由拖點搵等距軌跡',
-        en: ev.onLocus ? 'Point P Satisfies Locus!' : needPair ? 'Remember: ALWAYS a Pair!' : 'Free-Drag Locus Discovery',
-      },
-      hints: needPair
-        ? [
-            { zh: st.mode === 'angle' ? '兩相交直線有兩對補角 ⇒ 到兩線等距嘅角平分線必有 2 條（互相垂直）！' : `與定線 y = ${M.fmtNum(refK)} 保持距離 d = ${M.fmtNum(d)}，上下各有一條平行線！`, en: st.mode === 'angle' ? 'Two intersecting lines form 2 pairs of angles ⇒ 2 perpendicular angle bisectors!' : `Distance d = ${M.fmtNum(d)} from line y = ${M.fmtNum(refK)} exists on BOTH sides!` },
-            { zh: 'DSE MC 最常設「只有一條線」做干擾項，見到「距兩相交線等距」或「距定線固定距離」即揀一對！', en: 'DSE MC distractor alerts: never drop the second bisector or the opposite parallel line!' },
-          ]
-        : [
-            { zh: ev.onLocus ? '點 P 正確留低軌跡綠點！再拖去其他符合條件位置睇成條軌跡形狀。' : '將 P 周圍拖動，同時留意距離數據——當偏差趨向 0，就搵到軌跡！', en: ev.onLocus ? 'Great! P stays on the locus — trace more positions to see the full shape.' : 'Drag P freely and watch the live distances converge to exact equality.' },
-            { zh: st.mode === 'circle' ? `到定點距離等於定長 r = ${M.fmtNum(r)} ⇒ 圓方程 x² + y² = ${M.fmtNum(r * r)}！` : `到 A(0,0) 與 B(${M.fmtNum(bx)},0) 等距 ⇒ 垂直平分線 x = ${M.fmtNum(bx / 2)}！`, en: st.mode === 'circle' ? `Fixed distance r = ${M.fmtNum(r)} to origin ⇒ circle x² + y² = ${M.fmtNum(r * r)}!` : `Equidistant to A(0,0) & B(${M.fmtNum(bx)},0) ⇒ perpendicular bisector x = ${M.fmtNum(bx / 2)}!` },
-          ],
-      teacherQuestion: { zh: '課堂提問：點解「到一直線距離為 d」會有 2 條平行線，但「到一點距離為 r」只有 1 個圓？', en: 'Class prompt: Why does fixed distance to a line yield 2 parallel lines whereas fixed distance to a point gives 1 circle?' },
-    };
+    const cfg = resolveS6CueCfg(st);
+    const ev = M.evaluateLocus(mode, P, cfg);
+    const needPair = mode === 'angle' || mode === 'parallel';
+
+    if (mode === 'diameter') {
+      out = {
+        cueId: `s6-diameter-${ev.isExcludedEndpoint ? 'excl' : (ev.onLocus ? 'on' : 'off')}`,
+        mood: ev.isExcludedEndpoint ? 'warn' : (ev.onLocus ? 'eureka' : 'point'),
+        trap: Boolean(ev.isExcludedEndpoint),
+        worldTarget: P,
+        title: {
+          zh: ev.isExcludedEndpoint ? '端點 A, B 必須剔除！' : (ev.onLocus ? '∠APB = 90°：直徑圓軌跡！' : '直徑圓 ∠APB = 90° (除 A, B)'),
+          en: ev.isExcludedEndpoint ? 'Endpoints A & B Excluded!' : (ev.onLocus ? '∠APB = 90° On Circle!' : 'Diameter Circle (excl. A, B)'),
+        },
+        hints: [
+          { zh: '以定線段 AB 為直徑畫圓，圓周角 ∠APB 永遠等於 90°（用斜率積 m_PA · m_PB = −1 或畢氏定理推導）！', en: 'Angle in a semicircle is 90° (PA² + PB² = AB²) ⇒ circle on diameter AB!' },
+          { zh: '終極陷阱：當 P 疊落 A 或 B 上，無法構成 △APB 或 ∠APB！答題必須講明「不包括 A 及 B」。', en: 'Classic trap: when P = A or B, ∠APB does not exist — ALWAYS state "excluding A and B"!' },
+        ],
+        teacherQuestion: { zh: '課堂提問：點解 ∠APB = 90° 嘅軌跡雖然係以 AB 為直徑嘅圓，但選擇題寫「全個圓」會錯？', en: 'Class prompt: Why is "the whole circle" without excluding endpoints A and B marked wrong for ∠APB = 90°?' },
+      };
+    } else if (mode === 'midline') {
+      out = {
+        cueId: `s6-midline-${ev.onLocus ? 'on' : 'off'}`,
+        mood: ev.onLocus ? 'eureka' : 'warn',
+        trap: true,
+        worldTarget: P,
+        title: {
+          zh: ev.onLocus ? '準確落於正中平行線！' : '高頻陷阱 (2018 P2 Q25)：先對齊係數！',
+          en: ev.onLocus ? 'Right on the Midline!' : 'High-Trap (2018): Align Coeffs First!',
+        },
+        hints: [
+          { zh: '兩平行線等距嘅軌跡只有「夾在正中間嗰 1 條」平行線，唔同於「距一直線 d」嘅兩側一對！', en: 'Equidistant from TWO parallel lines gives ONE midline midway between them (unlike 1 line distance d)!' },
+          { zh: '如果一條係 6x−2y+5=0、另一條係 12x−4y+7=0，一定要先乘 ×2 對齊 x, y 係數再取常數平均！', en: 'If x & y coeffs differ (like 6x−2y vs 12x−4y), align coefficients BEFORE averaging constants!' },
+        ],
+        teacherQuestion: { zh: '課堂提問：做兩平行線中線題時，「6x − 2y + 5 = 0 同 12x − 4y + 7 = 0」直接把 5 同 7 平均點解會錯？', en: 'Class prompt: Why is directly averaging constants of 6x−2y+5=0 and 12x−4y+7=0 wrong?' },
+      };
+    } else if (mode === 'parabola') {
+      out = {
+        cueId: `s6-parabola-${ev.onLocus ? 'on' : 'off'}`,
+        mood: ev.onLocus ? 'eureka' : 'point',
+        trap: false,
+        worldTarget: P,
+        title: {
+          zh: ev.onLocus ? '焦距＝準線距：形成拋物線！' : '拋物線：焦點距 PA = 準線距 d(P, L)',
+          en: ev.onLocus ? 'PA = d(P, L) On Parabola!' : 'Parabola: Focus-Directrix Locus',
+        },
+        hints: [
+          { zh: `口訣「點對點用距離式、點對水平線用大減細」：√((x−${M.fmtNum(cfg.focus.x)})²+(y−${M.fmtNum(cfg.focus.y)})²) = |y−${M.fmtNum(cfg.dirK)}|！`, en: `Focus distance formula = vertical distance |y − ${M.fmtNum(cfg.dirK)}| ⇒ quadratic y = Ax² + Bx + C!` },
+          { zh: ev.valid ? `兩邊平方消去 y² 項後整理即得頂點式 ${ev.vertexEq}，開口方向取決於焦點在準線上方抑或下方。` : '焦點不可落在準線上。', en: ev.valid ? `Squaring both sides cancels y² and yields ${ev.vertexEq}.` : 'Focus cannot lie on directrix.' },
+        ],
+        teacherQuestion: { zh: '課堂提問：點解 PA = P 到水平線距離，兩邊平方之後只剩 x² 而冇 y² 項？', en: 'Class prompt: When squaring PA = |y − k|, why does y² cancel out and leave a parabola in x²?' },
+      };
+    } else {
+      const mLabel = ev.line?.slopeLabel || ev.line?.label || `x = ${M.fmtNum((cfg.A?.x ?? 0 + (cfg.B?.x ?? 6)) / 2)}`;
+      out = {
+        cueId: `s6-${mode}-${ev.onLocus ? 'on' : 'off'}`,
+        mood: ev.onLocus ? 'eureka' : (needPair ? 'point' : 'think'),
+        trap: false,
+        worldTarget: P,
+        title: {
+          zh: ev.onLocus ? '符合軌跡條件！' : needPair ? '切記：一對軌跡（兩條線）！' : '自由拖點搵等距軌跡',
+          en: ev.onLocus ? 'Point P Satisfies Locus!' : needPair ? 'Remember: ALWAYS a Pair!' : 'Free-Drag Locus Discovery',
+        },
+        hints: needPair
+          ? [
+              { zh: mode === 'angle' ? '兩相交直線有兩對補角 ⇒ 到兩線等距嘅角平分線必有 2 條（互相垂直）！' : `與定線保持距離 d = ${M.fmtNum(cfg.d ?? 2)}，上下／兩側各有一條平行線！`, en: mode === 'angle' ? 'Two intersecting lines form 2 pairs of angles ⇒ 2 perpendicular angle bisectors!' : `Distance d = ${M.fmtNum(cfg.d ?? 2)} from line L exists on BOTH sides!` },
+              { zh: 'DSE MC 最常設「只有一條線」做干擾項，見到「距兩相交線等距」或「距定線固定距離」即揀一對！', en: 'DSE MC distractor alerts: never drop the second bisector or the opposite parallel line!' },
+            ]
+          : [
+              { zh: ev.onLocus ? '點 P 正確留低軌跡綠點！再拖去其他符合條件位置睇成條軌跡形狀。' : '將 P 周圍拖動，同時留意距離數據——當偏差趨向 0，就搵到軌跡！', en: ev.onLocus ? 'Great! P stays on the locus — trace more positions to see the full shape.' : 'Drag P freely and watch the live distances converge to exact equality.' },
+              { zh: mode === 'circle' ? `到定點距離等於定長 r = ${M.fmtNum(cfg.r)} ⇒ 圓方程 ${ev.stdEq}！` : `到 A、B 兩定點等距 ⇒ 垂直平分線 ${mLabel}！`, en: mode === 'circle' ? `Fixed distance r = ${M.fmtNum(cfg.r)} ⇒ circle ${ev.stdEq}!` : `Equidistant to fixed points A & B ⇒ perpendicular bisector ${mLabel}!` },
+            ],
+        teacherQuestion: { zh: '課堂提問：點解「到一直線距離為 d」會有 2 條平行線，但「到兩平行線等距」只得 1 條正中線？', en: 'Class prompt: Why does fixed distance d to 1 line give 2 parallel lines, while equidistant to 2 parallel lines gives only 1 midline?' },
+      };
+    }
   } else if (sceneId === 's7') {
-    if (st.phase === 'general') {
+    if (st.phase === 'cross') {
+      if (st.crossKind === 'tangent2024') {
+        const G = { h: 3, k: -5, r: Math.sqrt(65) };
+        const U = { x: st.extUx ?? 10, y: st.extUy ?? 4 };
+        const tan = M.solveExternalTangents(G, U);
+        out = {
+          cueId: `s7-cross-tangent2024-${tan.valid ? 'out' : 'in'}`,
+          mood: tan.valid ? (tan.circumArea > 100 ? 'eureka' : 'point') : 'warn',
+          trap: !tan.valid,
+          worldTarget: tan.valid ? tan.circumCenter : U,
+          title: {
+            zh: tan.valid ? '外切線共圓：GU 即為直徑！' : 'U 跌入圓內：無法畫外切線！',
+            en: tan.valid ? 'External Tangents: GU Is Diameter!' : 'U Inside Circle: No Tangents!',
+          },
+          hints: tan.valid
+            ? [
+                { zh: '2024 P1 Q17(b)(ii) 跨圓關鍵：半徑 ⊥ 切線令 ∠GVU = ∠GWU = 90° ⇒ 對角互補，U, V, W, G 四點共圓，且斜邊 GU 正正係外接圓直徑！', en: '2024 P1 Q17 key link: Radius ⊥ tangent gives ∠GVU = ∠GWU = 90°, so U, V, W, G are concyclic with diameter GU!' },
+                { zh: `共圓半徑 = GU/2 = ${M.fmtNum(tan.circumRadius, { dp: 2 })} ⇒ 面積 πR² = ${M.fmtNum(tan.circumArea, { dp: 2 })} ${tan.circumArea > 100 ? '> 100 ✓' : '≤ 100'}！`, en: `Circumradius = GU/2 = ${M.fmtNum(tan.circumRadius, { dp: 2 })} ⇒ area πR² = ${M.fmtNum(tan.circumArea, { dp: 2 })} ${tan.circumArea > 100 ? '> 100 ✓' : '≤ 100'}!` },
+              ]
+            : [
+                { zh: '切線必須由圓外一點畫出，而家 U 距離圓心 ≤ 半徑 √65，請向外拉開 U。', en: 'External tangents require U outside the circle (GU > √65). Drag U outward!' },
+                { zh: '可按下方「U(10, 4)」快速回復 2024 公開試原題數據。', en: 'Click U(10, 4) below to restore the 2024 DSE configuration.' },
+              ],
+          teacherQuestion: { zh: '課堂提問：點解題目一提到「由外點 U 作圓 G 嘅兩條切線 UV, UW」，就唔使求 V, W 坐標都可以直接計出 UVWG 共圓面積？', en: 'Class prompt: Why can we find the circumcircle area of UVWG immediately from GU alone without solving for V and W?' },
+        };
+      } else {
+        out = {
+          cueId: 's7-cross-chord2017',
+          mood: 'eureka',
+          trap: false,
+          worldTarget: { x: 3, y: 2 },
+          title: { zh: '弦垂平線必穿過圓心 G！', en: 'Chord ⊥ Bisector Always Meets G!' },
+          hints: [
+            { zh: '2017 P2 Q27 [39%]：題目給任意弦中點或「與弦 A, B 等距（垂平線）」⇒ 該直線必過圓心 G(3, 2)！', en: '2017 P2 Q27 [39%]: Any point equidistant from chord endpoints A & B lies on the chord perpendicular bisector through G(3, 2)!' },
+            { zh: '試拖動圓周上點 A 或 B：無論弦點樣轉，粉色垂直平分線永遠鎖實穿過綠點 G(3, 2)！', en: 'Drag A or B around the circle — the pink perpendicular bisector NEVER leaves centre G(3, 2)!' },
+          ],
+          teacherQuestion: { zh: '課堂提問：點解當題目話「與圓兩交點 A, B 等距之軌跡過圓外一點」，只要代入圓心坐標就可以反求未知數？', en: 'Class prompt: Why can we substitute circle centre G directly into the perpendicular bisector of chord AB?' },
+        };
+      }
+    } else if (st.phase === 'general') {
       const ci = M.analyzeGeneralCircle(st.D ?? -4, st.E ?? -6, st.F ?? -4, st.leadCoeff ?? 1);
       if (ci.status === 'invalid') {
         out = {
@@ -636,6 +771,19 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
         ],
         teacherQuestion: { zh: '課堂提問：如果變回直角三角形（90°），O 同 H 會分別停留喺三角形邊兩個特別位置？', en: 'Class prompt: At exactly 90° (right triangle), where do O and H land respectively?' },
       };
+    } else if (st.show2019Bisector) {
+      out = {
+        cueId: 's8-2019-incentre',
+        mood: 'eureka',
+        trap: true,
+        worldTarget: t.I,
+        title: { zh: '2019 P1 Q17：內心 pr = 2a 公式！', en: '2019 P1 Q17: Incentre pr = 2a!' },
+        hints: [
+          { zh: `切記公式係 pr = 2a（唔係 pr = a！）⇒ 周界 ${M.fmtNum(t.perimeter)}×r = 2×${M.fmtNum(t.area)} 得 r = ${M.fmtNum(t.r)}，即刻定出 I(${M.fmtNum(t.I.x)}, ${M.fmtNum(t.I.y)})！`, en: `Use pr = 2a (NOT pr = a!): perimeter ${M.fmtNum(t.perimeter)}×r = 2×${M.fmtNum(t.area)} ⇒ r = ${M.fmtNum(t.r)} and I(${M.fmtNum(t.I.x)}, ${M.fmtNum(t.I.y)})!` },
+          { zh: '當點 P 滿足 ∠OHP = ∠KHP 時，軌跡正係 △OHK 的內角平分線（穿過 H 與 I），即直線 8x − y − 60 = 0！', en: 'Locus of P with ∠OHP = ∠KHP is the interior angle bisector through H & I (8x − y − 60 = 0 at (0,0),(14,0),(9,12))!' },
+        ],
+        teacherQuestion: { zh: '課堂提問：喺 DSE 2019 P1 Q17 用內心計出 I 坐標之後，點解一條角平分線方程只需要 I 同一個頂點 H 就可以寫出？', en: 'Class prompt: Once incentre I is found via pr = 2a, why do vertex H and I immediately determine the angle bisector locus?' },
+      };
     } else {
       const cAct = ['O', 'I', 'G', 'H'].includes(st.active) ? st.active : 'O';
       out = {
@@ -666,7 +814,7 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
       title: { zh: `${r.id} 跨課題溫習路線`, en: `${r.id} Cross-Topic Route` },
       hints: [
         { zh: `呢條路線串連「${r.descZh}」，公開試長題最鍾意將前後兩站夾埋出題。`, en: `This route links "${r.descEn}" — a classic HKDSE multi-part exam pairing.` },
-        { zh: '點擊星圖任何節點可以直接飛返去重溫；或按右上角「DSE 小測」實戰 15 題！', en: 'Click any star node to revisit its station, or open DSE Quiz (15) to test yourself!' },
+        { zh: '點擊星圖任何節點可以直接飛返去重溫；或按右上角「DSE 小測 (19)」實戰全部題目！', en: 'Click any star node to revisit its station, or open DSE Quiz (19) to test yourself!' },
       ],
       teacherQuestion: { zh: '課堂提問：由一條路線圖出發，邊一個條件（聯立、垂直、判別式、軌跡）係跨站拆題鑰匙？', en: 'Class prompt: Across this route, which core condition links Part (a) algebra to Part (b) geometry?' },
     };
@@ -686,6 +834,24 @@ export function resolveLabSubtitle(sceneId, st = {}, lang = 'zh', { teacherMode 
   }
 
   if (sceneId === 's7') {
+    if (st.phase === 'cross') {
+      if (st.crossKind === 'tangent2024') {
+        const G = { h: 3, k: -5, r: Math.sqrt(65) };
+        const U = { x: st.extUx ?? 10, y: st.extUy ?? 4 };
+        const tan = M.solveExternalTangents(G, U);
+        if (!tan.valid) {
+          return l === 'en'
+            ? `2024 P1 Q17: point U(${M.fmtNum(U.x)}, ${M.fmtNum(U.y)}) lies inside/on the circle — drag U outside to form tangents!`
+            : `2024 P1 Q17：外點 U(${M.fmtNum(U.x)}, ${M.fmtNum(U.y)}) 位於圓內或圓上，請拉到圓外作切線！`;
+        }
+        return l === 'en'
+          ? `2024 P1 Q17: ∠GVU = ∠GWU = 90° ⇒ U, V, W, G concyclic on diameter GU ⇒ Area = π(GU/2)² = ${M.fmtNum(tan.circumArea, { dp: 2 })}.`
+          : `2024 P1 Q17：∠GVU = ∠GWU = 90° ⇒ U, V, W, G 共圓且直徑為 GU ⇒ 外接圓面積 π(GU/2)² ≈ ${M.fmtNum(tan.circumArea, { dp: 2 })}！`;
+      }
+      return l === 'en'
+        ? '2017 P2 Q27 [39%]: perpendicular bisector of ANY chord AB ALWAYS passes through circle centre G(3, 2)!'
+        : '2017 P2 Q27 [39%]：圓上任意弦 AB 嘅垂直平分線（與 A, B 等距軌跡）永遠穿過圓心 G(3, 2)！';
+    }
     if ((st.phase || 'general') === 'general') {
       const ci = M.analyzeGeneralCircle(st.D ?? -4, st.E ?? -6, st.F ?? -4, st.leadCoeff ?? 1);
       if (ci.status === 'invalid') {
@@ -734,11 +900,30 @@ export function resolveLabSubtitle(sceneId, st = {}, lang = 'zh', { teacherMode 
 
   if (sceneId === 's6') {
     const mode = st.mode || 'bisector';
+    const P = { x: st.px ?? 1.2, y: st.py ?? 3.2 };
+    const cfg = resolveS6CueCfg(st);
+    const ev = M.evaluateLocus(mode, P, cfg);
     if (mode === 'circle') {
-      const r = st.locusR ?? 3;
+      const r = cfg.r;
+      const ax = cfg.A.x, ay = cfg.A.y;
       return l === 'en'
-        ? `Circle locus: fixed distance PA = ${M.fmtNum(r)} from A(0,0) ⇒ circle x² + y² = ${M.fmtNum(r * r)}.`
-        : `圓軌跡：動點 P 與定點 A(0,0) 保持定距 r = ${M.fmtNum(r)} ⇒ 圓方程 x² + y² = ${M.fmtNum(r * r)}。`;
+        ? `Circle locus: fixed distance PA = ${M.fmtNum(r)} from A(${M.fmtNum(ax)},${M.fmtNum(ay)}) ⇒ circle ${ev.stdEq}.`
+        : `圓軌跡：動點 P 與定點 A(${M.fmtNum(ax)},${M.fmtNum(ay)}) 保持定距 r = ${M.fmtNum(r)} ⇒ 圓方程 ${ev.stdEq}。`;
+    }
+    if (mode === 'diameter') {
+      return l === 'en'
+        ? `Diameter circle locus: ∠APB = 90° ⇒ circle ${ev.stdEq} EXCLUDING endpoints A & B!`
+        : `直徑圓軌跡：∠APB = 90° ⇒ 以 AB 為直徑之圓 ${ev.stdEq}（必須剔除端點 A 及 B）！`;
+    }
+    if (mode === 'midline') {
+      return l === 'en'
+        ? `Parallel midline (2018 P2 Q25): align x, y coeffs of L₁∥L₂ before averaging ⇒ ${ev.line ? ev.line.label : '—'}.`
+        : `平行線中線（2018 題型）：先對齊 L₁, L₂ 係數再取常數平均 ⇒ 唯一中線 ${ev.line ? ev.line.label : '—'}！`;
+    }
+    if (mode === 'parabola') {
+      return l === 'en'
+        ? `Parabola locus: focus A(${M.fmtNum(cfg.focus.x)},${M.fmtNum(cfg.focus.y)}) = dist to directrix y = ${M.fmtNum(cfg.dirK)} ⇒ ${ev.valid ? ev.vertexEq : '—'}.`
+        : `拋物線軌跡：到焦點 A(${M.fmtNum(cfg.focus.x)},${M.fmtNum(cfg.focus.y)}) 等於到準線 y = ${M.fmtNum(cfg.dirK)} 距離 ⇒ ${ev.valid ? ev.vertexEq : '—'}。`;
     }
     if (mode === 'angle') {
       return l === 'en'
@@ -746,16 +931,33 @@ export function resolveLabSubtitle(sceneId, st = {}, lang = 'zh', { teacherMode 
         : '雙角平分線軌跡：與兩相交線等距，永遠形成一對互相垂直的角平分線！';
     }
     if (mode === 'parallel') {
+      const labels = ev.lines ? ev.lines.map((ln) => ln.label).join(' & ') : '';
+      const d = cfg.d;
+      const m = st.locusM ?? 0;
       const refK = st.locusRefK ?? 2;
-      const d = st.locusD ?? 2;
+      const refTxt = M.formatSlopeIntercept(m, refK);
       return l === 'en'
-        ? `Parallel lines locus: fixed distance d = ${M.fmtNum(d)} from y = ${M.fmtNum(refK)} ⇒ y = ${M.fmtNum(refK + d)} & y = ${M.fmtNum(refK - d)}.`
-        : `平行線軌跡：與定線 y = ${M.fmtNum(refK)} 保持定距 d = ${M.fmtNum(d)} ⇒ 兩條平行線 y = ${M.fmtNum(refK + d)} 與 y = ${M.fmtNum(refK - d)}。`;
+        ? `Parallel lines locus: fixed distance d = ${M.fmtNum(d)} from ${refTxt} ⇒ ${labels}.`
+        : `平行線軌跡：與定線 ${refTxt} 保持定距 d = ${M.fmtNum(d)} ⇒ 兩條平行線 ${labels}。`;
     }
-    const bx = st.locusBx ?? 6;
+    const eqTxt = ev.line ? ev.line.slopeLabel : 'coincident';
     return l === 'en'
-      ? `Perpendicular bisector locus: PA = PB for A(0,0) & B(${M.fmtNum(bx)},0) ⇒ x = ${M.fmtNum(bx / 2)}.`
-      : `垂直平分線軌跡：動點 P 與 A(0,0)、B(${M.fmtNum(bx)},0) 等距 ⇒ x = ${M.fmtNum(bx / 2)}。`;
+      ? `Perpendicular bisector locus: PA = PB for A(${M.fmtNum(cfg.A.x)},${M.fmtNum(cfg.A.y)}) & B(${M.fmtNum(cfg.B.x)},${M.fmtNum(cfg.B.y)}) ⇒ ${eqTxt}.`
+      : `垂直平分線軌跡：動點 P 與 A(${M.fmtNum(cfg.A.x)},${M.fmtNum(cfg.A.y)})、B(${M.fmtNum(cfg.B.x)},${M.fmtNum(cfg.B.y)}) 等距 ⇒ ${eqTxt}。`;
+  }
+
+  if (sceneId === 's8' && st.show2019Bisector) {
+    const A = { x: st.ax ?? 0, y: st.ay ?? 0 };
+    const B = { x: st.bx ?? 14, y: st.by ?? 0 };
+    const C = { x: st.cx ?? 9, y: st.cy ?? 12 };
+    const t = M.analyzeTriangleCentres(A, B, C);
+    if (t.valid) {
+      const exact2019 = Math.abs(A.x) < 0.01 && Math.abs(A.y) < 0.01 && Math.abs(B.x - 14) < 0.01 && Math.abs(B.y) < 0.01 && Math.abs(C.x - 9) < 0.01 && Math.abs(C.y - 12) < 0.01;
+      const eqStr = exact2019 ? '8x − y − 60 = 0' : M.formatLinearGeneral(t.I.y - C.y, C.x - t.I.x, t.I.x * C.y - C.x * t.I.y);
+      return l === 'en'
+        ? `2019 P1 Q17: pr = 2a ⇒ r = ${M.fmtNum(t.r)}, I(${M.fmtNum(t.I.x)}, ${M.fmtNum(t.I.y)}) ⇒ bisector locus ${eqStr}.`
+        : `2019 P1 Q17：用 pr = 2a 計出 r = ${M.fmtNum(t.r)}、I(${M.fmtNum(t.I.x)}, ${M.fmtNum(t.I.y)}) ⇒ 角平分線 ${eqStr}！`;
+    }
   }
 
   const title = (cue.title && (cue.title[l] || cue.title.zh)) || '';

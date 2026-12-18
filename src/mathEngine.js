@@ -975,6 +975,32 @@ export function analyzeLogDataset(datasetKind = 'power', base = 10, sx = 'lin', 
  * 7. Station 5: Locus Evaluation (Perpendicular Bisector, Circle, Parallel, 2 Angle Bisectors)
  * ============================================================================ */
 
+function formatCircleStdEq(h, k, r2) {
+  const xPart =
+    Math.abs(h) < EPS
+      ? 'x²'
+      : h > 0
+        ? `(x ${MINUS} ${fmtNum(h)})²`
+        : `(x + ${fmtNum(-h)})²`;
+  const yPart =
+    Math.abs(k) < EPS
+      ? 'y²'
+      : k > 0
+        ? `(y ${MINUS} ${fmtNum(k)})²`
+        : `(y + ${fmtNum(-k)})²`;
+  return `${xPart} + ${yPart} = ${fmtNum(r2)}`;
+}
+
+function perpFootOnLine(P, L) {
+  const nSq = L.A * L.A + L.B * L.B;
+  if (nSq < EPS * EPS) return null;
+  const t = (L.A * P.x + L.B * P.y + L.C) / nSq;
+  return {
+    x: cleanZero(P.x - L.A * t),
+    y: cleanZero(P.y - L.B * t),
+  };
+}
+
 export function evaluateLocus(mode, P, cfg = {}) {
   if (!P || !Number.isFinite(P.x) || !Number.isFinite(P.y)) {
     return { valid: false, mode, reason: 'invalid_point' };
@@ -1014,6 +1040,10 @@ export function evaluateLocus(mode, P, cfg = {}) {
           ? buildLineObject(0, 1, -my)
           : buildLineObject(dx, dy, -(dx * mx + dy * my));
 
+    const slopeAB = Math.abs(dx) < EPS ? null : cleanZero(dy / dx);
+    const slopeLabel = rawLine.isVertical
+      ? formatSlopeIntercept(null, null, { x0: rawLine.xIntercept })
+      : formatSlopeIntercept(rawLine.slope, rawLine.yIntercept);
     const diff = Math.abs(PA - PB);
     return {
       valid: true,
@@ -1024,7 +1054,17 @@ export function evaluateLocus(mode, P, cfg = {}) {
       diff,
       onLocus: diff <= tol,
       midpoint: { x: cleanZero(mx), y: cleanZero(my) },
-      line: { A: rawLine.A, B: rawLine.B, C: rawLine.C },
+      slopeAB,
+      perpSlope: rawLine.slope,
+      line: {
+        A: rawLine.A,
+        B: rawLine.B,
+        C: rawLine.C,
+        label: formatLinearGeneral(rawLine.A, rawLine.B, rawLine.C),
+        slopeLabel,
+        isVertical: rawLine.isVertical,
+        isHorizontal: rawLine.isHorizontal,
+      },
     };
   }
 
@@ -1046,6 +1086,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
         onLocus: false,
       };
     }
+    const r2 = r * r;
     return {
       valid: true,
       mode: 'circle',
@@ -1054,6 +1095,108 @@ export function evaluateLocus(mode, P, cfg = {}) {
       PA,
       diff,
       onLocus: diff <= tol,
+      stdEq: formatCircleStdEq(A.x, A.y, r2),
+      generalEq: formatGeneralCircle(1, -2 * A.x, -2 * A.y, A.x * A.x + A.y * A.y - r2),
+    };
+  }
+
+  if (mode === 'diameter') {
+    const A = cfg?.A ?? { x: 0, y: 2 };
+    const B = cfg?.B ?? { x: 6, y: 2 };
+    if (![A.x, A.y, B.x, B.y].every(Number.isFinite)) {
+      return { valid: false, mode: 'diameter', reason: 'invalid_endpoints' };
+    }
+    const chord = Math.hypot(B.x - A.x, B.y - A.y);
+    if (chord < EPS) {
+      return { valid: false, mode: 'diameter', reason: 'coincident_endpoints' };
+    }
+    const center = { x: cleanZero((A.x + B.x) / 2), y: cleanZero((A.y + B.y) / 2) };
+    const r = chord / 2;
+    const r2 = r * r;
+    const PA = Math.hypot(P.x - A.x, P.y - A.y);
+    const PB = Math.hypot(P.x - B.x, P.y - B.y);
+    const distToCenter = Math.hypot(P.x - center.x, P.y - center.y);
+    const diff = Math.abs(distToCenter - r);
+    const isExcludedEndpoint = PA < 0.18 || PB < 0.18;
+    let angleDeg = null;
+    if (PA > EPS && PB > EPS) {
+      const cosA = ((A.x - P.x) * (B.x - P.x) + (A.y - P.y) * (B.y - P.y)) / (PA * PB);
+      angleDeg = Math.acos(Math.max(-1, Math.min(1, cosA))) * (180 / Math.PI);
+    }
+    return {
+      valid: true,
+      mode: 'diameter',
+      A: { x: cleanZero(A.x), y: cleanZero(A.y) },
+      B: { x: cleanZero(B.x), y: cleanZero(B.y) },
+      center,
+      r,
+      PA,
+      PB,
+      angleDeg,
+      distToCenter,
+      diff,
+      isExcludedEndpoint,
+      onLocus: !isExcludedEndpoint && diff <= tol,
+      stdEq: formatCircleStdEq(center.x, center.y, r2),
+      generalEq: formatGeneralCircle(1, -2 * center.x, -2 * center.y, center.x * center.x + center.y * center.y - r2),
+    };
+  }
+
+  if (mode === 'midline') {
+    const L1 = cfg?.L1 ?? { A: 0, B: 1, C: -5 };
+    const L2 = cfg?.L2 ?? { A: 0, B: 1, C: -1 };
+    const n1 = L1 ? Math.hypot(L1.A, L1.B) : 0;
+    const n2 = L2 ? Math.hypot(L2.A, L2.B) : 0;
+    if (
+      !L1 ||
+      !L2 ||
+      ![L1.A, L1.B, L1.C, L2.A, L2.B, L2.C].every(Number.isFinite) ||
+      n1 < EPS ||
+      n2 < EPS
+    ) {
+      return { valid: false, mode: 'midline', reason: 'degenerate_reference_line' };
+    }
+    const det = L1.A * L2.B - L2.A * L1.B;
+    if (Math.abs(det) > 1e-7 * n1 * n2) {
+      return { valid: false, mode: 'midline', reason: 'non_parallel_lines' };
+    }
+
+    const alignScale = Math.abs(L1.A) >= Math.abs(L1.B) ? L1.A / L2.A : L1.B / L2.B;
+    const alignedC1 = L1.C;
+    const alignedC2 = L2.C * alignScale;
+    const midLine = buildLineObject(L1.A, L1.B, (alignedC1 + alignedC2) / 2);
+    const d1 = Math.abs(L1.A * P.x + L1.B * P.y + L1.C) / n1;
+    const d2 = Math.abs(L2.A * P.x + L2.B * P.y + L2.C) / n2;
+    const diff = Math.abs(d1 - d2);
+    const gap = Math.abs(alignedC1 - alignedC2) / n1;
+    const slopeLabel = midLine.isVertical
+      ? formatSlopeIntercept(null, null, { x0: midLine.xIntercept })
+      : formatSlopeIntercept(midLine.slope, midLine.yIntercept);
+
+    return {
+      valid: true,
+      mode: 'midline',
+      L1: { A: L1.A, B: L1.B, C: L1.C },
+      L2: { A: L2.A, B: L2.B, C: L2.C },
+      alignScale: cleanZero(alignScale),
+      alignedC1: cleanZero(alignedC1),
+      alignedC2: cleanZero(alignedC2),
+      gap,
+      d1,
+      d2,
+      diff,
+      onLocus: diff <= tol,
+      foot1: perpFootOnLine(P, L1),
+      foot2: perpFootOnLine(P, L2),
+      line: {
+        A: midLine.A,
+        B: midLine.B,
+        C: midLine.C,
+        label: formatLinearGeneral(midLine.A, midLine.B, midLine.C),
+        slopeLabel,
+        isVertical: midLine.isVertical,
+        isHorizontal: midLine.isHorizontal,
+      },
     };
   }
 
@@ -1069,6 +1212,8 @@ export function evaluateLocus(mode, P, cfg = {}) {
     const d1 = Math.abs(L1.A * P.x + L1.B * P.y + L1.C) / n1;
     const d2 = Math.abs(L2.A * P.x + L2.B * P.y + L2.C) / n2;
     const diff = Math.abs(d1 - d2);
+    const foot1 = perpFootOnLine(P, L1);
+    const foot2 = perpFootOnLine(P, L2);
 
     const det = L1.A * L2.B - L2.A * L1.B;
     if (Math.abs(det) <= EPS * n1 * n2) {
@@ -1087,13 +1232,21 @@ export function evaluateLocus(mode, P, cfg = {}) {
         valid: true,
         mode: 'angle',
         parallelReference: true,
+        intersection: null,
         lines: [{ A: midLine.A, B: midLine.B, C: midLine.C, label: formatLinearGeneral(midLine.A, midLine.B, midLine.C) }],
         d1,
         d2,
         diff,
+        foot1,
+        foot2,
         onLocus: diff <= tol,
       };
     }
+
+    const intersection = {
+      x: cleanZero((L1.B * L2.C - L2.B * L1.C) / det),
+      y: cleanZero((L2.A * L1.C - L1.A * L2.C) / det),
+    };
 
     // Standard axes shortcut preserves exact clean labels 'y = x' and 'y = -x'
     const isStdAxes =
@@ -1105,6 +1258,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
         valid: true,
         mode: 'angle',
         parallelReference: false,
+        intersection: { x: 0, y: 0 },
         lines: [
           { A: 1, B: -1, C: 0, label: 'y = x' },
           { A: 1, B: 1, C: 0, label: 'y = -x' },
@@ -1112,6 +1266,8 @@ export function evaluateLocus(mode, P, cfg = {}) {
         d1,
         d2,
         diff,
+        foot1,
+        foot2,
         onLocus: diff <= tol,
       };
     }
@@ -1122,6 +1278,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
       valid: true,
       mode: 'angle',
       parallelReference: false,
+      intersection,
       lines: [
         { A: b1.A, B: b1.B, C: b1.C, label: formatLinearGeneral(b1.A, b1.B, b1.C) },
         { A: b2.A, B: b2.B, C: b2.C, label: formatLinearGeneral(b2.A, b2.B, b2.C) },
@@ -1129,6 +1286,8 @@ export function evaluateLocus(mode, P, cfg = {}) {
       d1,
       d2,
       diff,
+      foot1,
+      foot2,
       onLocus: diff <= tol,
     };
   }
@@ -1155,6 +1314,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
     const diff = Math.abs(dist - d);
     const L1 = buildLineObject(refLine.A, refLine.B, refLine.C - d * norm);
     const L2 = buildLineObject(refLine.A, refLine.B, refLine.C + d * norm);
+    const verticalOffset = Math.abs(refLine.B) < EPS ? d : d * Math.hypot(1, -refLine.A / refLine.B);
     const fmtLineLabel = (L) =>
       L.isVertical ? formatSlopeIntercept(null, null, { x0: L.xIntercept }) : formatSlopeIntercept(L.slope, L.yIntercept);
 
@@ -1165,11 +1325,53 @@ export function evaluateLocus(mode, P, cfg = {}) {
       dist,
       diff,
       onLocus: diff <= tol,
+      foot: perpFootOnLine(P, refLine),
+      verticalOffset,
       refLine: { A: refLine.A, B: refLine.B, C: refLine.C },
       lines: [
         { A: L1.A, B: L1.B, C: L1.C, label: fmtLineLabel(L1) },
         { A: L2.A, B: L2.B, C: L2.C, label: fmtLineLabel(L2) },
       ],
+    };
+  }
+
+  if (mode === 'parabola') {
+    const focus = cfg?.focus ?? { x: 3, y: 4 };
+    const dirK = cfg?.dirK ?? 0;
+    if (![focus.x, focus.y, dirK].every(Number.isFinite)) {
+      return { valid: false, mode: 'parabola', reason: 'invalid_focus_or_directrix' };
+    }
+    const p = focus.y - dirK;
+    if (Math.abs(p) < EPS) {
+      return { valid: false, mode: 'parabola', reason: 'focus_on_directrix' };
+    }
+    const vertex = { x: cleanZero(focus.x), y: cleanZero((focus.y + dirK) / 2) };
+    const a = 1 / (2 * p);
+    const b = -focus.x / p;
+    const c = (focus.x * focus.x + focus.y * focus.y - dirK * dirK) / (2 * p);
+    const opens = p > 0 ? 'up' : 'down';
+    const PA = Math.hypot(P.x - focus.x, P.y - focus.y);
+    const dL = Math.abs(P.y - dirK);
+    const diff = Math.abs(PA - dL);
+    const yAtPx = a * P.x * P.x + b * P.x + c;
+    return {
+      valid: true,
+      mode: 'parabola',
+      focus: { x: cleanZero(focus.x), y: cleanZero(focus.y) },
+      dirK: cleanZero(dirK),
+      p: cleanZero(p),
+      opens,
+      vertex,
+      a,
+      b,
+      c,
+      PA,
+      dL,
+      diff,
+      onLocus: diff <= tol,
+      foot: { x: P.x, y: cleanZero(dirK) },
+      yAtPx,
+      vertexEq: formatQuadraticVertex(a, vertex.x, vertex.y),
     };
   }
 
@@ -1358,6 +1560,56 @@ export function solveCircleLineTangent(cx, cy, r, lineKind = 'slope', slopeOrX =
   const lineB = cleanZero((cy - m * cx) + sgn * r * Math.hypot(1, m));
   const line = lineGeneralFromSlopeIntercept(m, lineB);
   return { valid: true, lineKind: 'slope', m, lineB, line };
+}
+
+export function solveExternalTangents(circle, U) {
+  if (
+    !circle ||
+    !U ||
+    ![circle.h, circle.k, circle.r, U.x, U.y].every(Number.isFinite) ||
+    circle.r <= EPS
+  ) {
+    return { valid: false, reason: 'invalid_circle_or_point' };
+  }
+
+  const dx = U.x - circle.h;
+  const dy = U.y - circle.k;
+  const d = Math.hypot(dx, dy);
+  if (d <= circle.r + EPS) {
+    return { valid: false, reason: 'point_not_outside', d, r: circle.r };
+  }
+
+  const tLen = Math.sqrt(Math.max(0, d * d - circle.r * circle.r));
+  const base = Math.atan2(dy, dx);
+  const alpha = Math.acos(Math.max(-1, Math.min(1, circle.r / d)));
+  const a1 = base + alpha;
+  const a2 = base - alpha;
+
+  const V = {
+    x: cleanZero(circle.h + circle.r * Math.cos(a1)),
+    y: cleanZero(circle.k + circle.r * Math.sin(a1)),
+  };
+  const W = {
+    x: cleanZero(circle.h + circle.r * Math.cos(a2)),
+    y: cleanZero(circle.k + circle.r * Math.sin(a2)),
+  };
+  const circumCenter = {
+    x: cleanZero((circle.h + U.x) / 2),
+    y: cleanZero((circle.k + U.y) / 2),
+  };
+  const circumRadius = d / 2;
+  const circumArea = Math.PI * circumRadius * circumRadius;
+
+  return {
+    valid: true,
+    d,
+    tLen,
+    V,
+    W,
+    circumCenter,
+    circumRadius,
+    circumArea,
+  };
 }
 
 /* ============================================================================
