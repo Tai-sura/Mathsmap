@@ -38,7 +38,7 @@ import {
   checkAspectEqual,
 } from '../src/mathEngine.js';
 
-import { QUIZ_BANK } from '../src/mathmapBridge.js';
+import { GLOSSARY, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from '../src/mathmapBridge.js';
 import { buildDeepLink, parseDeepLink } from '../src/stateManager.js';
 import {
   solveTwoBoneArm,
@@ -46,7 +46,7 @@ import {
   computeHeadAngle,
   computeSmartDodge,
 } from '../src/tutorEngine.js';
-import { resolveTutorCue } from '../src/tutorCues.js';
+import { resolveLabSubtitle, resolveTutorCue } from '../src/tutorCues.js';
 import { SCENES } from '../src/scenes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1314,6 +1314,103 @@ defineTest('MAT-049', 'All 10 SCENES satisfy V2.6 dockTitle, level, modes, prese
   });
 });
 
+// MAT-050: resolveLabSubtitle SSOT dynamic updates for circle, locus, bilingual & Teacher Mode
+defineTest('MAT-050', 'resolveLabSubtitle dynamically tracks s7/s6 presets and Teacher Mode without stale copy', () => {
+  const s7 = SCENES[7];
+  const s6 = SCENES[6];
+  const stateFor = (sc, pid) => {
+    const pr = sc.presets.find((p) => p.id === pid);
+    assert.ok(pr, `Missing preset ${pid}`);
+    return { ...sc.init(), ...pr.vals, activePreset: pid };
+  };
+
+  const stdZh = resolveLabSubtitle('s7', stateFor(s7, 's7-std'), 'zh');
+  assert.ok(stdZh.includes('(3, 4)') && stdZh.includes('r = 5'), `Unexpected s7-std zh: ${stdZh}`);
+
+  const lead2Zh = resolveLabSubtitle('s7', stateFor(s7, 's7-lead2'), 'zh');
+  assert.ok(lead2Zh.includes('(2, -3)') && lead2Zh.includes('4.24'), `Unexpected s7-lead2 zh: ${lead2Zh}`);
+  assert.ok(!lead2Zh.includes('(3, 4)') && !lead2Zh.includes('r = 5'), `Stale s7-std copy in s7-lead2: ${lead2Zh}`);
+
+  const lead2En = resolveLabSubtitle('s7', stateFor(s7, 's7-lead2'), 'en');
+  assert.ok(lead2En.includes('(2, -3)') && lead2En.includes('4.24'), `Unexpected s7-lead2 en: ${lead2En}`);
+
+  const ptZh = resolveLabSubtitle('s7', stateFor(s7, 's7-point'), 'zh');
+  assert.ok(ptZh.includes('點圓') && ptZh.includes('r² = 0'), `Unexpected s7-point zh: ${ptZh}`);
+
+  const imagEn = resolveLabSubtitle('s7', stateFor(s7, 's7-imag'), 'en');
+  assert.ok(imagEn.includes('No real locus') && imagEn.includes('< 0'), `Unexpected s7-imag en: ${imagEn}`);
+
+  const tanZh = resolveLabSubtitle('s7', stateFor(s7, 's7-vert-tangent'), 'zh');
+  assert.ok(tanZh.includes('相切') && tanZh.includes('(5, 0)'), `Unexpected s7-vert-tangent zh: ${tanZh}`);
+
+  const s7Teacher = resolveLabSubtitle('s7', stateFor(s7, 's7-std'), 'zh', { teacherMode: true });
+  assert.ok(s7Teacher.length > 8 && !s7Teacher.includes('(3, 4)') && !s7Teacher.includes('r = 5'), `Teacher prompt leaked answers: ${s7Teacher}`);
+
+  const bisZh = resolveLabSubtitle('s6', stateFor(s6, 's6-bisector'), 'zh');
+  assert.ok(bisZh.includes('PA = PB') || bisZh.includes('x = 3'), `Unexpected s6-bisector zh: ${bisZh}`);
+
+  const cirEn = resolveLabSubtitle('s6', stateFor(s6, 's6-circle'), 'en');
+  assert.ok(cirEn.includes('x² + y² = 9') && !cirEn.includes('PA = PB'), `Unexpected s6-circle en: ${cirEn}`);
+
+  const angZh = resolveLabSubtitle('s6', stateFor(s6, 's6-angle'), 'zh');
+  assert.ok(angZh.includes('一對互相垂直的角平分線'), `Unexpected s6-angle zh: ${angZh}`);
+
+  const parEn = resolveLabSubtitle('s6', stateFor(s6, 's6-parallel'), 'en');
+  assert.ok(parEn.includes('y = 4') && parEn.includes('y = 0') && !parEn.includes('PA = PB'), `Unexpected s6-parallel en: ${parEn}`);
+});
+
+// MAT-051: Option 1A Row 3 preset labels strip P1-P8 prefixes while keeping pedagogy metadata
+defineTest('MAT-051', 'Option 1A Row 3 preset labels are prefix-free while retaining pedagogy P1-P8 metadata', () => {
+  SCENES.forEach((sc) => {
+    sc.presets.forEach((pr) => {
+      assert.match(String(pr.pedagogy || ''), /^P[1-8]$/, `${sc.id}/${pr.id} missing P1-P8 pedagogy metadata`);
+      assert.equal(/\bP[1-8]\b/.test(pr.label.zh), false, `${sc.id}/${pr.id} zh label must not contain Pn prefix: ${pr.label.zh}`);
+      assert.equal(/\bP[1-8]\b/.test(pr.label.en), false, `${sc.id}/${pr.id} en label must not contain Pn prefix: ${pr.label.en}`);
+    });
+  });
+});
+
+// MAT-052: Deep link allowlist accepts ?scene= and ?station= aliases with strict s > scene > station > hash priority
+defineTest('MAT-052', 'parseDeepLink supports scene/station aliases, precedence, clamping, and injection safety', () => {
+  assert.equal(parseDeepLink('?scene=s3', '', 10).sceneIdx, 3);
+  assert.equal(parseDeepLink('?scene=3', '', 10).sceneIdx, 3);
+  assert.equal(parseDeepLink('?station=7', '', 10).sceneIdx, 7);
+  assert.equal(parseDeepLink('?station=s8', '', 10).sceneIdx, 8);
+
+  assert.equal(parseDeepLink('?s=2&scene=5&station=8', '#s9', 10).sceneIdx, 2);
+  assert.equal(parseDeepLink('?scene=4&station=7', '#s9', 10).sceneIdx, 4);
+  assert.equal(parseDeepLink('?station=6', '#s9', 10).sceneIdx, 6);
+  assert.equal(parseDeepLink('', '#s8', 10).sceneIdx, 8);
+
+  assert.equal(parseDeepLink('?scene=abc', '', 10).sceneIdx, null);
+  assert.equal(parseDeepLink('?station=../7', '', 10).sceneIdx, null);
+  assert.equal(parseDeepLink('?scene=-1', '', 10).sceneIdx, null);
+  assert.equal(parseDeepLink('?station=99', '', 10).sceneIdx, 9);
+});
+
+// MAT-053: Bilingual UI_TEXT parity, Glossary symmetry, Exam Index verification status, and Quiz prefix format
+defineTest('MAT-053', 'UI_TEXT keys match identically, GLOSSARY & PAST_PAPER_SLOTS honest metadata & QUIZ_BANK station naming', () => {
+  const zhKeys = Object.keys(UI_TEXT.zh).sort();
+  const enKeys = Object.keys(UI_TEXT.en).sort();
+  assert.deepEqual(zhKeys, enKeys, 'UI_TEXT.zh and UI_TEXT.en must have identical key sets');
+
+  assert.ok(GLOSSARY.some((g) => g.zh === '一對互相垂直的角平分線'), 'GLOSSARY bisector disambiguation missing');
+  assert.ok(GLOSSARY.some((g) => g.en === 'Centroid (divides each median 2:1)'), 'GLOSSARY EN Centroid alignment missing');
+
+  assert.ok(PAST_PAPER_SLOTS.length >= 9, 'PAST_PAPER_SLOTS must cover S0..S8');
+  for (const slot of PAST_PAPER_SLOTS) {
+    assert.ok(['intro', 'verified', 'pending'].includes(slot.verifiedStatus), `Invalid verifiedStatus on ${slot.id}`);
+    assert.ok(typeof slot.verifiedRefs?.zh === 'string' && slot.verifiedRefs.zh.trim().length > 0, `Missing zh verifiedRefs on ${slot.id}`);
+    assert.ok(typeof slot.verifiedRefs?.en === 'string' && slot.verifiedRefs.en.trim().length > 0, `Missing en verifiedRefs on ${slot.id}`);
+    assert.equal(/[\u4e00-\u9fff]/.test(slot.verifiedRefs.en), false, `CJK leak in EN verifiedRefs on ${slot.id}: ${slot.verifiedRefs.en}`);
+  }
+
+  for (const q of QUIZ_BANK) {
+    assert.ok(q.zh.q.startsWith('第 '), `Quiz ${q.id} zh question should start with "第 ": ${q.zh.q}`);
+    assert.ok(q.en.q.startsWith('Station '), `Quiz ${q.id} en question should start with "Station ": ${q.en.q}`);
+  }
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1328,4 +1425,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 49 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 53 ? 0 : 1);

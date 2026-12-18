@@ -96,6 +96,14 @@ for (const slot of bridgeMod.PAST_PAPER_SLOTS) {
     console.error(`FAIL [mathmapBridge.js]: past paper slot missing valid F/NF level: ${slot.id}`);
     failures++;
   }
+  if (!['intro', 'verified', 'pending'].includes(slot.verifiedStatus)) {
+    console.error(`FAIL [mathmapBridge.js]: past paper slot missing valid verifiedStatus: ${slot.id}`);
+    failures++;
+  }
+  if (!slot.verifiedRefs?.zh || !slot.verifiedRefs?.en) {
+    console.error(`FAIL [mathmapBridge.js]: past paper slot missing bilingual verifiedRefs: ${slot.id}`);
+    failures++;
+  }
 }
 for (const g of bridgeMod.GLOSSARY) {
   if (!g.zh || !g.en) {

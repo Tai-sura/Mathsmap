@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>一個點嘅旅程 V2.5 · Uni+ HKDSE 互動數學之旅</title>
+<title>一個點嘅旅程 V2.7 · Uni+ HKDSE 互動數學實驗室</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%2322d3ee'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -24,7 +24,7 @@ html, body {
   margin: 0; padding: 0;
   background: var(--bg); color: var(--ink);
   overflow-x: hidden;
-  font-family: "PingFang HK", "Microsoft JhengHei", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+  font-family: "PingFang HK", "Noto Sans HK", "Microsoft JhengHei", "Noto Sans TC", system-ui, -apple-system, sans-serif;
 }
 body {
   min-height: 100dvh;
@@ -233,6 +233,17 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .stamp.current .stamp-dot { background: var(--cyan); }
 .stamp-rank { font-size: 10.5px; color: var(--dim); }
 .foot { font-size: 11.5px; color: var(--dim); margin: 2px 0 0; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.p-status {
+  display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px;
+  border-radius: 999px; border: 1px solid var(--line); margin-left: 6px; vertical-align: middle;
+}
+.p-status.verified { background: rgba(52, 211, 153, .16); border-color: rgba(52, 211, 153, .6); color: var(--green); }
+.p-status.pending { background: rgba(142, 161, 188, .12); border-color: rgba(142, 161, 188, .4); color: var(--dim); }
+.p-status.intro { background: rgba(34, 211, 238, .12); border-color: rgba(34, 211, 238, .45); color: var(--cyan); }
 
 /* Modals */
 .modal {
@@ -422,8 +433,8 @@ body.theatre-mode #loop-badge { display: none; }
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1 id="brand-title">一個點嘅旅程 · V2.6 互動實驗室</h1>
-        <p id="brand-sub">由聯立方程到三角形四心 · HKDSE 必修課程</p>
+        <h1 id="brand-title">一個點嘅旅程 · V2.7 互動數學實驗室</h1>
+        <p id="brand-sub">由聯立方程到三角形四心 · HKDSE 必修課程（含初中四心必考銜接＋歐拉線延伸）</p>
       </div>
     </div>
     <div class="top-actions">
@@ -436,7 +447,7 @@ body.theatre-mode #loop-badge { display: none; }
       <button class="btn" id="btn-lang" aria-label="Switch Language">EN</button>
       <button class="btn" id="btn-theatre" aria-label="Theatre Mode">劇院模式</button>
       <button class="btn" id="btn-teacher" aria-label="Teacher Mode">教師模式</button>
-      <button class="btn" id="btn-glossary" aria-label="Glossary and Past Papers">雙語詞彙／真題</button>
+      <button class="btn" id="btn-glossary" aria-label="Glossary and Exam Index">雙語詞彙／考點</button>
       <button class="btn" id="btn-quiz" aria-label="DSE Quiz">DSE 小測 (15)</button>
       <button class="btn" id="btn-share" aria-label="Share or Embed">分享／嵌入</button>
     </div>
@@ -452,7 +463,8 @@ body.theatre-mode #loop-badge { display: none; }
 
   <main class="player">
     <div class="stage" id="stage">
-      <canvas id="screen"></canvas>
+      <canvas id="screen" role="img" aria-label="一個點嘅旅程 互動數學坐標畫布" aria-describedby="sr-canvas-summary"></canvas>
+      <div id="sr-canvas-summary" class="sr-only" aria-live="polite"></div>
       <div class="hud">
         <div class="kicker" id="kicker"></div>
         <div class="stitle" id="stitle"></div>
@@ -499,7 +511,7 @@ body.theatre-mode #loop-badge { display: none; }
         <div class="dock-pills" id="dock-pills-3"></div>
       </div>
     </section>
-    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.6 互動實驗室（三列系統控制台 × 不斷循環重播 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
+    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.7 互動實驗室（三列系統控制台 × 不斷循環重播 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
   </main>
 </div>
 

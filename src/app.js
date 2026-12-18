@@ -11,7 +11,7 @@ import { GLOSSARY, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from './mathmapBridge.
 import { MASTERY_RANK, SessionStateStack, buildDeepLink, clearProgress, loadProgress, parseDeepLink, saveProgress, upgradeMastery } from './stateManager.js';
 import { TourAudioEngine } from './tourAudioEngine.js';
 import { TutorController } from './tutorEngine.js';
-import { resolveTutorCue } from './tutorCues.js';
+import { resolveLabSubtitle, resolveTutorCue } from './tutorCues.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -90,6 +90,7 @@ export function initApp() {
     loopCount: 0,
     _scrubbing: false,
     _explicitBeatQuiz: false,
+    _useBeatSubtitle: false,
     mobileDrawerOpen: false,
     glossaryFilter: 'all',
     quizFilter: 'all',
@@ -139,12 +140,72 @@ export function initApp() {
     return JSON.parse(JSON.stringify(o));
   }
 
-  function setSubtitle(objOrStr) {
+  function setSubtitle(objOrStr, { instant = false } = {}) {
     const s = typeof objOrStr === 'string' ? objOrStr : (objOrStr && (objOrStr[E.lang] || objOrStr.zh)) || '';
     E.subFull = s;
-    const instant = reducedMotion() || !E.playing || E.teacherMode;
-    E.subT = instant ? 99 : 0;
-    if (subEl) subEl.textContent = instant ? s : '';
+    const immediate = instant || reducedMotion() || !E.playing || E.teacherMode;
+    E.subT = immediate ? 99 : 0;
+    if (subEl) subEl.textContent = immediate ? s : '';
+  }
+
+  function syncLabSubtitle({ force = false } = {}) {
+    if (!E.sc || !E.st) return;
+    if (E._useBeatSubtitle) return;
+    const next = resolveLabSubtitle(E.sc.id, E.st, E.lang, { teacherMode: E.teacherMode });
+    if (!force && next === E.subFull && (!subEl || subEl.textContent === next)) return;
+    setSubtitle(next, { instant: true });
+  }
+
+  let _a11yTimer = null;
+  let _lastCanvasAria = '';
+  let _lastCanvasSummary = '';
+
+  function buildCanvasA11yText() {
+    if (!E.sc || !E.st) return { label: '', summary: '' };
+    const scTitle = (E.sc.title && (E.sc.title[E.lang] || E.sc.title.zh)) || E.sc.id;
+    const modeObj = Array.isArray(E.sc.modes) && E.sc.modes.find((m) => m.isActive && m.isActive(E.st));
+    const modeText = modeObj && modeObj.label ? (modeObj.label[E.lang] || modeObj.label.zh || '') : '';
+    const suffix = tUi('canvasAriaSuffix');
+    const sep = E.lang === 'en' ? ' — ' : ' · ';
+    const label = [scTitle, modeText, suffix].filter(Boolean).join(sep);
+
+    const lines = typeof E.sc.getTelemetry === 'function'
+      ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode })
+      : [];
+    const telemetryStr = lines.map((l) => l && l.t).filter(Boolean).join(E.lang === 'en' ? '; ' : '；');
+    const subStr = E.subFull || '';
+    const summary = [label, subStr, telemetryStr].filter(Boolean).join(E.lang === 'en' ? '. ' : '。');
+    return { label, summary };
+  }
+
+  function syncCanvasA11y({ immediate = false } = {}) {
+    if (!canvas || !E.sc || !E.st) return;
+    const { label, summary } = buildCanvasA11yText();
+    if (label && label !== _lastCanvasAria) {
+      canvas.setAttribute('aria-label', label);
+      _lastCanvasAria = label;
+    }
+    const flushSummary = (text) => {
+      const srEl = $('sr-canvas-summary');
+      if (srEl && text !== _lastCanvasSummary) {
+        srEl.textContent = text;
+        _lastCanvasSummary = text;
+      }
+    };
+    if (immediate) {
+      if (_a11yTimer) {
+        clearTimeout(_a11yTimer);
+        _a11yTimer = null;
+      }
+      flushSummary(summary);
+      return;
+    }
+    if (_a11yTimer) clearTimeout(_a11yTimer);
+    _a11yTimer = setTimeout(() => {
+      _a11yTimer = null;
+      const latest = buildCanvasA11yText();
+      flushSummary(latest.summary);
+    }, 150);
   }
 
   function getTutorVoiceText() {
@@ -318,11 +379,13 @@ export function initApp() {
     const b = E.sc.beats[j];
     E.waiting = Boolean(b.wait) && !E.teacherMode;
     applySets(b.set || {}, b);
+    E._useBeatSubtitle = true;
     setSubtitle(b.say || '');
     clearFeedback();
     buildControls();
     updateTimeline();
     updateTelemetryBar();
+    syncCanvasA11y({ immediate: true });
   }
 
   function startScene(i, { resetMastery = false } = {}) {
@@ -351,18 +414,19 @@ export function initApp() {
       upgradeMastery(E.mastery, E.sc.id, 'visited');
       saveProgress(E.mastery, E.quizAnswers);
     }
+    E._useBeatSubtitle = E.tourMode;
     if (E.tourMode) {
       enterBeat(0);
       if (E.voiceOn && E.playing && !E.teacherMode) playStationVoice();
     } else {
-      const introSay = (E.sc.beats && E.sc.beats[0] && E.sc.beats[0].say) || E.sc.title;
-      setSubtitle(introSay);
+      syncLabSubtitle({ force: true });
       clearFeedback();
       buildControls(false);
       updateTimeline();
     }
     updateChrome();
     syncLoopUI();
+    syncCanvasA11y({ immediate: true });
     updatePlayBtn();
   }
 
@@ -373,6 +437,7 @@ export function initApp() {
     const nextExplicitQuiz = Boolean(!E.tourMode && j > 0 && bTarget && bTarget.ctrl && ['predict', 'q', 'q1', 'match'].includes(bTarget.ctrl));
     if (j === E.beatIdx && nextExplicitQuiz === E._explicitBeatQuiz) return;
     E._explicitBeatQuiz = nextExplicitQuiz;
+    E._useBeatSubtitle = true;
     if (E.snapshots[j]) {
       enterBeat(j);
     } else {
@@ -430,6 +495,7 @@ export function initApp() {
     E.waiting = false;
     E.goalDone = true;
     tutor.triggerEureka(2.8);
+    E._useBeatSubtitle = true;
     setSubtitle(it.doneSay || '');
     E.t = 0;
     E.durOverride = it.doneDur || 3.4;
@@ -524,6 +590,10 @@ export function initApp() {
         btn.classList.toggle('on', btn.dataset.presetId === E.st.activePreset);
       });
     }
+    if (E.sc && E.st) {
+      if (!E._useBeatSubtitle) syncLabSubtitle();
+      syncCanvasA11y({ immediate: false });
+    }
     if (!telemetryBarEl || !E.sc || !E.st) return;
     const lines = typeof E.sc.getTelemetry === 'function' ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode }) : [];
     telemetryBarEl.innerHTML = '';
@@ -542,11 +612,14 @@ export function initApp() {
     get teacherMode() { return E.teacherMode; },
     set(k, v) { if (E.st) E.st[k] = v; updateTelemetryBar(); },
     explore() {
+      E._useBeatSubtitle = false;
+      E.durOverride = 0;
       if (E.sc) {
         upgradeMastery(E.mastery, E.sc.id, 'explored');
         renderLabDock();
       }
       updateTelemetryBar();
+      syncLabSubtitle();
     },
     check() { checkGoal(); updateTelemetryBar(); },
     refresh() { buildControls(E.tourMode && E.finished); renderLabDock(); updateTelemetryBar(); },
@@ -689,10 +762,14 @@ export function initApp() {
           if (!E.st) return;
           m.apply(E.st);
           E._explicitBeatQuiz = false;
+          E._useBeatSubtitle = false;
+          E.durOverride = 0;
           upgradeMastery(E.mastery, E.sc.id, 'explored');
           buildControls(E.tourMode && E.finished);
           renderLabDock();
           updateTelemetryBar();
+          syncLabSubtitle({ force: true });
+          syncCanvasA11y({ immediate: true });
           draw();
         };
         const num = document.createElement('span');
@@ -743,15 +820,19 @@ export function initApp() {
         const num = document.createElement('span');
         num.className = 'dock-num';
         num.textContent = roman[idx] || String(idx + 1);
+        const lblText = (pr.label && (pr.label[E.lang] || pr.label.zh)) || pr.id;
+        if (pr.pedagogy) b.title = `${pr.pedagogy} · ${lblText}`;
         const lbl = document.createElement('span');
-        lbl.textContent = (pr.label && (pr.label[E.lang] || pr.label.zh)) || pr.id;
+        lbl.textContent = lblText;
         b.append(num, lbl);
         dockPills3.append(b);
       });
     }
 
-    const chap = E.sc ? (E.sc.chapter[E.lang] || E.sc.chapter.zh) : '';
-    sceneInfoEl.textContent = `${chap} · ${E.sceneIdx + 1} / ${SCENES.length}`;
+    const dTitle = E.sc && E.sc.dockTitle ? (E.sc.dockTitle[E.lang] || E.sc.dockTitle.zh) : '';
+    sceneInfoEl.textContent = E.lang === 'en'
+      ? `Station ${E.sceneIdx + 1}/${SCENES.length}${dTitle ? ` · ${dTitle}` : ''}`
+      : `第 ${E.sceneIdx + 1}／${SCENES.length} 站${dTitle ? ` · ${dTitle}` : ''}`;
   }
   const updateStamps = renderLabDock;
 
@@ -805,8 +886,13 @@ export function initApp() {
     syncHtmlLang();
     // Preserve exact E.sceneIdx, E.beatIdx, E.loopFrac, and E.st!
     updateChrome();
-    const b = E.sc && E.sc.beats[E.beatIdx];
-    if (b) setSubtitle(b.say || '');
+    if (!E._useBeatSubtitle) {
+      syncLabSubtitle({ force: true });
+    } else {
+      const b = E.sc && E.sc.beats && E.sc.beats[E.beatIdx];
+      if (b) setSubtitle(b.say || '');
+    }
+    syncCanvasA11y({ immediate: true });
     if (E.tourMode && E.voiceOn && !E.teacherMode) playStationVoice();
     buildControls(E.tourMode && E.finished);
     updateTimeline();
@@ -846,6 +932,13 @@ export function initApp() {
     syncHtmlLang();
     buildControls(E.finished);
     updateTelemetryBar();
+    if (!E._useBeatSubtitle) {
+      syncLabSubtitle({ force: true });
+    } else {
+      const b = E.sc && E.sc.beats && E.sc.beats[E.beatIdx];
+      if (b) setSubtitle(b.say || '');
+    }
+    syncCanvasA11y({ immediate: true });
     updatePlayBtn();
     renderQuizModal();
     draw();
@@ -938,6 +1031,7 @@ export function initApp() {
       });
       E.tourMode = true;
       E._explicitBeatQuiz = false;
+      E._useBeatSubtitle = true;
       if (tourBarEl) tourBarEl.hidden = false;
       E.st = E.sc.init();
       E.snapshots = [];
@@ -956,6 +1050,7 @@ export function initApp() {
     }
     E.tourMode = false;
     E._explicitBeatQuiz = false;
+    E._useBeatSubtitle = false;
     if (tourBarEl) tourBarEl.hidden = true;
     audioEngine.stop();
     const snap = stack.pop('tour');
@@ -976,8 +1071,8 @@ export function initApp() {
     E.sceneGap = 0;
     E.durOverride = 0;
     E.beatIdx = 0;
-    const introSay = (E.sc && E.sc.beats && E.sc.beats[0] && E.sc.beats[0].say) || (E.sc && E.sc.title) || '';
-    setSubtitle(introSay);
+    syncLabSubtitle({ force: true });
+    syncCanvasA11y({ immediate: true });
     clearFeedback();
     syncHtmlLang();
     updateChrome();
@@ -1470,7 +1565,11 @@ export function initApp() {
     copyLinkBtn.className = 'btn';
     copyLinkBtn.textContent = tUi('shareCopyLink');
     copyLinkBtn.onclick = () => copyBoxText(urlBox, tUi('copied'));
-    linkSec.append(linkLbl, urlBox, copyLinkBtn);
+    const urlNote = document.createElement('div');
+    urlNote.className = 'mini';
+    urlNote.id = 'share-url-note';
+    urlNote.textContent = tUi('shareUrlNote');
+    linkSec.append(linkLbl, urlBox, copyLinkBtn, urlNote);
 
     const embSec = document.createElement('div');
     embSec.className = 'share-sec';
@@ -1542,7 +1641,15 @@ export function initApp() {
         const head = document.createElement('div');
         head.className = 'p-head';
         const titleSpan = document.createElement('span');
+        const statusKey = slot.verifiedStatus === 'verified' ? 'verified'
+          : (slot.verifiedStatus === 'intro' ? 'intro' : 'pending');
+        const statusUiKey = statusKey === 'verified' ? 'paperStatusVerified'
+          : (statusKey === 'intro' ? 'paperStatusIntro' : 'paperStatusPending');
+        const statusBadge = document.createElement('span');
+        statusBadge.className = `p-status ${statusKey}`;
+        statusBadge.textContent = tUi(statusUiKey);
         titleSpan.innerHTML = `<strong>${slot.id.toUpperCase()}</strong> · ${slot.paperTags.join(' · ')}`;
+        titleSpan.append(' ', statusBadge);
         const goBtn = document.createElement('button');
         goBtn.className = 'seg';
         goBtn.textContent = tUi('jumpStationShort');
@@ -1557,7 +1664,9 @@ export function initApp() {
         typeEl.textContent = types;
         const refEl = document.createElement('div');
         refEl.className = 'p-refs';
-        refEl.textContent = slot.verifiedRefs;
+        refEl.textContent = (slot.verifiedRefs && typeof slot.verifiedRefs === 'object')
+          ? (slot.verifiedRefs[E.lang] || slot.verifiedRefs.zh || '')
+          : (slot.verifiedRefs || '');
         row.append(head, typeEl, refEl);
         pList.append(row);
       });
@@ -1634,6 +1743,7 @@ export function initApp() {
       checkGoal();
       renderLabDock();
       updateTelemetryBar();
+      syncCanvasA11y({ immediate: true });
     }
   }
   canvas.addEventListener('pointerup', endDrag);
@@ -1926,6 +2036,59 @@ export function initApp() {
   if (link.quiz) openQuizModal();
   else if (link.glossary) openGlossaryModal();
 
+  function parseStationHash(hashStr) {
+    const raw = String(hashStr || '').trim();
+    const m = /^#s(\d+)(?:b(\d+))?$/i.exec(raw);
+    if (!m) return null;
+    const sIdx = Number(m[1]);
+    if (!Number.isInteger(sIdx) || sIdx < 0 || sIdx >= SCENES.length) return null;
+    const res = { sceneIdx: sIdx, beatIdx: null, paused: null };
+    if (m[2] !== undefined) {
+      const bIdx = Number(m[2]);
+      const sc = SCENES[sIdx];
+      const maxB = sc && Array.isArray(sc.beats) ? sc.beats.length - 1 : 0;
+      if (Number.isInteger(bIdx) && bIdx >= 0 && bIdx <= maxB) {
+        res.beatIdx = bIdx;
+        res.paused = true;
+      }
+    }
+    return res;
+  }
+
+  function applyHashNavigation({ closeModals = true, force = true } = {}) {
+    const h = parseStationHash(window.location.hash);
+    if (!h) return false;
+    if (!force && E.sceneIdx === h.sceneIdx && (h.beatIdx == null || E.beatIdx === h.beatIdx)) {
+      return false;
+    }
+    if (closeModals) {
+      if (shareModal && shareModal.classList.contains('open')) closeShareModal();
+      if (quizModal && quizModal.classList.contains('open')) closeQuizModal({ restore: false });
+      if (glossaryModal && glossaryModal.classList.contains('open')) closeGlossaryModal();
+    }
+    startScene(h.sceneIdx);
+    if (h.beatIdx != null) {
+      if (h.beatIdx === E.beatIdx) {
+        E._useBeatSubtitle = true;
+        const b = E.sc && E.sc.beats && E.sc.beats[h.beatIdx];
+        if (b) setSubtitle(b.say || '');
+        syncCanvasA11y({ immediate: true });
+      } else {
+        jumpToBeat(h.beatIdx);
+      }
+    }
+    if (h.paused === true) {
+      E.playing = false;
+      audioEngine.pause();
+      updatePlayBtn();
+    }
+    draw();
+    return true;
+  }
+
+  applyHashNavigation({ closeModals: false, force: false });
+  window.addEventListener('hashchange', () => applyHashNavigation({ closeModals: true, force: true }));
+
   /* ---------- Public Observation API ---------- */
   const simApi = {
     getState: () => ({
@@ -2019,9 +2182,13 @@ export function initApp() {
       Object.assign(E.st, pr.vals);
       E.st.activePreset = id;
       E._explicitBeatQuiz = false;
+      E._useBeatSubtitle = false;
+      E.durOverride = 0;
       buildControls();
       renderLabDock();
       updateTelemetryBar();
+      syncLabSubtitle({ force: true });
+      syncCanvasA11y({ immediate: true });
       draw();
       return true;
     },
