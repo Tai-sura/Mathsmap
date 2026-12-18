@@ -123,10 +123,10 @@ const S0 = {
     },
   ],
   presets: [
-    { id: 's0-default', label: { zh: 'P1 標準 (10 GB 打和)', en: 'P1 Standard (10 GB Tie)' }, vals: { rateA: 100, baseB: 400, rateB: 60, x: 10, hideIntersection: false } },
-    { id: 's0-predict', label: { zh: 'P3 隱藏交點預測', en: 'P3 Hide Intersection' }, vals: { rateA: 100, baseB: 400, rateB: 60, x: 4, hideIntersection: true } },
-    { id: 's0-parallel', label: { zh: 'P2 平行方案 (永不打和)', en: 'P2 Parallel (No Tie)' }, vals: { rateA: 80, baseB: 400, rateB: 80, x: 8, hideIntersection: false } },
-    { id: 's0-neg', label: { zh: 'P4 負數交點陷阱', en: 'P4 Negative x Trap' }, vals: { rateA: 60, baseB: 200, rateB: 100, x: 5, hideIntersection: false } },
+    { id: 's0-default', pedagogy: 'P1', label: { zh: '標準 (10 GB 打和)', en: 'Standard (10 GB Tie)' }, vals: { rateA: 100, baseB: 400, rateB: 60, x: 10, hideIntersection: false } },
+    { id: 's0-predict', pedagogy: 'P3', label: { zh: '隱藏交點預測', en: 'Hide Intersection' }, vals: { rateA: 100, baseB: 400, rateB: 60, x: 4, hideIntersection: true } },
+    { id: 's0-parallel', pedagogy: 'P2', label: { zh: '平行方案 (永不打和)', en: 'Parallel (No Tie)' }, vals: { rateA: 80, baseB: 400, rateB: 80, x: 8, hideIntersection: false } },
+    { id: 's0-neg', pedagogy: 'P4', label: { zh: '負數交點陷阱', en: 'Negative x Trap' }, vals: { rateA: 60, baseB: 200, rateB: 100, x: 5, hideIntersection: false } },
   ],
   init() {
     return {
@@ -326,10 +326,10 @@ const S1 = {
     },
   ],
   presets: [
-    { id: 's1-int', label: { zh: 'P1 相交 (1解)', en: 'P1 Intersect (1)' }, vals: { lineKind: 'slope', c1: 2, m2: -1, c2: 4, x0: 2 } },
-    { id: 's1-par', label: { zh: 'P2 平行 (無解)', en: 'P2 Parallel (0)' }, vals: { lineKind: 'slope', c1: 2, m2: 1, c2: -2, x0: 2 } },
-    { id: 's1-coincident', label: { zh: 'P3 重合 (∞解)', en: 'P3 Coincident (∞)' }, vals: { lineKind: 'slope', c1: 2, m2: 1, c2: 2, x0: 2 } },
-    { id: 's1-vert', label: { zh: 'P4 垂直線 x = 3', en: 'P4 Vertical x = 3' }, vals: { lineKind: 'vertical', c1: 2, m2: 1, c2: 2, x0: 3 } },
+    { id: 's1-int', pedagogy: 'P1', label: { zh: '相交 (1解)', en: 'Intersect (1)' }, vals: { lineKind: 'slope', c1: 2, m2: -1, c2: 4, x0: 2 } },
+    { id: 's1-par', pedagogy: 'P2', label: { zh: '平行 (無解)', en: 'Parallel (0)' }, vals: { lineKind: 'slope', c1: 2, m2: 1, c2: -2, x0: 2 } },
+    { id: 's1-coincident', pedagogy: 'P3', label: { zh: '重合 (∞解)', en: 'Coincident (∞)' }, vals: { lineKind: 'slope', c1: 2, m2: 1, c2: 2, x0: 2 } },
+    { id: 's1-vert', pedagogy: 'P4', label: { zh: '垂直線 x = 3', en: 'Vertical x = 3' }, vals: { lineKind: 'vertical', c1: 2, m2: 1, c2: 2, x0: 3 } },
   ],
   init() {
     return {
@@ -503,10 +503,10 @@ const S2 = {
     },
   ],
   presets: [
-    { id: 's2-perp', label: { zh: 'P1 垂直 m₂=−2', en: 'P1 Perp m₂=−2' }, vals: { phase: 'perp', m1: 0.5, m2: -2, hvPair: false } },
-    { id: 's2-trap', label: { zh: 'P3 只加負號陷阱', en: 'P3 Sign-Flip Trap' }, vals: { phase: 'perp', m1: 0.5, m2: -0.5, hvPair: false } },
-    { id: 's2-hv', label: { zh: 'P4 水平⊥垂直線', en: 'P4 Horiz ⊥ Vert' }, vals: { phase: 'perp', hvPair: true } },
-    { id: 's2-twopoint', label: { zh: '兩點式與垂線', en: '2-Point & Perp.' }, vals: { phase: 'twopoint', x1: -2, y1: 1, x2: 4, y2: 4, showPerp: true, moved2pt: false } },
+    { id: 's2-perp', pedagogy: 'P1', label: { zh: '垂直 m₂=−2', en: 'Perp m₂=−2' }, vals: { phase: 'perp', m1: 0.5, m2: -2, hvPair: false } },
+    { id: 's2-trap', pedagogy: 'P3', label: { zh: '只加負號陷阱', en: 'Sign-Flip Trap' }, vals: { phase: 'perp', m1: 0.5, m2: -0.5, hvPair: false } },
+    { id: 's2-hv', pedagogy: 'P4', label: { zh: '水平⊥垂直線', en: 'Horiz ⊥ Vert' }, vals: { phase: 'perp', hvPair: true } },
+    { id: 's2-twopoint', pedagogy: 'P7', label: { zh: '兩點式與垂線', en: '2-Point & Perp.' }, vals: { phase: 'twopoint', x1: -2, y1: 1, x2: 4, y2: 4, showPerp: true, moved2pt: false } },
   ],
   init() {
     return {
@@ -881,11 +881,11 @@ const S3 = {
     },
   ],
   presets: [
-    { id: 's3-garden', label: { zh: 'P1 花園同步 PiP', en: 'P1 Garden PiP' }, vals: { phase: 'garden', x: 3, fenceLen: 24 } },
-    { id: 's3-max', label: { zh: 'P2 最大面積 x=6', en: 'P2 Max Area x=6' }, vals: { phase: 'garden', x: 6, fenceLen: 24, showFactor: 1 } },
-    { id: 's3-domain', label: { zh: 'P3 超出定義域 x=12.5', en: 'P3 Domain Trap x=12.5' }, vals: { phase: 'garden', x: 12.5, fenceLen: 24 } },
-    { id: 's3-vertex', label: { zh: 'P2 頂點 (2, 3)', en: 'P2 Vertex (2, 3)' }, vals: { phase: 'vertex', a: -1, h: 2, k: 3 } },
-    { id: 's3-a0', label: { zh: 'P4 退化直線 a=0', en: 'P4 Degenerate a=0' }, vals: { phase: 'vertex', a: 0, h: 2, k: 3 } },
+    { id: 's3-garden', pedagogy: 'P1', label: { zh: '花園同步 PiP', en: 'Garden PiP' }, vals: { phase: 'garden', x: 3, fenceLen: 24 } },
+    { id: 's3-max', pedagogy: 'P2', label: { zh: '最大面積 x=6', en: 'Max Area x=6' }, vals: { phase: 'garden', x: 6, fenceLen: 24, showFactor: 1 } },
+    { id: 's3-domain', pedagogy: 'P3', label: { zh: '超出定義域 x=12.5', en: 'Domain Trap x=12.5' }, vals: { phase: 'garden', x: 12.5, fenceLen: 24 } },
+    { id: 's3-vertex', pedagogy: 'P2', label: { zh: '頂點 (2, 3)', en: 'Vertex (2, 3)' }, vals: { phase: 'vertex', a: -1, h: 2, k: 3 } },
+    { id: 's3-a0', pedagogy: 'P4', label: { zh: '退化直線 a=0', en: 'Degenerate a=0' }, vals: { phase: 'vertex', a: 0, h: 2, k: 3 } },
   ],
   init() {
     return {
@@ -1222,11 +1222,11 @@ const S4 = {
     },
   ],
   presets: [
-    { id: 's4-quad', label: { zh: 'f(x)=x²', en: 'f(x)=x²' }, vals: { phase: 'build', family: 'quad', a: 1, b: 1, h: 0, k: 0 } },
-    { id: 's4-abs', label: { zh: 'f(x)=|x|', en: 'f(x)=|x|' }, vals: { phase: 'build', family: 'abs', a: 1, b: 2, h: 1, k: -1 } },
-    { id: 's4-asym', label: { zh: '★ 非對稱函數 (水平≠垂直)', en: '★ Asymmetric (Horiz ≠ Vert)' }, vals: { phase: 'build', family: 'asym', a: 1, b: 2, h: 1, k: 0 } },
-    { id: 's4-cubic', label: { zh: 'f(x)=x³/4', en: 'f(x)=x³/4' }, vals: { phase: 'build', family: 'cubic', a: 1, b: 1, h: 0, k: 0, refX: 2 } },
-    { id: 's4-hv-compare', label: { zh: 'P2 水平 vs 垂直縮放', en: 'P2 Horiz vs Vert Scale' }, vals: { phase: 'build', family: 'asym', a: 2, b: 2, h: 0, k: 0, refX: 2 } },
+    { id: 's4-quad', pedagogy: 'P1', label: { zh: 'f(x)=x²', en: 'f(x)=x²' }, vals: { phase: 'build', family: 'quad', a: 1, b: 1, h: 0, k: 0 } },
+    { id: 's4-abs', pedagogy: 'P2', label: { zh: 'f(x)=|x|', en: 'f(x)=|x|' }, vals: { phase: 'build', family: 'abs', a: 1, b: 2, h: 1, k: -1 } },
+    { id: 's4-asym', pedagogy: 'P3', label: { zh: '★ 非對稱函數 (水平≠垂直)', en: '★ Asymmetric (Horiz ≠ Vert)' }, vals: { phase: 'build', family: 'asym', a: 1, b: 2, h: 1, k: 0 } },
+    { id: 's4-cubic', pedagogy: 'P7', label: { zh: 'f(x)=x³/4', en: 'f(x)=x³/4' }, vals: { phase: 'build', family: 'cubic', a: 1, b: 1, h: 0, k: 0, refX: 2 } },
+    { id: 's4-hv-compare', pedagogy: 'P2', label: { zh: '水平 vs 垂直縮放', en: 'Horiz vs Vert Scale' }, vals: { phase: 'build', family: 'asym', a: 2, b: 2, h: 0, k: 0, refX: 2 } },
   ],
   init() {
     return { phase: 'build', family: 'asym', a: 1, b: 1, h: 0, k: 0, order: [], refX: 4, activePreset: null, mood: 'idle' };
@@ -1430,11 +1430,11 @@ const S5 = {
     },
   ],
   presets: [
-    { id: 's5-linear', label: { zh: 'P1 原始曲線', en: 'P1 Linear Axes' }, vals: { dataset: 'power', sx: 'lin', sy: 'lin', base: 10, powerK: 2, powerN: 2, expK: 3, expA: 2 } },
-    { id: 's5-loglog', label: { zh: 'P2 雙對數 log₁₀', en: 'P2 Log-Log (base 10)' }, vals: { dataset: 'power', sx: 'log', sy: 'log', base: 10, powerK: 2, powerN: 2 } },
-    { id: 's5-base2', label: { zh: 'P3 換底數 log₂', en: 'P3 Base 2 (log₂)' }, vals: { dataset: 'power', sx: 'log', sy: 'log', base: 2, powerK: 2, powerN: 2 } },
-    { id: 's5-exp-semilog', label: { zh: 'P4 指數半對數 y=3·2ˣ', en: 'P4 Exp Semilog y=3·2ˣ' }, vals: { dataset: 'exp', sx: 'lin', sy: 'log', base: 10, expK: 3, expA: 2 } },
-    { id: 's5-domain-trap', label: { zh: 'P3 定義域 x=0 陷阱', en: 'P3 x=0 Domain Trap' }, vals: { dataset: 'exp', sx: 'log', sy: 'log', base: 10, expK: 3, expA: 2 } },
+    { id: 's5-linear', pedagogy: 'P1', label: { zh: '原始曲線', en: 'Linear Axes' }, vals: { dataset: 'power', sx: 'lin', sy: 'lin', base: 10, powerK: 2, powerN: 2, expK: 3, expA: 2 } },
+    { id: 's5-loglog', pedagogy: 'P2', label: { zh: '雙對數 log₁₀', en: 'Log-Log (base 10)' }, vals: { dataset: 'power', sx: 'log', sy: 'log', base: 10, powerK: 2, powerN: 2 } },
+    { id: 's5-base2', pedagogy: 'P3', label: { zh: '換底數 log₂', en: 'Base 2 (log₂)' }, vals: { dataset: 'power', sx: 'log', sy: 'log', base: 2, powerK: 2, powerN: 2 } },
+    { id: 's5-exp-semilog', pedagogy: 'P4', label: { zh: '指數半對數 y=3·2ˣ', en: 'Exp Semilog y=3·2ˣ' }, vals: { dataset: 'exp', sx: 'lin', sy: 'log', base: 10, expK: 3, expA: 2 } },
+    { id: 's5-domain-trap', pedagogy: 'P3', label: { zh: '定義域 x=0 陷阱', en: 'x=0 Domain Trap' }, vals: { dataset: 'exp', sx: 'log', sy: 'log', base: 10, expK: 3, expA: 2 } },
   ],
   init() {
     return { dataset: 'power', sx: 'lin', sy: 'lin', base: 10, powerK: 2, powerN: 2, expK: 3, expA: 2, choice: 0, activePreset: 's5-linear', mood: 'idle' };
@@ -1655,10 +1655,10 @@ const S6 = {
     },
   ],
   presets: [
-    { id: 's6-bisector', label: { zh: 'P1 PA = PB', en: 'P1 PA = PB' }, vals: { mode: 'bisector', px: 1.5, py: 3.5, locusBx: 6, trail: [] } },
-    { id: 's6-circle', label: { zh: 'P2 PA = 3 (圓)', en: 'P2 PA = 3 (Circle)' }, vals: { mode: 'circle', px: 3, py: 0, locusR: 3 } },
-    { id: 's6-angle', label: { zh: 'P3 雙角平分線', en: 'P3 Two Bisectors' }, vals: { mode: 'angle', px: 2.5, py: -2.5, locusAngleDeg: 90 } },
-    { id: 's6-parallel', label: { zh: 'P4 到定線距離 d=2 (兩平行線)', en: 'P4 Dist=2 to Line (2 Parallel)' }, vals: { mode: 'parallel', px: 3, py: 4, locusD: 2, locusRefK: 2 } },
+    { id: 's6-bisector', pedagogy: 'P1', label: { zh: 'PA = PB (垂平線)', en: 'PA = PB (Bisector)' }, vals: { mode: 'bisector', px: 1.5, py: 3.5, locusBx: 6, trail: [] } },
+    { id: 's6-circle', pedagogy: 'P2', label: { zh: 'PA = 3 (圓)', en: 'PA = 3 (Circle)' }, vals: { mode: 'circle', px: 3, py: 0, locusR: 3 } },
+    { id: 's6-angle', pedagogy: 'P3', label: { zh: '雙角平分線', en: 'Two Bisectors' }, vals: { mode: 'angle', px: 2.5, py: -2.5, locusAngleDeg: 90 } },
+    { id: 's6-parallel', pedagogy: 'P4', label: { zh: '到定線距離 d=2 (兩平行線)', en: 'Dist=2 to Line (2 Parallel)' }, vals: { mode: 'parallel', px: 3, py: 4, locusD: 2, locusRefK: 2 } },
   ],
   init() {
     return {
@@ -1963,11 +1963,11 @@ const S7 = {
     },
   ],
   presets: [
-    { id: 's7-std', label: { zh: 'P1 實圓 (3,4) r=5', en: 'P1 Real Circle r=5' }, vals: { phase: 'general', D: -6, E: -8, F: 0, leadCoeff: 1 } },
-    { id: 's7-point', label: { zh: 'P4 點圓 (r²=0)', en: 'P4 Point Circle (r²=0)' }, vals: { phase: 'general', D: -6, E: -8, F: 25, leadCoeff: 1 } },
-    { id: 's7-imag', label: { zh: 'P4 虛圓 (r²<0)', en: 'P4 No Real Locus (r²<0)' }, vals: { phase: 'general', D: -6, E: -8, F: 29, leadCoeff: 1 } },
-    { id: 's7-lead2', label: { zh: 'P3 2x²+2y² 陷阱', en: 'P3 2x²+2y² Trap' }, vals: { phase: 'general', D: -8, E: 12, F: -10, leadCoeff: 2 } },
-    { id: 's7-vert-tangent', label: { zh: 'P4 垂直切線 x=5', en: 'P4 Vert. Tangent x=5' }, vals: { phase: 'line', lineKind: 'vertical', xVert: 5 } },
+    { id: 's7-std', pedagogy: 'P1', label: { zh: '實圓 (3,4) r=5', en: 'Real Circle (3,4) r=5' }, vals: { phase: 'general', D: -6, E: -8, F: 0, leadCoeff: 1 } },
+    { id: 's7-point', pedagogy: 'P4', label: { zh: '點圓 (r²=0)', en: 'Point Circle (r²=0)' }, vals: { phase: 'general', D: -6, E: -8, F: 25, leadCoeff: 1 } },
+    { id: 's7-imag', pedagogy: 'P4', label: { zh: '虛圓 (r²<0)', en: 'No Real Locus (r²<0)' }, vals: { phase: 'general', D: -6, E: -8, F: 29, leadCoeff: 1 } },
+    { id: 's7-lead2', pedagogy: 'P3', label: { zh: '2x²+2y² 陷阱', en: '2x²+2y² Trap' }, vals: { phase: 'general', D: -8, E: 12, F: -10, leadCoeff: 2 } },
+    { id: 's7-vert-tangent', pedagogy: 'P4', label: { zh: '垂直切線 x=5', en: 'Vert. Tangent x=5' }, vals: { phase: 'line', lineKind: 'vertical', xVert: 5 } },
   ],
   init() {
     return { phase: 'general', D: -4, E: -6, F: -4, leadCoeff: 1, lineKind: 'slope', lineM: 1, lineB: 3, xVert: 5, showRoots: 1, activePreset: null, mood: 'idle' };
@@ -2291,10 +2291,10 @@ const S8 = {
     },
   ],
   presets: [
-    { id: 's8-right', label: { zh: '直角 △ (3-4-5)', en: 'Right △ (3-4-5)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: 0, cy: 8 } },
-    { id: 's8-acute', label: { zh: '銳角 △', en: 'Acute △' }, vals: { ax: 0, ay: 0, bx: 7, by: 0, cx: 3, cy: 6.5 } },
-    { id: 's8-obtuse', label: { zh: '★ 鈍角 △ (O&H 出界)', en: '★ Obtuse △ (O&H Outside)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: -2.5, cy: 5 } },
-    { id: 's8-equil', label: { zh: '★ 等邊 △ (四心重合)', en: '★ Equilateral (Coincide)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: 3, cy: 3 * Math.sqrt(3) } },
+    { id: 's8-right', pedagogy: 'P1', label: { zh: '直角 △ (3-4-5)', en: 'Right △ (3-4-5)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: 0, cy: 8 } },
+    { id: 's8-acute', pedagogy: 'P2', label: { zh: '銳角 △', en: 'Acute △' }, vals: { ax: 0, ay: 0, bx: 7, by: 0, cx: 3, cy: 6.5 } },
+    { id: 's8-obtuse', pedagogy: 'P3', label: { zh: '★ 鈍角 △ (O&H 出界)', en: '★ Obtuse △ (O&H Outside)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: -2.5, cy: 5 } },
+    { id: 's8-equil', pedagogy: 'P4', label: { zh: '★ 等邊 △ (四心重合)', en: '★ Equilateral (Coincide)' }, vals: { ax: 0, ay: 0, bx: 6, by: 0, cx: 3, cy: 3 * Math.sqrt(3) } },
   ],
   init() {
     return {
@@ -2433,7 +2433,7 @@ const S8 = {
         { k: 'H', t: lang === 'en' ? 'Orthocentre H' : '垂心 H', c: PAL.pink },
       ];
       const eulerBtn = choiceBtn(
-        st.euler ? (lang === 'en' ? 'Euler Line: ON' : '歐拉線：開') : (lang === 'en' ? 'Euler Line: OFF' : '歐拉線：關'),
+        st.euler ? (lang === 'en' ? 'Euler Line (Ext.): ON' : '歐拉線 (延伸)：開') : (lang === 'en' ? 'Euler Line (Ext.): OFF' : '歐拉線 (延伸)：關'),
         () => { st.euler = st.euler ? 0 : 1; api.refresh(); },
         { cls: st.euler ? 'on' : '', color: 'var(--amber)' }
       );
@@ -2812,6 +2812,7 @@ const S9 = {
   ],
   presets: ROUTES.map((r, i) => ({
     id: `s9-r${i + 1}`,
+    pedagogy: 'P8',
     label: { zh: r.labelZh, en: r.labelEn },
     vals: { selected: i + 1, [`r${i + 1}`]: true },
   })),

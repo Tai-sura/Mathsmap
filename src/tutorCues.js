@@ -677,3 +677,90 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
   }
   return out;
 }
+
+export function resolveLabSubtitle(sceneId, st = {}, lang = 'zh', { teacherMode = false } = {}) {
+  const l = lang === 'en' ? 'en' : 'zh';
+  const cue = resolveTutorCue(sceneId, st, l, null);
+  if (teacherMode) {
+    return (cue.teacherQuestion && (cue.teacherQuestion[l] || cue.teacherQuestion.zh)) || '';
+  }
+
+  if (sceneId === 's7') {
+    if ((st.phase || 'general') === 'general') {
+      const ci = M.analyzeGeneralCircle(st.D ?? -4, st.E ?? -6, st.F ?? -4, st.leadCoeff ?? 1);
+      if (ci.status === 'invalid') {
+        return l === 'en'
+          ? 'k = 0: no x² + y² term — degenerates into a straight line, not a circle!'
+          : 'k = 0：不含 x² + y² 項，方程退化為一次直線而非圓！';
+      }
+      if (ci.status === 'no_real_locus') {
+        return l === 'en'
+          ? `No real locus (r² = ${M.fmtNum(ci.q)} < 0): no real points satisfy this equation.`
+          : `虛圓（r² = ${M.fmtNum(ci.q)} < 0）：實數坐標平面上沒有任何點滿足此方程。`;
+      }
+      if (ci.status === 'point_circle') {
+        return l === 'en'
+          ? `Point circle (r² = 0): collapses to a single real point (${M.fmtNum(ci.h)}, ${M.fmtNum(ci.k)}).`
+          : `點圓（r² = 0）：半徑縮為 0，只剩唯一實點 (${M.fmtNum(ci.h)}, ${M.fmtNum(ci.k)})。`;
+      }
+      if ((st.leadCoeff ?? 1) !== 1) {
+        return l === 'en'
+          ? `Divide by leading coeff ${M.fmtNum(st.leadCoeff)} first ⇒ centre (${M.fmtNum(ci.h)}, ${M.fmtNum(ci.k)}), radius r ≈ ${M.fmtNum(ci.r, { dp: 2 })}!`
+          : `先全式除以首項係數 ${M.fmtNum(st.leadCoeff)} ⇒ 圓心 (${M.fmtNum(ci.h)}, ${M.fmtNum(ci.k)})、半徑 r ≈ ${M.fmtNum(ci.r, { dp: 2 })}！`;
+      }
+      return l === 'en'
+        ? `Real circle: centre (${M.fmtNum(ci.h)}, ${M.fmtNum(ci.k)}), radius r = ${M.fmtNum(ci.r, { dp: 2 })} (r² = ${M.fmtNum(ci.q)} > 0).`
+        : `實圓：圓心 (${M.fmtNum(ci.h)}, ${M.fmtNum(ci.k)})、半徑 r = ${M.fmtNum(ci.r, { dp: 2 })}（r² = ${M.fmtNum(ci.q)} > 0）。`;
+    }
+    const L = st.lineKind === 'vertical'
+      ? M.verticalLine(st.xVert ?? 5)
+      : M.lineGeneralFromSlopeIntercept(st.lineM ?? 1, st.lineB ?? 3);
+    const res = M.intersectCircleGeneralLine({ h: 0, k: 0, r: 5 }, L);
+    if (res.relation === 'tangent') {
+      const pt = (res.points && res.points[0]) || res.foot || { x: 0, y: 0 };
+      return l === 'en'
+        ? `Tangent (Δ = 0, d = r = 5) at (${M.fmtNum(pt.x, { dp: 2 })}, ${M.fmtNum(pt.y, { dp: 2 })}) — radius ⊥ tangent!`
+        : `相切（Δ = 0 且 d = r = 5）：唯一切點 (${M.fmtNum(pt.x, { dp: 2 })}, ${M.fmtNum(pt.y, { dp: 2 })})，半徑 ⊥ 切線！`;
+    }
+    if (res.relation === 'secant') {
+      return l === 'en'
+        ? `Secant (Δ > 0, d = ${M.fmtNum(res.d, { dp: 2 })} < 5): line cuts the circle at 2 real points.`
+        : `割線（Δ > 0 且 d = ${M.fmtNum(res.d, { dp: 2 })} < 5）：直線穿過圓，形成 2 個實數交點。`;
+    }
+    return l === 'en'
+      ? `External (Δ < 0, d = ${M.fmtNum(res.d, { dp: 2 })} > 5): no real intersections.`
+      : `外離（Δ < 0 且 d = ${M.fmtNum(res.d, { dp: 2 })} > 5）：直線與圓沒有實數交點。`;
+  }
+
+  if (sceneId === 's6') {
+    const mode = st.mode || 'bisector';
+    if (mode === 'circle') {
+      const r = st.locusR ?? 3;
+      return l === 'en'
+        ? `Circle locus: fixed distance PA = ${M.fmtNum(r)} from A(0,0) ⇒ circle x² + y² = ${M.fmtNum(r * r)}.`
+        : `圓軌跡：動點 P 與定點 A(0,0) 保持定距 r = ${M.fmtNum(r)} ⇒ 圓方程 x² + y² = ${M.fmtNum(r * r)}。`;
+    }
+    if (mode === 'angle') {
+      return l === 'en'
+        ? 'Angle bisector locus: equidistant from two intersecting lines ⇒ ALWAYS a pair of perpendicular bisectors!'
+        : '雙角平分線軌跡：與兩相交線等距，永遠形成一對互相垂直的角平分線！';
+    }
+    if (mode === 'parallel') {
+      const refK = st.locusRefK ?? 2;
+      const d = st.locusD ?? 2;
+      return l === 'en'
+        ? `Parallel lines locus: fixed distance d = ${M.fmtNum(d)} from y = ${M.fmtNum(refK)} ⇒ y = ${M.fmtNum(refK + d)} & y = ${M.fmtNum(refK - d)}.`
+        : `平行線軌跡：與定線 y = ${M.fmtNum(refK)} 保持定距 d = ${M.fmtNum(d)} ⇒ 兩條平行線 y = ${M.fmtNum(refK + d)} 與 y = ${M.fmtNum(refK - d)}。`;
+    }
+    const bx = st.locusBx ?? 6;
+    return l === 'en'
+      ? `Perpendicular bisector locus: PA = PB for A(0,0) & B(${M.fmtNum(bx)},0) ⇒ x = ${M.fmtNum(bx / 2)}.`
+      : `垂直平分線軌跡：動點 P 與 A(0,0)、B(${M.fmtNum(bx)},0) 等距 ⇒ x = ${M.fmtNum(bx / 2)}。`;
+  }
+
+  const title = (cue.title && (cue.title[l] || cue.title.zh)) || '';
+  const hint0 = (cue.hints && cue.hints[0] && (cue.hints[0][l] || cue.hints[0].zh)) || '';
+  if (title && hint0) return l === 'en' ? `${title} — ${hint0}` : `${title}：${hint0}`;
+  return title || hint0;
+}
+

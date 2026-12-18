@@ -708,6 +708,125 @@ def main():
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "26_mobile_390_v26_dock.png"))
 
+                # 11f. V2.7 Audit Fixes Verification
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.wait_for_timeout(150)
+
+                # Verify clean #sceneinfo format without duplicate station number
+                s_info = page.inner_text("#sceneinfo")
+                assert "／10 站" in s_info and s_info.startswith("第 "), f"[{browser_name}] Unexpected #sceneinfo format: {s_info}"
+
+                # Verify all 10 stations Row 3 presets have zero Pn prefixes
+                for s_i in range(10):
+                    page.locator(f"#dock-pills-1 .dock-pill[data-scene-idx='{s_i}']").click()
+                    page.wait_for_timeout(60)
+                    p_labels = page.evaluate("""() => Array.from(document.querySelectorAll('#dock-pills-3 .dock-pill')).map(el => el.textContent.trim())""")
+                    assert 3 <= len(p_labels) <= 5, f"[{browser_name}] Station {s_i} preset count invalid: {p_labels}"
+                    for lbl in p_labels:
+                        assert re.search(r"\bP[1-8]\b", lbl) is None, f"[{browser_name}] Station {s_i} leaked Pn prefix: {lbl}"
+
+                # Circle station (S7) SSOT subtitle transitions
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-std']").click()
+                page.wait_for_timeout(80)
+                sub_std = page.inner_text("#subtitle")
+                assert "(3, 4)" in sub_std and "5" in sub_std, f"[{browser_name}] s7-std subtitle mismatch: {sub_std}"
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-lead2']").click()
+                page.wait_for_timeout(100)
+                sub_lead2 = page.inner_text("#subtitle")
+                assert "(2, -3)" in sub_lead2 and "4.24" in sub_lead2 and "(3, 4)" not in sub_lead2, f"[{browser_name}] s7-lead2 stale/wrong subtitle: {sub_lead2}"
+                assert_layout_clean(page, f"{browser_name}-v27-s7-lead2")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "27_desktop_v27_s7_lead2.png"))
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-point']").click()
+                page.wait_for_timeout(80)
+                sub_pt = page.inner_text("#subtitle")
+                assert "點圓" in sub_pt and "r² = 0" in sub_pt, f"[{browser_name}] s7-point subtitle mismatch: {sub_pt}"
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-imag']").click()
+                page.wait_for_timeout(80)
+                sub_imag = page.inner_text("#subtitle")
+                assert "虛圓" in sub_imag and "< 0" in sub_imag, f"[{browser_name}] s7-imag subtitle mismatch: {sub_imag}"
+
+                # Teacher Mode hides answers in #subtitle and restores on toggle off
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-std']").click()
+                page.click("#btn-teacher")
+                page.wait_for_timeout(80)
+                sub_teacher = page.inner_text("#subtitle")
+                assert "課堂提問" in sub_teacher and "(3, 4)" not in sub_teacher and "4.24" not in sub_teacher, f"[{browser_name}] Teacher Mode leaked answers: {sub_teacher}"
+                page.click("#btn-teacher")
+                page.wait_for_timeout(80)
+                sub_restored = page.inner_text("#subtitle")
+                assert "(3, 4)" in sub_restored, f"[{browser_name}] Teacher Mode OFF did not restore s7-std subtitle: {sub_restored}"
+
+                # Locus station (S6) SSOT subtitle transitions + Canvas Accessibility
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-circle']").click()
+                page.wait_for_timeout(100)
+                sub_s6c = page.inner_text("#subtitle")
+                assert "x² + y² = 9" in sub_s6c and "PA = PB" not in sub_s6c, f"[{browser_name}] s6-circle subtitle mismatch: {sub_s6c}"
+                assert_layout_clean(page, f"{browser_name}-v27-s6-circle")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "28_desktop_v27_s6_circle.png"))
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-parallel']").click()
+                page.wait_for_timeout(100)
+                sub_s6p = page.inner_text("#subtitle")
+                assert "y = 4" in sub_s6p and "y = 0" in sub_s6p and "PA = PB" not in sub_s6p, f"[{browser_name}] s6-parallel subtitle mismatch: {sub_s6p}"
+
+                canvas_a11y = page.evaluate("""() => {
+                    const c = document.getElementById('screen');
+                    const sr = document.getElementById('sr-canvas-summary');
+                    return {
+                        role: c.getAttribute('role'),
+                        ariaLabel: c.getAttribute('aria-label') || '',
+                        ariaDesc: c.getAttribute('aria-describedby') || '',
+                        srText: sr ? sr.textContent.trim() : '',
+                    };
+                }""")
+                assert canvas_a11y["role"] == "img" and canvas_a11y["ariaDesc"] == "sr-canvas-summary", f"[{browser_name}] Bad canvas a11y attrs: {canvas_a11y}"
+                assert "軌跡" in canvas_a11y["ariaLabel"] and "y = 4" in canvas_a11y["srText"], f"[{browser_name}] Canvas a11y stale: {canvas_a11y}"
+
+                # EN Glossary / Honest Exam Index badges (no CJK in .p-refs)
+                page.click("#btn-lang")
+                page.click("#btn-glossary")
+                page.wait_for_timeout(120)
+                gl_check = page.evaluate("""() => {
+                    const m = document.getElementById('glossary-modal');
+                    const verified = Array.from(m.querySelectorAll('.p-status.verified')).map(x => x.textContent.trim());
+                    const pending = Array.from(m.querySelectorAll('.p-status.pending')).map(x => x.textContent.trim());
+                    const refs = Array.from(m.querySelectorAll('.p-refs')).map(x => x.textContent.trim());
+                    return { text: m.innerText, verified, pending, refs };
+                }""")
+                assert "Centroid (divides each median 2:1)" in gl_check["text"], f"[{browser_name}] Missing aligned EN Centroid in glossary"
+                assert len(gl_check["verified"]) == 1 and "Verified Papers" in gl_check["verified"][0], f"[{browser_name}] Bad verified badge: {gl_check['verified']}"
+                assert len(gl_check["pending"]) >= 6, f"[{browser_name}] Missing pending badges: {gl_check['pending']}"
+                for rtxt in gl_check["refs"]:
+                    assert re.search(r"[\u4e00-\u9fff]", rtxt) is None, f"[{browser_name}] CJK leaked into EN .p-refs: {rtxt}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "29_desktop_v27_glossary_en.png"))
+                page.click("#btn-glossary-close")
+                page.click("#btn-lang")
+
+                # Deep-link ?scene= / ?station= aliases and live hashchange without reload
+                page.goto(f"{base_url}?scene=s3", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                assert page.evaluate("() => window.__sim.getState().sceneIdx") == 3, f"[{browser_name}] ?scene=s3 failed"
+
+                page.goto(f"{base_url}?station=6", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                assert page.evaluate("() => window.__sim.getState().sceneIdx") == 6, f"[{browser_name}] ?station=6 failed"
+
+                page.evaluate("() => { window.location.hash = '#s8'; }")
+                page.wait_for_function("() => window.__sim.getState().sceneIdx === 8", timeout=5000)
+                s8_aria = page.get_attribute("#screen", "aria-label") or ""
+                assert "四心" in s8_aria, f"[{browser_name}] Live #s8 hash did not update canvas aria-label: {s8_aria}"
+
+                page.evaluate("() => { window.location.hash = '#s4b2'; }")
+                page.wait_for_function("() => { const s = window.__sim.getState(); return s.sceneIdx === 4 && s.beatIdx === 2 && s.playing === false; }", timeout=5000)
+
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")
                 rm_page = rm_ctx.new_page()

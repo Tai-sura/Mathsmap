@@ -186,6 +186,14 @@ export function clearProgress() {
   }
 }
 
+function parseStationParam(raw, sceneCount) {
+  if (typeof raw !== 'string') return null;
+  const m = /^\s*s?(\d+)\s*$/i.exec(raw);
+  if (!m) return null;
+  const si = parseInt(m[1], 10);
+  return Number.isFinite(si) ? clampInt(si, 0, sceneCount - 1) : null;
+}
+
 /**
  * Strictly parses whitelisted query and hash parameters.
  * Rejects unvalidated JSON URL state overrides.
@@ -220,10 +228,10 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
   }
 
   const q = new URLSearchParams(searchStr || '');
-  if (q.has('s')) {
-    const si = parseInt(q.get('s'), 10);
-    if (Number.isFinite(si)) out.sceneIdx = clampInt(si, 0, sceneCount - 1);
-  }
+  const qScene = parseStationParam(q.get('s'), sceneCount)
+    ?? parseStationParam(q.get('scene'), sceneCount)
+    ?? parseStationParam(q.get('station'), sceneCount);
+  if (qScene != null) out.sceneIdx = qScene;
   if (q.has('b')) {
     const bi = parseInt(q.get('b'), 10);
     if (Number.isFinite(bi)) out.beatIdx = clampInt(bi, 0, 30);
