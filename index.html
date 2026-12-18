@@ -52,6 +52,23 @@ body {
 .top-actions {
   display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
 }
+.seg-group {
+  display: inline-flex; align-items: center; background: rgba(10, 20, 36, .9);
+  border: 1px solid var(--line); border-radius: 9px; padding: 2px; gap: 2px;
+}
+.seg-btn {
+  border: 0; background: transparent; color: #b7d2f0; border-radius: 7px;
+  padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; min-height: 30px;
+}
+.seg-btn.on {
+  background: rgba(34, 211, 238, .22); color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .55);
+}
+.tour-cta { border-color: rgba(34, 211, 238, .55); color: #d8f8ff; font-weight: 700; }
+.tour-cta.on {
+  background: rgba(34, 211, 238, .24); border-color: var(--cyan); color: #ffffff;
+  box-shadow: 0 0 12px rgba(34, 211, 238, .25);
+}
 .hint { font-size: 11px; color: var(--dim); width: 100%; }
 
 .player { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -152,6 +169,55 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .tseg.done .tfill { transform: scaleX(1); }
 .sceneinfo { font-size: 12px; color: var(--dim); white-space: nowrap; }
 
+.tour-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: 10px;
+  background: rgba(16, 28, 52, .92); border: 1px solid rgba(34, 211, 238, .48);
+}
+.tour-bar[hidden] { display: none !important; }
+.tour-badge { font-size: 12px; font-weight: 700; color: var(--cyan); white-space: nowrap; }
+
+.loop-wrap {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 150px;
+  padding: 4px 10px; border-radius: 9px;
+  background: rgba(10, 20, 36, .78); border: 1px solid var(--line);
+}
+#loop-scrub { flex: 1; min-width: 84px; accent-color: var(--cyan); cursor: pointer; }
+#loop-badge {
+  font-size: 11.5px; font-weight: 700; color: var(--cyan);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+
+.lab-dock {
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
+  border-radius: 12px; background: rgba(10, 18, 34, .82); border: 1px solid var(--line);
+}
+.dock-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+.dock-tag {
+  flex: 0 0 auto; min-width: 78px; font-size: 11px; font-weight: 700;
+  color: var(--dim); letter-spacing: .02em; white-space: nowrap;
+}
+.dock-pills { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.dock-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; min-height: 32px;
+  border-radius: 9px; border: 1px solid var(--line); background: rgba(12, 22, 42, .9);
+  color: #d8e9ff; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: border-color .15s, background .15s, opacity .15s, box-shadow .15s;
+}
+.dock-pill:hover { border-color: rgba(34, 211, 238, .55); }
+.dock-pill.on {
+  background: rgba(34, 211, 238, .22); border-color: rgba(34, 211, 238, .85);
+  color: #ffffff; box-shadow: 0 0 0 1px rgba(34, 211, 238, .3);
+}
+.dock-pill.done:not(.on) { border-color: rgba(74, 222, 128, .48); }
+.dock-pill.dimmed { opacity: 0.36; filter: grayscale(0.35); }
+.dock-pill.dimmed.on { opacity: 0.8; filter: none; }
+.dock-num {
+  font-size: 10px; font-weight: 800; color: var(--amber); padding: 1px 5px;
+  border-radius: 5px; background: rgba(251, 191, 36, .14);
+}
+.dock-sep { width: 1px; height: 22px; background: var(--line); flex: 0 0 auto; margin: 0 2px; }
+
 .stamps {
   display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px;
   -webkit-overflow-scrolling: touch;
@@ -238,12 +304,13 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .p-head { display: flex; justify-content: space-between; color: var(--cyan); margin-bottom: 3px; }
 .p-refs { color: var(--amber); margin-top: 3px; font-size: 11.5px; }
 
-/* Desktop (>= 860px): keep header, stage, controls & bar above the fold */
+/* Desktop (>= 860px): keep header, stage, controls, transport & 3-row dock above the fold */
 @media (min-width: 860px) {
   body:not(.theatre-mode) .stage {
     aspect-ratio: auto;
-    height: clamp(360px, 56dvh, 550px);
+    height: clamp(300px, 44dvh, 450px);
   }
+  .dock-pills { flex-wrap: wrap; }
 }
 
 /* Mobile (< 860px) redesigned compact UX & WhatsApp 76px safe zone */
@@ -255,8 +322,19 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
   .stitle { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .drawer-toggle-row { display: flex; }
   .btn, .pbtn { min-height: 44px; min-width: 44px; }
+  .seg-btn { min-height: 38px; padding: 6px 8px; }
+  .tour-bar { padding-right: var(--wa-safe); }
   .bar { padding-right: var(--wa-safe); }
   .bar-left { gap: 5px; }
+  .lab-dock { padding: 6px 8px; }
+  .dock-row { gap: 6px; }
+  .dock-tag { min-width: 56px; font-size: 10.5px; }
+  .dock-pills {
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    padding-right: var(--wa-safe); scrollbar-width: none;
+  }
+  .dock-pills::-webkit-scrollbar { display: none; }
+  .dock-pill { min-height: 40px; padding: 6px 10px; flex: 0 0 auto; }
   .stamps { padding-right: var(--wa-safe); }
 }
 
@@ -288,6 +366,8 @@ body.theatre-mode .drawer-toggle-row,
 body.theatre-mode .drawer-panel,
 body.theatre-mode .controls,
 body.theatre-mode .feedback,
+body.theatre-mode .tour-bar,
+body.theatre-mode .lab-dock,
 body.theatre-mode .stamps,
 body.theatre-mode .foot {
   display: none !important;
@@ -328,6 +408,8 @@ body.theatre-mode .bar {
   gap: 6px;
 }
 body.theatre-mode .bar-left { gap: 5px; }
+body.theatre-mode .loop-wrap { flex: 1 1 84px; min-width: 64px; padding: 2px 8px; }
+body.theatre-mode #loop-badge { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -340,22 +422,25 @@ body.theatre-mode .bar-left { gap: 5px; }
     <div class="brand">
       <span class="brand-dot"></span>
       <div>
-        <h1 id="brand-title">一個點嘅旅程 · V2.5 互動數學之旅</h1>
+        <h1 id="brand-title">一個點嘅旅程 · V2.6 互動實驗室</h1>
         <p id="brand-sub">由聯立方程到三角形四心 · HKDSE 必修課程</p>
       </div>
     </div>
     <div class="top-actions">
-      <button class="btn" id="btn-voice" aria-pressed="false" aria-label="Bilingual Voice Narration Toggle">雙語配音：關</button>
-      <button class="btn on" id="btn-tutor" aria-pressed="true" aria-label="Interactive Tutor Toggle">小老師：開</button>
+      <div class="seg-group view-filter" id="perspective-group" role="group" aria-label="Curriculum Perspective Filter">
+        <button class="seg-btn on" id="btn-view-all" data-view="all" aria-pressed="true">全課程</button>
+        <button class="seg-btn" id="btn-view-f" data-view="F" aria-pressed="false">基礎 (F)</button>
+        <button class="seg-btn" id="btn-view-nf" data-view="NF" aria-pressed="false">非基礎 (NF)</button>
+      </div>
+      <button class="btn tour-cta" id="btn-tour" aria-pressed="false" aria-label="Voice Guided Tour Toggle">🎧 導覽講解</button>
       <button class="btn" id="btn-lang" aria-label="Switch Language">EN</button>
       <button class="btn" id="btn-theatre" aria-label="Theatre Mode">劇院模式</button>
       <button class="btn" id="btn-teacher" aria-label="Teacher Mode">教師模式</button>
       <button class="btn" id="btn-glossary" aria-label="Glossary and Past Papers">雙語詞彙／真題</button>
       <button class="btn" id="btn-quiz" aria-label="DSE Quiz">DSE 小測 (15)</button>
       <button class="btn" id="btn-share" aria-label="Share or Embed">分享／嵌入</button>
-      <button class="btn" id="btn-reset" aria-label="Reset Station">重設本站</button>
     </div>
-    <span class="hint" id="top-hint">圖上拖點 · 下方滑桿／預設 · 空格＝播放／暫停 · ← →＝上一句／下一句 · H＝小老師提示 · T/L/R/0–9＝快捷鍵 · Esc＝還原</span>
+    <span class="hint" id="top-hint">圖上拖點 · 下方滑桿自由調節 · 固定三列 Dock (1–10 / A–D / i–v) · 空格＝播放／暫停 · T/L/R/0–9＝快捷鍵 · Esc＝還原</span>
   </header>
 
   <div class="drawer-toggle-row">
@@ -378,21 +463,43 @@ body.theatre-mode .bar-left { gap: 5px; }
     </div>
     <div class="controls" id="controls"></div>
     <div class="feedback" id="feedback" role="status" aria-live="polite"></div>
-    <div class="bar">
+    <div class="tour-bar" id="tour-bar" hidden>
+      <span class="tour-badge" id="tour-badge">🎧 語音導覽</span>
+      <button class="btn" id="btn-voice" aria-pressed="false" aria-label="Bilingual Voice Narration Toggle">雙語配音：開</button>
+      <button class="pbtn" id="btn-prev-beat" title="上一句" aria-label="Previous Step">◀</button>
+      <div class="timeline" id="timeline"></div>
+      <button class="pbtn" id="btn-next-beat" title="下一句" aria-label="Next Step">▶</button>
+      <button class="btn" id="btn-tour-exit" aria-label="Exit Voice Tour">返回實驗室</button>
+    </div>
+    <div class="bar" id="transport-bar">
       <div class="bar-left">
         <button class="pbtn" id="btn-prev-scene" title="上一站" aria-label="Previous Station">⏮</button>
-        <button class="pbtn" id="btn-prev-beat" title="上一句" aria-label="Previous Step">◀</button>
         <button class="pbtn play" id="btn-play" title="播放／暫停" aria-label="Play or Pause">⏸</button>
-        <button class="pbtn" id="btn-next-beat" title="下一句" aria-label="Next Step">▶</button>
-        <button class="pbtn" id="btn-replay" title="重播本場" aria-label="Replay Station">↻</button>
+        <button class="pbtn" id="btn-replay" title="重播本站" aria-label="Replay Station">↻</button>
         <button class="pbtn" id="btn-next-scene" title="下一站" aria-label="Next Station">⏭</button>
       </div>
       <button class="pbtn speed-btn" id="btn-speed" title="播放速度" aria-label="Playback Speed">1×</button>
-      <div class="timeline" id="timeline"></div>
+      <div class="loop-wrap">
+        <input id="loop-scrub" type="range" min="0" max="100" step="1" value="0" aria-label="Loop Timeline Scrubber" />
+        <span id="loop-badge">循環重播 · 第 1 輪 · 0%</span>
+      </div>
       <div class="sceneinfo" id="sceneinfo"></div>
     </div>
-    <div class="stamps" id="stamps"></div>
-    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.5（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
+    <section class="lab-dock" id="lab-dock" aria-label="Interactive Lab Controls">
+      <div class="dock-row" id="dock-row-1">
+        <span class="dock-tag" id="dock-tag-1">課題 1–10</span>
+        <div class="dock-pills" id="dock-pills-1"></div>
+      </div>
+      <div class="dock-row" id="dock-row-2">
+        <span class="dock-tag" id="dock-tag-2">模式／圖層</span>
+        <div class="dock-pills" id="dock-pills-2"></div>
+      </div>
+      <div class="dock-row" id="dock-row-3">
+        <span class="dock-tag" id="dock-tag-3">教學預設</span>
+        <div class="dock-pills" id="dock-pills-3"></div>
+      </div>
+    </section>
+    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.6 互動實驗室（三列系統控制台 × 不斷循環重播 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--cyan)">一個點嘅旅程.html</a>）</p>
   </main>
 </div>
 
