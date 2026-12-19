@@ -176,6 +176,35 @@ try {
   failures++;
 }
 
+// Public-runtime leakage guard: zero share/embed UI or GitHub/repo/baseline references in shipped files
+const PUBLIC_BANNED_CI = [
+  'tai-sura',
+  'github.io',
+  'github.com',
+  'btn-share',
+  'share-modal',
+  'share-embed-box',
+  'squarespace',
+  '一個點嘅旅程.html',
+  '分享／嵌入',
+  'share / embed',
+];
+const PUBLIC_FILES = [
+  'index.html',
+  ...fs.readdirSync(path.join(ROOT, 'src'))
+    .filter((f) => f.endsWith('.js'))
+    .map((f) => path.join('src', f)),
+];
+for (const rel of PUBLIC_FILES) {
+  const textLower = fs.readFileSync(path.join(ROOT, rel), 'utf8').toLowerCase();
+  for (const pat of PUBLIC_BANNED_CI) {
+    if (textLower.includes(pat.toLowerCase())) {
+      console.error(`FAIL [${rel}]: forbidden public-runtime string "${pat}" detected`);
+      failures++;
+    }
+  }
+}
+
 const ok = failures === 0;
 console.log(JSON.stringify({ ok, filesChecked, quizItems: bridgeMod.QUIZ_BANK.length, glossaryTerms: bridgeMod.GLOSSARY.length, audioTracks: audioTracksCount, failures }, null, 2));
 process.exit(ok ? 0 : 1);

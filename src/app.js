@@ -1,14 +1,14 @@
 /**
- * Uni+ `一個點嘅旅程` V2 — Application Controller
+ * Uni+ `一個點嘅旅程` V3 — Application Controller
  * Integrates SSOT `mathEngine.js`, equal-aspect `PlotEngine`, `SessionStateStack`,
- * whitelisted Deep Links, `MATHMAP` Glossary/Quiz/Routes, Audio-Master 3-clock engine,
+ * whitelisted URL query params, Bilingual Glossary/Quiz/Routes, Audio-Master 3-clock engine,
  * Mobile Theatre Mode, and Teacher Mode.
  */
 import * as M from './mathEngine.js';
 import { PAL, fmtN } from './plotEngine.js';
 import { SCENES } from './scenes.js';
 import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from './mathmapBridge.js';
-import { MASTERY_RANK, SessionStateStack, buildDeepLink, clearProgress, loadProgress, parseDeepLink, saveProgress, upgradeMastery } from './stateManager.js';
+import { MASTERY_RANK, SessionStateStack, clearProgress, loadProgress, parseDeepLink, saveProgress, upgradeMastery } from './stateManager.js';
 import { TourAudioEngine } from './tourAudioEngine.js';
 import { TutorController } from './tutorEngine.js';
 import { resolveLabSubtitle, resolveTutorCue } from './tutorCues.js';
@@ -45,7 +45,6 @@ export function initApp() {
   const telemetryBarEl = $('mobile-telemetry');
   const telemetryToggleBtn = $('btn-telemetry-toggle');
   const voiceBtn = $('btn-voice');
-  const shareModal = $('share-modal');
 
   const stack = new SessionStateStack();
   const audioEngine = new TourAudioEngine();
@@ -97,7 +96,6 @@ export function initApp() {
     quizFilter: 'all',
     quizView: 'question',
     quizStickyIdx: null,
-    shareOpts: { teacher: false, paused: true, theatre: false },
     mastery: {},
     quizIndex: 0,
     quizAnswers: Array(QUIZ_BANK.length).fill(null),
@@ -224,7 +222,7 @@ export function initApp() {
 
   function playStationVoice() {
     if (!E.voiceOn || !E.sc || E.teacherMode) return;
-    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || (shareModal && shareModal.classList.contains('open'))) return;
+    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open')) return;
     const trackGroup = E.lang === 'en' ? 'tour_en' : 'tour_zh';
     audioEngine.playChannel({
       channel: 'tour',
@@ -238,7 +236,7 @@ export function initApp() {
 
   function playTutorVoice() {
     if (!E.voiceOn || !E.sc) return;
-    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || (shareModal && shareModal.classList.contains('open'))) return;
+    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open')) return;
     const fallback = getTutorVoiceText();
     if (E.lang === 'zh') {
       audioEngine.playChannel({
@@ -317,7 +315,6 @@ export function initApp() {
     if (dynResetBtn) dynResetBtn.textContent = tUi('resetBtn');
     $('btn-glossary').textContent = tUi('glossaryBtn');
     $('btn-quiz').textContent = tUi('quizBtn');
-    $('btn-share').textContent = tUi('shareBtn');
     if (speedBtn) {
       speedBtn.textContent = `${E.speed}×`;
       speedBtn.title = tUi('speedLabel');
@@ -347,9 +344,7 @@ export function initApp() {
     const resetProgBtn = $('btn-quiz-reset-progress');
     if (resetProgBtn) resetProgBtn.textContent = tUi('resetProgressBtn');
     const footEl = $('footer-text');
-    if (footEl) {
-      footEl.innerHTML = `${tUi('footerHtmlPrefix')}<a href="./一個點嘅旅程.html" style="color:var(--gold)">${tUi('footerBaselineLink')}</a>${tUi('footerSuffix')}`;
-    }
+    if (footEl) footEl.textContent = tUi('footerText');
     if (telemetryToggleBtn) {
       telemetryToggleBtn.textContent = E.mobileDrawerOpen ? tUi('mobileDrawerClose') : tUi('mobileDrawerOpen');
     }
@@ -931,7 +926,6 @@ export function initApp() {
     updateTimeline();
     renderGlossaryModal();
     renderQuizModal();
-    if (shareModal && shareModal.classList.contains('open')) renderShareModal();
   }
 
   function toggleTheatre(force) {
@@ -1124,7 +1118,7 @@ export function initApp() {
     draw();
   }
 
-  /* ---------- Modals (Quiz + Glossary + Share) with SessionStateStack ---------- */
+  /* ---------- Modals (Quiz + Glossary) with SessionStateStack ---------- */
   const quizModal = $('quiz-modal');
   const glossaryModal = $('glossary-modal');
 
@@ -1512,152 +1506,6 @@ export function initApp() {
       E.playing = snap.playing;
       updatePlayBtn();
     }
-  }
-
-  function computeShareStrings() {
-    const opts = E.shareOpts || { teacher: E.teacherMode, paused: true, theatre: E.theatreMode };
-    const url = buildDeepLink({
-      origin: location.origin,
-      pathname: location.pathname,
-      sceneIdx: E.sceneIdx,
-      beatIdx: E.beatIdx,
-      lang: E.lang,
-      teacher: Boolean(opts.teacher),
-      theatre: Boolean(opts.theatre),
-      tutor: E.tutorEnabled,
-      view: E.viewFilter,
-      tour: E.tourMode,
-      info: E.showInfo,
-      paused: Boolean(opts.paused),
-      speed: E.speed,
-      st: E.st,
-    });
-    const iframeCode = `<iframe src="${url}" width="100%" height="720" style="border:0;border-radius:16px;background:#03050a;" loading="lazy" allow="fullscreen" allowfullscreen title="Uni+ Mathsmap"></iframe>`;
-    return { url, iframeCode };
-  }
-
-  function openShareModal() {
-    if (!shareModal) return;
-    if (!stack.has('share')) {
-      stack.push('share', { playing: E.playing });
-    }
-    E.playing = false;
-    audioEngine.stop();
-    updatePlayBtn();
-    E.shareOpts = {
-      teacher: E.teacherMode,
-      paused: true,
-      theatre: E.theatreMode,
-    };
-    renderShareModal();
-    shareModal.classList.add('open');
-    shareModal.setAttribute('aria-hidden', 'false');
-  }
-
-  function closeShareModal() {
-    if (!shareModal) return;
-    shareModal.classList.remove('open');
-    shareModal.setAttribute('aria-hidden', 'true');
-    const snap = stack.pop('share');
-    if (snap) {
-      E.playing = snap.playing;
-      updatePlayBtn();
-    }
-  }
-
-  function renderShareModal() {
-    const body = $('share-body');
-    if (!body) return;
-    $('share-title').textContent = tUi('shareTitle');
-    $('btn-share-close').textContent = tUi('shareClose');
-    body.innerHTML = '';
-
-    const optsRow = document.createElement('div');
-    optsRow.className = 'share-opts';
-    const syncBoxes = () => {
-      const { url, iframeCode } = computeShareStrings();
-      const ub = $('share-url-box');
-      const eb = $('share-embed-box');
-      if (ub) ub.value = url;
-      if (eb) eb.value = iframeCode;
-    };
-    [
-      ['teacher', 'share-opt-teacher', tUi('shareOptTeacher')],
-      ['paused', 'share-opt-paused', tUi('shareOptPaused')],
-      ['theatre', 'share-opt-theatre', tUi('shareOptTheatre')],
-    ].forEach(([key, id, labelText]) => {
-      const lbl = document.createElement('label');
-      const chk = document.createElement('input');
-      chk.type = 'checkbox';
-      chk.id = id;
-      chk.checked = Boolean(E.shareOpts && E.shareOpts[key]);
-      chk.onchange = () => {
-        E.shareOpts[key] = chk.checked;
-        syncBoxes();
-      };
-      lbl.append(chk, document.createTextNode(labelText));
-      optsRow.append(lbl);
-    });
-
-    const { url, iframeCode } = computeShareStrings();
-    const statusEl = document.createElement('div');
-    statusEl.className = 'mini';
-    statusEl.id = 'share-status';
-
-    const linkSec = document.createElement('div');
-    linkSec.className = 'share-sec';
-    const linkLbl = document.createElement('div');
-    linkLbl.className = 'share-label';
-    linkLbl.textContent = tUi('shareCopyLink');
-    const urlBox = document.createElement('textarea');
-    urlBox.id = 'share-url-box';
-    urlBox.className = 'share-box';
-    urlBox.rows = 2;
-    urlBox.readOnly = true;
-    urlBox.value = url;
-    const copyBoxText = (box, msg) => {
-      try {
-        box.select();
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(box.value).catch(() => {});
-        } else if (document.execCommand) {
-          document.execCommand('copy');
-        }
-      } catch (_) {}
-      statusEl.textContent = msg;
-      setFeedback(msg, 'good');
-    };
-    const copyLinkBtn = document.createElement('button');
-    copyLinkBtn.id = 'btn-copy-link';
-    copyLinkBtn.className = 'btn';
-    copyLinkBtn.textContent = tUi('shareCopyLink');
-    copyLinkBtn.onclick = () => copyBoxText(urlBox, tUi('copied'));
-    const urlNote = document.createElement('div');
-    urlNote.className = 'mini';
-    urlNote.id = 'share-url-note';
-    urlNote.textContent = tUi('shareUrlNote');
-    linkSec.append(linkLbl, urlBox, copyLinkBtn, urlNote);
-
-    const embSec = document.createElement('div');
-    embSec.className = 'share-sec';
-    const embLbl = document.createElement('div');
-    embLbl.className = 'share-label';
-    embLbl.textContent = tUi('shareCopyEmbed');
-    const embBox = document.createElement('textarea');
-    embBox.id = 'share-embed-box';
-    embBox.className = 'share-box';
-    embBox.rows = 4;
-    embBox.readOnly = true;
-    embBox.value = iframeCode;
-    const copyEmbBtn = document.createElement('button');
-    copyEmbBtn.id = 'btn-copy-embed';
-    copyEmbBtn.className = 'btn';
-    copyEmbBtn.style.setProperty('--bc', 'var(--amber)');
-    copyEmbBtn.textContent = tUi('shareCopyEmbed');
-    copyEmbBtn.onclick = () => copyBoxText(embBox, tUi('shareCopiedEmbed'));
-    embSec.append(embLbl, embBox, copyEmbBtn);
-
-    body.append(optsRow, linkSec, embSec, statusEl);
   }
 
   function renderGlossaryModal() {
@@ -2130,18 +1978,8 @@ export function initApp() {
     });
   }
 
-  $('btn-share').addEventListener('click', () => openShareModal());
-  const shareCloseBtn = $('btn-share-close');
-  if (shareCloseBtn) shareCloseBtn.addEventListener('click', () => closeShareModal());
-  if (shareModal) {
-    shareModal.addEventListener('click', (ev) => {
-      if (ev.target === shareModal) closeShareModal();
-    });
-  }
-
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
-      if (shareModal && shareModal.classList.contains('open')) { closeShareModal(); return; }
       if (quizModal.classList.contains('open')) { closeQuizModal({ restore: true }); return; }
       if (glossaryModal.classList.contains('open')) { closeGlossaryModal(); return; }
       if (E.voiceOn) audioEngine.stop();
@@ -2159,8 +1997,7 @@ export function initApp() {
     const isEditable = (e.target && e.target.isContentEditable) || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
     if (isEditable) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const anyModal = (shareModal && shareModal.classList.contains('open'))
-      || quizModal.classList.contains('open')
+    const anyModal = quizModal.classList.contains('open')
       || glossaryModal.classList.contains('open');
     if (anyModal) return;
     if (e.code === 'Space') {
@@ -2269,7 +2106,6 @@ export function initApp() {
       return false;
     }
     if (closeModals) {
-      if (shareModal && shareModal.classList.contains('open')) closeShareModal();
       if (quizModal && quizModal.classList.contains('open')) closeQuizModal({ restore: false });
       if (glossaryModal && glossaryModal.classList.contains('open')) closeGlossaryModal();
     }
@@ -2361,8 +2197,6 @@ export function initApp() {
           hoverNode: E.hoverNode,
         })
       : null),
-    openShareModal: () => openShareModal(),
-    closeShareModal: () => closeShareModal(),
     setQuizView: (view, filter) => {
       if (view === 'question' || view === 'report') E.quizView = view;
       if (filter === 'all' || filter === 'wrong' || filter === 'todo') E.quizFilter = filter;

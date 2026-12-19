@@ -1,6 +1,6 @@
 /**
- * Bilingual bridge integrating Tai-sura/MATHMAP (3D Knowledge Cosmos) data
- * into A Point's Journey V2 (2D Interactive Story).
+ * Bilingual content bridge for Uni+ A Point's Journey
+ * (Glossary, Exam Index, Routes & Quiz Bank).
  */
 
 export const UI_TEXT = {
@@ -41,17 +41,6 @@ export const UI_TEXT = {
     glossaryBtn: '雙語詞彙／考點',
     quizBtn: '🎯 DSE 小測 (19)',
     resetBtn: '重設本站',
-    shareBtn: '分享／嵌入',
-    copied: '已複製深連結！',
-    shareTitle: '分享教案深連結與嵌入碼',
-    shareCopyLink: '複製教案連結',
-    shareUrlNote: '標準深連結使用 ?s=0..9（亦兼容 ?scene=、?station= 及同頁 #sN 跳轉）',
-    shareCopyEmbed: '複製 Squarespace 嵌入碼',
-    shareCopiedEmbed: '已複製 <iframe> 嵌入碼！',
-    shareOptTeacher: '教師提問模式（隱藏提示與答案）',
-    shareOptPaused: '開啟時暫停於目前畫面',
-    shareOptTheatre: '手機劇院模式開啟',
-    shareClose: '關閉',
     tryTag: '你試',
     skipBtn: '跳過',
     prevScene: '上一站',
@@ -106,9 +95,7 @@ export const UI_TEXT = {
     filterF: '基礎課程 (F)',
     filterNF: '非基礎課程 (NF)',
     jumpStationShort: '查看本站',
-    footerHtmlPrefix: 'Uni+ Education 薈進教育 · 《一個點嘅旅程》V3.0（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 ',
-    footerBaselineLink: '一個點嘅旅程.html',
-    footerSuffix: '）',
+    footerText: 'Uni+ Education 薈進教育 · 《一個點嘅旅程》V3.0 互動數學實驗室 · 版權所有',
     telemetryTitle: '即時公式與數值',
     mobileDrawerOpen: '展開公式／筆記',
     mobileDrawerClose: '收起公式',
@@ -161,17 +148,6 @@ export const UI_TEXT = {
     glossaryBtn: 'Glossary / Exam Index',
     quizBtn: '🎯 DSE Quiz (19)',
     resetBtn: 'Reset Station',
-    shareBtn: 'Share / Embed',
-    copied: 'Deep Link Copied!',
-    shareTitle: 'Share Lesson Link & Embed',
-    shareCopyLink: 'Copy Lesson Link',
-    shareUrlNote: 'Canonical links use ?s=0..9 (also accepts ?scene=, ?station=, and live #sN hash jumps)',
-    shareCopyEmbed: 'Copy Squarespace <iframe>',
-    shareCopiedEmbed: 'Embed <iframe> Copied!',
-    shareOptTeacher: 'Teacher Mode (hide hints & answers)',
-    shareOptPaused: 'Start paused on this frame',
-    shareOptTheatre: 'Open in Mobile Theatre Mode',
-    shareClose: 'Close',
     tryTag: 'TRY',
     skipBtn: 'Skip',
     prevScene: 'Prev Station',
@@ -226,9 +202,7 @@ export const UI_TEXT = {
     filterF: 'Foundation (F)',
     filterNF: 'Non-Foundation (NF)',
     jumpStationShort: 'Open Station',
-    footerHtmlPrefix: "Uni+ Education · A Point's Journey V3.0 (Integrated with Tai-sura/MATHMAP · Original V1 baseline kept at ",
-    footerBaselineLink: '一個點嘅旅程.html',
-    footerSuffix: ')',
+    footerText: "Uni+ Education · A Point's Journey V3.0 Interactive Maths Lab · All Rights Reserved",
     telemetryTitle: 'Live Formula & Telemetry',
     mobileDrawerOpen: 'Formula & Notes',
     mobileDrawerClose: 'Hide Formula',

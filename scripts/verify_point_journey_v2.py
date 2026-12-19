@@ -238,19 +238,23 @@ def main():
                 page.evaluate("() => window.__sim.applyPreset('s8-obtuse')")
                 pre_lang_state = page.evaluate("() => window.__sim.getState()")
                 footer_zh = page.text_content("#footer-text")
-                assert "原版基線保留於" in footer_zh, f"Footer zh text mismatch: {footer_zh}"
+                assert "Uni+ Education 薈進教育" in footer_zh, f"Footer zh text mismatch: {footer_zh}"
+                for bad in ("tai-sura", "github", "一個點嘅旅程.html"):
+                    assert bad not in footer_zh.lower(), f"Footer zh leaked {bad}: {footer_zh}"
                 page.click("#btn-lang")
                 post_lang_state = page.evaluate("() => window.__sim.getState()")
                 html_lang = page.evaluate("() => document.documentElement.lang")
                 footer_en = page.text_content("#footer-text")
                 assert html_lang == "en", f"MAT-030 <html lang> not updated: {html_lang}"
-                assert "Original V1 baseline kept at" in footer_en, f"AUD-R2-005 footer not translated to EN: {footer_en}"
+                assert "All Rights Reserved" in footer_en, f"Footer not translated to EN: {footer_en}"
+                for bad in ("tai-sura", "github", "一個點嘅旅程.html"):
+                    assert bad not in footer_en.lower(), f"Footer en leaked {bad}: {footer_en}"
                 assert post_lang_state["sceneIdx"] == pre_lang_state["sceneIdx"]
                 assert post_lang_state["beatIdx"] == pre_lang_state["beatIdx"]
                 assert abs(post_lang_state["st"]["cx"] - pre_lang_state["st"]["cx"]) < 1e-6
                 page.click("#btn-lang")
                 assert page.evaluate("() => document.documentElement.lang") == "zh-HK"
-                assert "原版基線保留於" in page.text_content("#footer-text")
+                assert "Uni+ Education 薈進教育" in page.text_content("#footer-text")
 
                 # 8b. Verify Speed button cycling & Glossary F/NF filter + station jump
                 spd_seq = []
@@ -499,21 +503,13 @@ def main():
                 assert st_sc["sceneIdx"] == 3 and st_sc["teacherMode"] is True, f"Keyboard shortcut fail with focused button: {st_sc}"
                 page.keyboard.press("KeyT")
 
-                page.click("#btn-share")
-                assert page.locator("#share-modal.open").count() == 1
-                url_val = page.input_value("#share-url-box")
-                emb_val = page.input_value("#share-embed-box")
-                assert "s=3" in url_val and "<iframe src=" in emb_val, f"Share modal outputs invalid: url={url_val}, emb={emb_val}"
-                page.click("#share-opt-teacher")
-                page.wait_for_timeout(50)
-                assert "teacher=1" in page.input_value("#share-url-box") and "teacher=1" in page.input_value("#share-embed-box")
-                page.click("#btn-copy-embed")
-                assert len(page.text_content("#share-status").strip()) > 0
-                assert_layout_clean(page, f"{browser_name}-share-modal")
-                if browser_name == "chromium":
-                    page.screenshot(path=str(SHOTS_DIR / "20_desktop_share_modal.png"))
-                page.keyboard.press("Escape")
-                assert page.locator("#share-modal.open").count() == 0 and page.evaluate("() => window.__sim.getState().stackDepth") == 0
+                # Verify Share/Embed UI and GitHub/repo/baseline references are completely removed
+                assert page.locator("#btn-share").count() == 0, f"[{browser_name}] #btn-share should be removed!"
+                assert page.locator("#share-modal").count() == 0, f"[{browser_name}] #share-modal should be removed!"
+                assert page.locator("#share-embed-box").count() == 0, f"[{browser_name}] #share-embed-box should be removed!"
+                html_lower = page.content().lower()
+                for forbidden in ("tai-sura", "github.io", "github.com", "squarespace", "一個點嘅旅程.html", "分享／嵌入", "share / embed"):
+                    assert forbidden not in html_lower, f"[{browser_name}] Forbidden public string leaked: {forbidden}"
 
                 # 11d. Verify V2.4 Interactive Stick-Figure Tutor, ?tutor=0 Deep Link, Canvas Hits, KeyH/Escape & Captures
                 page.goto(f"{base_url}?s=3&preset=s3-domain&tutor=0&paused=1", wait_until="domcontentloaded")
