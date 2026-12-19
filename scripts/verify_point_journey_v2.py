@@ -524,20 +524,26 @@ def main():
 
                 page.click("#btn-tutor")
                 assert page.get_attribute("#btn-tutor", "aria-pressed") == "true"
-                page.wait_for_timeout(120)
+                page.wait_for_timeout(550)
                 t1_cue = page.evaluate("() => window.__sim.getTutorCue()")
                 assert t1_cue["cueId"] == "s3-garden-oob" and t1_cue["trap"] is True and t1_cue["mood"] == "warn", f"Unexpected S3 trap cue: {t1_cue}"
 
-                # Real canvas pointer click on stickman hitbox -> level 1, click inside bubble -> level 2, Escape -> 0
+                # Real canvas pointer click on live stickman hitbox -> level 1, click inside live bubble -> level 2, Escape -> 0
                 cbox = page.locator("#screen").bounding_box()
                 assert cbox is not None
-                page.mouse.click(cbox["x"] + 46, cbox["y"] + cbox["height"] - 120)
+                t_st_hit = page.evaluate("() => window.__sim.getState().tutorState")
+                hb = t_st_hit["hitBox"]
+                assert hb is not None, f"Missing live hitBox: {t_st_hit}"
+                page.mouse.click(cbox["x"] + hb["x"] + hb["w"] / 2, cbox["y"] + hb["y"] + hb["h"] / 2)
                 page.wait_for_timeout(120)
                 assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 1, "Canvas click on tutor did not open bubble!"
                 assert_layout_clean(page, f"{browser_name}-tutor-trap-s3")
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "21_desktop_tutor_trap_s3.png"))
-                page.mouse.click(cbox["x"] + 150, cbox["y"] + cbox["height"] - 105)
+                t_st_bub = page.evaluate("() => window.__sim.getState().tutorState")
+                bb = t_st_bub["bubbleBox"]
+                assert bb is not None, f"Missing live bubbleBox: {t_st_bub}"
+                page.mouse.click(cbox["x"] + bb["x"] + bb["w"] / 2, cbox["y"] + bb["y"] + bb["h"] / 2)
                 page.wait_for_timeout(120)
                 assert page.evaluate("() => window.__sim.getState().tutorState.bubbleLevel") == 2, "Canvas click inside bubble did not cycle to tip 2!"
                 page.keyboard.press("KeyL")
@@ -936,6 +942,109 @@ def main():
                 page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-midline']").click()
                 page.wait_for_timeout(120)
                 assert_layout_clean(page, f"{browser_name}-v28-mobile-390-s6")
+                page.set_viewport_size({"width": 1280, "height": 800})
+
+                # 11h. V2.9 Agile Stick-Figure Tutor (fly-in, trap pop-in, free-drag, auto-facing, Pref 1 auto-restore, mobile safe zone)
+                page.goto(f"{base_url}?lang=zh&s=7&preset=s7-std&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(650)
+                st_v29_init = page.evaluate("() => window.__sim.getState().tutorState")
+                assert st_v29_init["mode"] == "auto", f"[{browser_name}] V2.9 initial tutor mode should be auto: {st_v29_init}"
+                assert st_v29_init["hitBox"] is not None, f"[{browser_name}] V2.9 missing initial hitBox"
+
+                # Trap preset triggers pop-in at optimal non-occluding spot
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-lead2']").click()
+                page.wait_for_timeout(450)
+                trap_cue = page.evaluate("() => window.__sim.getTutorCue()")
+                assert trap_cue["trap"] is True, f"[{browser_name}] s7-lead2 must be trap cue: {trap_cue}"
+                cbox = page.locator("#screen").bounding_box()
+                assert cbox is not None
+                ts_trap = page.evaluate("() => window.__sim.getState().tutorState")
+                assert ts_trap["x"] <= cbox["width"] - 300, f"[{browser_name}] auto-stage intruded panelR: {ts_trap} w={cbox['width']}"
+                hb_trap = ts_trap["hitBox"]
+                page.mouse.click(cbox["x"] + hb_trap["x"] + hb_trap["w"] / 2, cbox["y"] + hb_trap["y"] + hb_trap["h"] / 2)
+                page.wait_for_timeout(150)
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "35_desktop_v29_tutor_trap_popin.png"))
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(80)
+
+                # Real mouse drag to right side of plot (clear of panelR) -> pinned, bubbleLevel 0, facing -1
+                ts_before_drag = page.evaluate("() => window.__sim.getState().tutorState")
+                hb_drag = ts_before_drag["hitBox"]
+                sx_drag = cbox["x"] + hb_drag["x"] + hb_drag["w"] / 2
+                sy_drag = cbox["y"] + hb_drag["y"] + hb_drag["h"] / 2
+                tx_drag = cbox["x"] + cbox["width"] - 360
+                ty_drag = cbox["y"] + cbox["height"] * 0.62
+                page.mouse.move(sx_drag, sy_drag)
+                page.mouse.down()
+                page.mouse.move(tx_drag, ty_drag, steps=12)
+                page.mouse.up()
+                page.wait_for_timeout(280)
+                ts_pinned = page.evaluate("() => window.__sim.getState().tutorState")
+                assert ts_pinned["mode"] == "pinned", f"[{browser_name}] Drag did not pin tutor: {ts_pinned}"
+                assert ts_pinned["bubbleLevel"] == 0, f"[{browser_name}] Drag accidentally opened bubble: {ts_pinned}"
+                assert ts_pinned["facing"] == -1, f"[{browser_name}] Tutor dragged right did not flip facing=-1: {ts_pinned}"
+
+                # Click pinned tutor to open bubble -> stays inside canvas & clear of panelR
+                hb_p = ts_pinned["hitBox"]
+                page.mouse.click(cbox["x"] + hb_p["x"] + hb_p["w"] / 2, cbox["y"] + hb_p["y"] + hb_p["h"] / 2)
+                page.wait_for_timeout(150)
+                ts_pb = page.evaluate("() => window.__sim.getState().tutorState")
+                bb_p = ts_pb["bubbleBox"]
+                assert ts_pb["bubbleLevel"] == 1 and bb_p is not None, f"[{browser_name}] Pinned tutor click failed to open bubble: {ts_pb}"
+                assert bb_p["x"] >= 0 and bb_p["x"] + bb_p["w"] <= cbox["width"] - 295, f"[{browser_name}] Pinned bubble overflowed canvas/panelR: {bb_p} w={cbox['width']}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "36_desktop_v29_tutor_dragged_right.png"))
+                page.keyboard.press("Escape")
+
+                # Switching preset preserves pin; switching station auto-restores smart staging (Pref 1)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-std']").click()
+                page.wait_for_timeout(120)
+                assert page.evaluate("() => window.__sim.getState().tutorState.mode") == "pinned", f"[{browser_name}] Preset switch unexpectedly cleared pin!"
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(200)
+                ts_restored = page.evaluate("() => window.__sim.getState().tutorState")
+                assert ts_restored["mode"] == "auto", f"[{browser_name}] Pref 1 station switch did not restore auto mode: {ts_restored}"
+
+                # Mobile 390x844 agile tutor drag + WhatsApp 76px safe zone + bubble + Theatre Mode
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.wait_for_timeout(650)
+                mbox = page.locator("#screen").bounding_box()
+                assert mbox is not None
+                ts_m0 = page.evaluate("() => window.__sim.getState().tutorState")
+                hbm = ts_m0["hitBox"]
+                assert hbm is not None
+                page.mouse.move(mbox["x"] + hbm["x"] + hbm["w"] / 2, mbox["y"] + hbm["y"] + hbm["h"] / 2)
+                page.mouse.down()
+                page.mouse.move(mbox["x"] + mbox["width"] - 18, mbox["y"] + mbox["height"] - 18, steps=10)
+                page.mouse.up()
+                page.wait_for_timeout(260)
+                ts_mp = page.evaluate("() => window.__sim.getState().tutorState")
+                assert ts_mp["mode"] == "pinned", f"[{browser_name}] Mobile drag did not pin tutor: {ts_mp}"
+                assert not (ts_mp["x"] > mbox["width"] - 82 and ts_mp["y"] > mbox["height"] - 76), f"[{browser_name}] Mobile WhatsApp 76px safe zone breached: {ts_mp} mbox={mbox}"
+                hbmp = ts_mp["hitBox"]
+                page.mouse.click(mbox["x"] + hbmp["x"] + hbmp["w"] / 2, mbox["y"] + hbmp["y"] + hbmp["h"] / 2)
+                page.wait_for_timeout(150)
+                ts_mb = page.evaluate("() => window.__sim.getState().tutorState")
+                assert ts_mb["bubbleLevel"] == 1 and ts_mb["bubbleBox"] is not None
+                assert ts_mb["bubbleBox"]["x"] >= 0 and ts_mb["bubbleBox"]["x"] + ts_mb["bubbleBox"]["w"] <= mbox["width"] + 1
+                assert_layout_clean(page, f"{browser_name}-v29-mobile-390-tutor")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "37_mobile_390_v29_tutor_agile.png"))
+                page.click("#btn-theatre")
+                page.wait_for_timeout(150)
+                tm_v29 = page.evaluate("""() => {
+                    const c = document.querySelector('#screen').getBoundingClientRect();
+                    const hud = document.querySelector('.hud').getBoundingClientRect();
+                    const sub = document.querySelector('.subtitle').getBoundingClientRect();
+                    const area = c.width * c.height;
+                    const covered = hud.width * hud.height + sub.width * sub.height;
+                    return { clearRatio: (area - covered) / Math.max(1, area) };
+                }""")
+                assert tm_v29["clearRatio"] >= 0.68, f"[{browser_name}] V2.9 mobile theatre clearRatio < 0.68: {tm_v29}"
+                page.click("#btn-theatre-exit")
+                page.wait_for_timeout(120)
                 page.set_viewport_size({"width": 1280, "height": 800})
 
                 # 12. Verify reduced motion context
