@@ -131,6 +131,12 @@ export function initApp() {
     }
     if (window.console) console.error(err);
   }
+  function clearErr() {
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.style.display = 'none';
+    }
+  }
   window.addEventListener('error', (ev) => showErr(ev.error || ev.message));
 
   function resize() {
@@ -405,6 +411,7 @@ export function initApp() {
   }
 
   function startScene(i, { resetMastery = false } = {}) {
+    clearErr();
     i = Math.max(0, Math.min(SCENES.length - 1, i));
     audioEngine.stop();
     E.sceneIdx = i;
@@ -803,6 +810,7 @@ export function initApp() {
         b.dataset.modeId = m.id;
         b.onclick = () => {
           if (!E.st) return;
+          clearErr();
           m.apply(E.st);
           tutor.requestStage('auto');
           E._explicitBeatQuiz = false;
@@ -2753,6 +2761,7 @@ export function initApp() {
       if (!E.sc || !E.sc.presets) return false;
       const pr = E.sc.presets.find((p) => p.id === id);
       if (!pr) return false;
+      clearErr();
       Object.assign(E.st, pr.vals);
       E.st.activePreset = id;
       E._explicitBeatQuiz = false;

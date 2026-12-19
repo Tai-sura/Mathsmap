@@ -1307,6 +1307,40 @@ def main():
                 page.click("#btn-theatre-exit")
                 page.set_viewport_size({"width": 1280, "height": 800})
 
+                # 11k. Exhaustive All-Stations x All-Modes Live Runtime Sweep & S3 Delta Fix
+                page.goto(f"{base_url}?lang=zh&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(120)
+                for s_idx in range(10):
+                    page.locator(f"#dock-pills-1 .dock-pill[data-scene-idx='{s_idx}']").click()
+                    page.wait_for_timeout(80)
+                    err_info = page.evaluate("() => { const e = document.getElementById('err'); return { disp: getComputedStyle(e).display, txt: (e.textContent || '').trim() }; }")
+                    assert err_info["disp"] != "block" and err_info["txt"] == "", f"[{browser_name}] #err visible on scene {s_idx}: {err_info}"
+                    mode_ids = page.evaluate("() => Array.from(document.querySelectorAll('#dock-pills-2 .pill-mode')).map(b => b.dataset.modeId)")
+                    for mid in mode_ids:
+                        page.locator(f"#dock-pills-2 .pill-mode[data-mode-id='{mid}']").click()
+                        page.wait_for_timeout(80)
+                        err_m = page.evaluate("() => { const e = document.getElementById('err'); return { disp: getComputedStyle(e).display, txt: (e.textContent || '').trim() }; }")
+                        assert err_m["disp"] != "block" and err_m["txt"] == "", f"[{browser_name}] #err visible on scene {s_idx} mode {mid}: {err_m}"
+
+                # Explicit Station 4 (s3) Mode C discriminant Δ verification + tangent button + screenshot 47
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='3']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='C']").click()
+                page.wait_for_timeout(150)
+                err_s3 = page.evaluate("() => { const e = document.getElementById('err'); return { disp: getComputedStyle(e).display, txt: (e.textContent || '').trim() }; }")
+                assert err_s3["disp"] != "block" and err_s3["txt"] == "", f"[{browser_name}] S3 Mode C #err visible: {err_s3}"
+                tele_s3c = " | ".join(x.get("t", "") for x in page.evaluate("() => window.__sim.getTelemetry()"))
+                assert "y = (x − 2)² − 1" in tele_s3c and "Δ = 12" in tele_s3c and "2 個交點（Δ > 0）" in tele_s3c, f"[{browser_name}] S3 Mode C telemetry mismatch: {tele_s3c}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "47_desktop_s3_delta_fixed.png"))
+                page.locator("#controls button", has_text="相切").click()
+                page.wait_for_timeout(100)
+                err_s3t = page.evaluate("() => { const e = document.getElementById('err'); return { disp: getComputedStyle(e).display, txt: (e.textContent || '').trim() }; }")
+                assert err_s3t["disp"] != "block" and err_s3t["txt"] == "", f"[{browser_name}] S3 Mode C tangent #err visible: {err_s3t}"
+                tele_s3t = " | ".join(x.get("t", "") for x in page.evaluate("() => window.__sim.getTelemetry()"))
+                assert "Δ = 0" in tele_s3t, f"[{browser_name}] S3 Mode C tangent Δ != 0: {tele_s3t}"
+
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")
                 rm_page = rm_ctx.new_page()

@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import * as MathEngineNS from '../src/mathEngine.js';
 import {
   PRECISION_POLICY,
+  cleanZero,
   fmtNum,
   fmtFraction,
   fmtDecimal,
@@ -1881,6 +1883,76 @@ defineTest('MAT-072', 'STATION_NOTES (s0-s9 + 6 s6 subTypes), LONG_QUESTIONS (5)
   }
 });
 
+// MAT-073: Hotfix guard — cleanZero export, static M.* audit, exhaustive 10-scene render/telemetry sweep, and S3 delta formatting
+defineTest('MAT-073', 'cleanZero export, static M.* import audit, exhaustive 10-scene sweep, and S3 delta telemetry', () => {
+  assert.equal(Object.is(cleanZero(-0), 0), true, 'cleanZero(-0) must return +0');
+  assert.equal(Object.is(cleanZero(0), 0), true, 'cleanZero(0) must return +0');
+
+  const srcDir = path.resolve(__dirname, '../src');
+  const mKeys = new Set(Object.keys(MathEngineNS));
+  for (const fname of fs.readdirSync(srcDir).filter((f) => f.endsWith('.js'))) {
+    const txt = fs.readFileSync(path.join(srcDir, fname), 'utf8');
+    if (!txt.includes("import * as M from './mathEngine.js'")) continue;
+    for (const match of txt.matchAll(/\bM\.([A-Za-z0-9_]+)/g)) {
+      assert.ok(mKeys.has(match[1]), `Unexported M.${match[1]} referenced in src/${fname}`);
+    }
+  }
+
+  const stub = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+    fillText() {}, strokeText() {}, rect() {}, fillRect() {}, clearRect() {}, strokeRect() {},
+    clip() {}, arc() {}, arcTo() {}, closePath() {}, setLineDash() {}, translate() {}, rotate() {}, scale() {},
+    setTransform() {}, createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+    quadraticCurveTo() {}, bezierCurveTo() {}, ellipse() {}, roundRect() {},
+    measureText: (s) => ({ width: String(s || '').length * 7 }),
+  };
+
+  let sweepCount = 0;
+  const runState = (sc, label, st) => {
+    for (const lang of ['zh', 'en']) {
+      for (const teacherMode of [false, true]) {
+        sweepCount++;
+        if (typeof sc.getTelemetry === 'function') sc.getTelemetry(st, lang, { teacherMode });
+        sc.render(stub, 960, 480, st, 1.5, lang, { teacherMode, showInfo: true, loopFrac: 0.35 });
+        resolveLabSubtitle(sc.id, st, lang, { teacherMode });
+        resolveTutorCue(sc.id, st, lang, sc._p || null, { handles: sc._handles || [] });
+      }
+    }
+  };
+
+  for (const sc of SCENES) {
+    runState(sc, 'init', sc.init());
+    for (const mode of (sc.modes || [])) {
+      const st = sc.init();
+      mode.apply(st);
+      runState(sc, `mode:${mode.id}`, st);
+    }
+    for (const pr of (sc.presets || [])) {
+      const st = { ...sc.init(), ...(pr.vals || {}), activePreset: pr.id };
+      runState(sc, `preset:${pr.id}`, st);
+    }
+    for (let bi = 0; bi < (sc.beats || []).length; bi++) {
+      const st = sc.init();
+      const b = sc.beats[bi];
+      if (typeof b.enter === 'function') b.enter(st);
+      runState(sc, `beat:${bi}`, st);
+    }
+  }
+  assert.ok(sweepCount >= 400, `Expected comprehensive sweep count, got ${sweepCount}`);
+
+  // Explicit S3 delta telemetry checks
+  const s3 = SCENES[3];
+  const t1 = s3.getTelemetry({ ...s3.init(), phase: 'delta', deltaA: 1, deltaK: -1, L: 2 }, 'zh').map((x) => x.t).join(' | ');
+  assert.ok(t1.includes('y = (x − 2)² − 1') && t1.includes('Δ = 12'), `Unexpected S3 delta (1,-1,2): ${t1}`);
+
+  const t2 = s3.getTelemetry({ ...s3.init(), phase: 'delta', deltaA: -1, deltaK: 0, L: 0 }, 'zh').map((x) => x.t).join(' | ');
+  assert.ok(t2.includes('y = −(x − 2)²') && !t2.includes('+ 0') && t2.includes('Δ = 0'), `Unexpected S3 delta (-1,0,0): ${t2}`);
+
+  const t3 = s3.getTelemetry({ ...s3.init(), phase: 'delta', deltaA: 0, deltaK: 3, L: 1 }, 'zh').map((x) => x.t).join(' | ');
+  assert.ok(t3.includes('a = 0'), `Expected S3 delta linear guard for a=0: ${t3}`);
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1895,4 +1967,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 72 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 73 ? 0 : 1);
