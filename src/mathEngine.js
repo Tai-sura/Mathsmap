@@ -16,7 +16,7 @@
 const EPS = 1e-9;
 const MINUS = '−';
 
-function cleanZero(n) {
+export function cleanZero(n) {
   if (typeof n !== 'number' || Number.isNaN(n)) return n;
   return Object.is(n, -0) || n === 0 ? 0 : n;
 }

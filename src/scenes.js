@@ -1071,7 +1071,7 @@ const S3 = {
     const qRes = M.solveQuadraticHorizontal(dA, dB, dC, st.L);
     const col = qRes.classification === 'two' ? PAL.green : qRes.classification === 'tangent' ? PAL.amber : PAL.pink;
     return [
-      { t: `y = ${M.cleanZero(dA) === 1 ? '' : M.cleanZero(dA) === -1 ? '−' : fmtN(dA)}(x − 2)² ${dK >= 0 ? '+ ' + fmtN(dK) : '− ' + fmtN(-dK)}  |  y = ${fmtN(st.L)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
+      { t: `${M.formatQuadraticVertex(dA, 2, dK)}  |  y = ${fmtN(st.L)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
       { t: `Δ = ${fmtN(qRes.discriminant)}`, color: col, size: 16, bold: true, mono: true },
       {
         t: qRes.classification === 'two'
