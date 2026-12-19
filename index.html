@@ -629,14 +629,6 @@ input[type=range]::-moz-range-track {
   font-size: 13px; color: var(--dim); padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px;
 }
 .q-nav { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.share-sec { display: flex; flex-direction: column; gap: 6px; }
-.share-label { font-size: 12.5px; font-weight: 700; color: var(--gold); }
-.share-opts { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; color: #dbeafe; }
-.share-opts label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.share-box {
-  width: 100%; background: #050710; color: #e2e8f0; border: 1px solid var(--line);
-  border-radius: 10px; padding: 8px 10px; font: 12px/1.45 ui-monospace, Consolas, monospace; resize: vertical;
-}
 .glossary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .g-card { background: #101525; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .g-zh { font-weight: 700; font-size: 13px; color: var(--gold); }
@@ -850,7 +842,6 @@ body.theatre-mode .sceneinfo { min-width: 0; max-width: 100%; overflow: hidden; 
       <button class="util-chip" id="btn-glossary" aria-label="Glossary and Exam Index">雙語詞彙／考點</button>
       <button class="util-chip" id="btn-teacher" aria-label="Teacher Mode">教師模式</button>
       <button class="util-chip" id="btn-theatre" aria-label="Theatre Mode">劇院模式</button>
-      <button class="util-chip" id="btn-share" aria-label="Share or Embed">分享／嵌入</button>
     </div>
   </div>
 
@@ -919,7 +910,7 @@ body.theatre-mode .sceneinfo { min-width: 0; max-width: 100%; overflow: hidden; 
       </div>
     </div>
 
-    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V3.0（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 <a href="./一個點嘅旅程.html" style="color:var(--gold)">一個點嘅旅程.html</a>）</p>
+    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V3.0 互動數學實驗室 · 版權所有</p>
   </main>
 </div>
 
@@ -944,17 +935,6 @@ body.theatre-mode .sceneinfo { min-width: 0; max-width: 100%; overflow: hidden; 
       <button class="btn" id="btn-glossary-close">關閉 / Close</button>
     </div>
     <div id="glossary-body"></div>
-  </div>
-</div>
-
-<!-- Share Deep Link & Squarespace Embed Modal -->
-<div class="modal" id="share-modal" role="dialog" aria-modal="true" aria-hidden="true">
-  <div class="modal-card">
-    <div class="modal-head">
-      <h2 id="share-title">分享教案深連結與嵌入碼</h2>
-      <button class="btn" id="btn-share-close">關閉</button>
-    </div>
-    <div id="share-body"></div>
   </div>
 </div>
 

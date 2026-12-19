@@ -986,8 +986,8 @@ defineTest('MAT-037', 'Triangle centres match footOfPerpendicular distances (I) 
 // MAT-038: buildDeepLink -> parseDeepLink lossless round-trip for V2.3 params
 defineTest('MAT-038', 'buildDeepLink and parseDeepLink preserve preset, base, construct, selected, euler & speed', () => {
   const built = buildDeepLink({
-    origin: 'https://tai-sura.github.io',
-    pathname: '/Mathsmap/',
+    origin: 'https://www.unipluseducation.com',
+    pathname: '/mathsmap/',
     sceneIdx: 8,
     beatIdx: 0,
     lang: 'en',
@@ -1679,10 +1679,17 @@ defineTest('MAT-064', 'Plot records accurate gridCellX/Y, tickStepX/Y, isSquare,
   assert.equal(dualPlot.tickStepX, 2);
   assert.equal(dualPlot.tickStepY, 400);
 
-  for (const key of ['playShort', 'pauseShort', 'replayShort', 'scaleEqualPrefix', 'scaleDualPrefix', 'scaleLogPrefix', 'scaleMapLabel']) {
+  for (const key of ['playShort', 'pauseShort', 'replayShort', 'scaleEqualPrefix', 'scaleDualPrefix', 'scaleLogPrefix', 'scaleMapLabel', 'footerText']) {
     assert.ok(typeof UI_TEXT.zh[key] === 'string' && UI_TEXT.zh[key].length > 0, `UI_TEXT.zh missing ${key}`);
     assert.ok(typeof UI_TEXT.en[key] === 'string' && UI_TEXT.en[key].length > 0, `UI_TEXT.en missing ${key}`);
   }
+  assert.ok(UI_TEXT.zh.footerText.includes('Uni+ Education') && UI_TEXT.en.footerText.includes('Uni+ Education'));
+  for (const bad of ['tai-sura', 'github', '一個點嘅旅程.html']) {
+    assert.ok(!UI_TEXT.zh.footerText.toLowerCase().includes(bad), `zh footerText leaked ${bad}`);
+    assert.ok(!UI_TEXT.en.footerText.toLowerCase().includes(bad), `en footerText leaked ${bad}`);
+  }
+  assert.equal('shareBtn' in UI_TEXT.zh, false);
+  assert.equal('shareCopyEmbed' in UI_TEXT.en, false);
 });
 
 let passed = 0;
