@@ -5,7 +5,7 @@
 
 export const UI_TEXT = {
   zh: {
-    brandTitle: '一個點嘅旅程 · V2.8 互動數學實驗室',
+    brandTitle: '一個點嘅旅程 · V2.9 互動數學實驗室',
     brandSub: '由聯立方程到三角形四心 · HKDSE 必修課程（含初中四心必考銜接＋歐拉線延伸）',
     hint: '圖上拖點 · 下方自由滑桿與三行控制列 · 空格＝播放／暫停 · 🎧＝導覽講解 · H＝小老師 · T/L/R/0–9＝快捷鍵',
     langBtn: 'EN',
@@ -36,6 +36,8 @@ export const UI_TEXT = {
     tutorTeacherTitle: '課堂提問卡',
     tutorNextTip: '點我切換下一條',
     tutorCloseTip: '關閉小老師提示',
+    tutorPinnedBadge: '↺ 自動站位',
+    tutorDragTip: '可自由拖拉小老師 · 雙擊恢復自動站位',
     glossaryBtn: '雙語詞彙／考點',
     quizBtn: 'DSE 小測 (19)',
     resetBtn: '重設本站',
@@ -97,7 +99,7 @@ export const UI_TEXT = {
     filterF: '基礎課程 (F)',
     filterNF: '非基礎課程 (NF)',
     jumpStationShort: '查看本站',
-    footerHtmlPrefix: 'Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.8（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 ',
+    footerHtmlPrefix: 'Uni+ Education 薈進教育 · 《一個點嘅旅程》V2.9（對接 Tai-sura/MATHMAP 術語與題庫 · 原版基線保留於 ',
     footerBaselineLink: '一個點嘅旅程.html',
     footerSuffix: '）',
     telemetryTitle: '即時公式與數值',
@@ -116,7 +118,7 @@ export const UI_TEXT = {
     routesTitle: '溫習路線 (R1–R5)',
   },
   en: {
-    brandTitle: "A Point's Journey · V2.8 Interactive Maths Lab",
+    brandTitle: "A Point's Journey · V2.9 Interactive Maths Lab",
     brandSub: 'From Simultaneous Equations to Four Centres · HKDSE Compulsory (incl. KS3 Centres & Euler Extension)',
     hint: 'Drag points · Free sliders & 3-row dock below · Space = Play/Pause · 🎧 = Guided Tour · H = Tutor · T/L/R/0–9 = Keys',
     langBtn: '繁中',
@@ -147,6 +149,8 @@ export const UI_TEXT = {
     tutorTeacherTitle: 'Class Prompt Card',
     tutorNextTip: 'Tap me for next tip',
     tutorCloseTip: 'Close tutor tip',
+    tutorPinnedBadge: '↺ Auto',
+    tutorDragTip: 'Drag tutor freely · Double-tap for auto-stage',
     glossaryBtn: 'Glossary / Exam Index',
     quizBtn: 'DSE Quiz (19)',
     resetBtn: 'Reset Station',
@@ -208,7 +212,7 @@ export const UI_TEXT = {
     filterF: 'Foundation (F)',
     filterNF: 'Non-Foundation (NF)',
     jumpStationShort: 'Open Station',
-    footerHtmlPrefix: "Uni+ Education · A Point's Journey V2.8 (Integrated with Tai-sura/MATHMAP · Original V1 baseline kept at ",
+    footerHtmlPrefix: "Uni+ Education · A Point's Journey V2.9 (Integrated with Tai-sura/MATHMAP · Original V1 baseline kept at ",
     footerBaselineLink: '一個點嘅旅程.html',
     footerSuffix: ')',
     telemetryTitle: 'Live Formula & Telemetry',

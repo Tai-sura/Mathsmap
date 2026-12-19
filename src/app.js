@@ -103,6 +103,8 @@ export function initApp() {
     quizRevealed: Array(QUIZ_BANK.length).fill(false),
     quizHintOpen: Array(QUIZ_BANK.length).fill(false),
     curFill: null,
+    tutorPointer: null,
+    lastTutorTapAt: 0,
   };
   SCENES.forEach((sc) => { E.mastery[sc.id] = 'unvisited'; });
 
@@ -377,6 +379,7 @@ export function initApp() {
     E.goalDone = false;
     E.drag = null;
     tutor.resetBubble();
+    if (j > 0) tutor.requestStage('hop');
     const b = E.sc.beats[j];
     E.waiting = Boolean(b.wait) && !E.teacherMode;
     applySets(b.set || {}, b);
@@ -409,7 +412,7 @@ export function initApp() {
     E.loopTime = 0;
     E.loopFrac = 0;
     E.loopCount = 0;
-    tutor.resetScene();
+    tutor.resetScene({ autoFlyIn: true });
     E.playing = !E.teacherMode;
     if (!resetMastery) {
       upgradeMastery(E.mastery, E.sc.id, 'visited');
@@ -762,6 +765,7 @@ export function initApp() {
         b.onclick = () => {
           if (!E.st) return;
           m.apply(E.st);
+          tutor.requestStage('auto');
           E._explicitBeatQuiz = false;
           E._useBeatSubtitle = false;
           E.durOverride = 0;
@@ -963,6 +967,8 @@ export function initApp() {
     if (!next) {
       tutor.resetBubble();
       if (audioEngine.activeChannel === 'tutor') audioEngine.stop();
+    } else {
+      tutor.requestStage('pop-in');
     }
     syncHtmlLang();
     renderLabDock();
@@ -1043,6 +1049,7 @@ export function initApp() {
       E.sceneGap = 0;
       E.playing = !E.teacherMode;
       enterBeat(0);
+      tutor.requestStage('fly-in', { forceAuto: true });
       E.voiceOn = true;
       audioEngine.setVoiceEnabled(true);
       if (E.playing && !E.teacherMode) playStationVoice();
@@ -1784,7 +1791,14 @@ export function initApp() {
         e.preventDefault();
         return;
       }
-      if (th === 'tutor' || th === 'bubble') {
+      if (th === 'unpin') {
+        E.lastTutorTapAt = 0;
+        tutor.unpinToAuto('hop');
+        draw();
+        e.preventDefault();
+        return;
+      }
+      if (th === 'bubble') {
         tutor.cycleBubble(E.teacherMode);
         const snap = tutor.getSnapshot();
         if (E.voiceOn && snap.bubbleLevel === 1) playTutorVoice();
@@ -1792,6 +1806,28 @@ export function initApp() {
         draw();
         e.preventDefault();
         return;
+      }
+      if (th === 'tutor') {
+        let letMathWin = false;
+        if (E.sc && E.sc.hit) {
+          const mh = E.sc.hit(q.x, q.y);
+          if (mh && mh.action !== 'goto') {
+            const hs = Array.isArray(E.sc._handles) ? E.sc._handles : [];
+            const hitObj = hs.find((item) => item && item.id === mh.id && Number.isFinite(item.x) && Number.isFinite(item.y));
+            if (hitObj) {
+              const snap = tutor.getSnapshot();
+              const dMath = Math.hypot(hitObj.x - q.x, hitObj.y - q.y);
+              const dTutor = Math.hypot(snap.x - q.x, (snap.y - 36) - q.y);
+              if (dMath < 18 && dMath < dTutor) letMathWin = true;
+            }
+          }
+        }
+        if (!letMathWin) {
+          E.tutorPointer = { pointerId: e.pointerId, startX: q.x, startY: q.y, moved: false };
+          try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+          e.preventDefault();
+          return;
+        }
       }
     }
     if (!E.sc || !E.sc.hit) return;
@@ -1811,6 +1847,23 @@ export function initApp() {
   canvas.addEventListener('pointermove', (e) => {
     const q = pos(e);
     E.pointerPos = q;
+    if (E.tutorPointer) {
+      if (!E.tutorPointer.moved && Math.hypot(q.x - E.tutorPointer.startX, q.y - E.tutorPointer.startY) >= 7) {
+        E.tutorPointer.moved = true;
+        tutor.beginDrag(q.x, q.y);
+        canvas.style.cursor = 'grabbing';
+      }
+      if (E.tutorPointer.moved) {
+        tutor.moveDrag(q.x, q.y, VW, VH, {
+          compact: VW < 860,
+          theatreMode: E.theatreMode,
+          showInfo: E.showInfo,
+        });
+        draw();
+        e.preventDefault();
+      }
+      return;
+    }
     if (E.drag && E.sc && E.sc.drag) {
       E.hoverNode = null;
       E.sc.drag(E.drag, q.x, q.y);
@@ -1820,14 +1873,41 @@ export function initApp() {
       const th = (E.tutorEnabled && !E.theatreMode) ? tutor.hit(q.x, q.y) : null;
       const h = (E.sc && E.sc.hit) ? E.sc.hit(q.x, q.y) : null;
       E.hoverNode = (h && h.action === 'goto' && h.stationIdx != null) ? h.stationIdx : null;
-      canvas.style.cursor = th ? 'pointer' : (h ? (h.action === 'goto' ? 'pointer' : 'grab') : 'default');
+      if (th === 'tutor') canvas.style.cursor = 'grab';
+      else if (th === 'close' || th === 'bubble' || th === 'unpin') canvas.style.cursor = 'pointer';
+      else canvas.style.cursor = h ? (h.action === 'goto' ? 'pointer' : 'grab') : 'default';
     }
   });
   canvas.addEventListener('pointerleave', () => {
     E.pointerPos = null;
     E.hoverNode = null;
   });
-  function endDrag() {
+  function endDrag(e) {
+    if (E.tutorPointer) {
+      const tp = E.tutorPointer;
+      E.tutorPointer = null;
+      try { if (e && e.pointerId != null) canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      if (tp.moved) {
+        tutor.endDrag();
+        canvas.style.cursor = 'grab';
+        draw();
+      } else if (e && e.type === 'pointerup') {
+        const nowMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+        if (tutor.mode === 'pinned' && nowMs - E.lastTutorTapAt < 340) {
+          E.lastTutorTapAt = 0;
+          tutor.unpinToAuto('fly-in');
+          draw();
+        } else {
+          E.lastTutorTapAt = nowMs;
+          tutor.cycleBubble(E.teacherMode);
+          const snap = tutor.getSnapshot();
+          if (E.voiceOn && snap.bubbleLevel === 1) playTutorVoice();
+          else if (snap.bubbleLevel === 0 && audioEngine.activeChannel === 'tutor') audioEngine.stop();
+          draw();
+        }
+      }
+      return;
+    }
     if (E.drag) {
       E.drag = null;
       checkGoal();
@@ -1870,6 +1950,8 @@ export function initApp() {
           dragPos: E.drag ? E.pointerPos : null,
           teacherMode: E.teacherMode,
           theatreMode: E.theatreMode,
+          showInfo: E.showInfo,
+          isUserDraggingMath: Boolean(E.drag),
           reducedMotion: reducedMotion(),
           ui: {
             tutorTapHint: tUi('tutorTapHint'),
@@ -1877,6 +1959,8 @@ export function initApp() {
             tutorTeacherTitle: tUi('tutorTeacherTitle'),
             tutorNextTip: tUi('tutorNextTip'),
             tutorCloseTip: tUi('tutorCloseTip'),
+            tutorPinnedBadge: tUi('tutorPinnedBadge'),
+            tutorDragTip: tUi('tutorDragTip'),
           },
         });
       }
@@ -2275,6 +2359,7 @@ export function initApp() {
       E._explicitBeatQuiz = false;
       E._useBeatSubtitle = false;
       E.durOverride = 0;
+      tutor.requestStage('auto');
       buildControls();
       renderLabDock();
       updateTelemetryBar();
@@ -2282,6 +2367,29 @@ export function initApp() {
       syncCanvasA11y({ immediate: true });
       draw();
       return true;
+    },
+    dragTutor: (x, y) => {
+      tutor.setManualPosition(x, y, VW, VH, {
+        compact: VW < 860,
+        theatreMode: E.theatreMode,
+        showInfo: E.showInfo,
+      });
+      draw();
+      return tutor.getSnapshot();
+    },
+    resetTutorPosition: () => {
+      tutor.unpinToAuto('fly-in');
+      draw();
+      return tutor.getSnapshot();
+    },
+    stepTutorMotion: (sec = 0.6) => {
+      const n = Math.max(1, Math.ceil((Number(sec) || 0.6) / 0.1));
+      const dt = (Number(sec) || 0.6) / n;
+      for (let i = 0; i < n; i++) {
+        tutor.step(dt, { speaking: audioEngine.isSpeaking() });
+        draw();
+      }
+      return tutor.getSnapshot();
     },
     dragPointWorld: (id, wx, wy) => {
       const p = E.sc && E.sc._p;

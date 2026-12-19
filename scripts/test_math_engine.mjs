@@ -46,6 +46,11 @@ import {
   gestureEnvelope,
   computeHeadAngle,
   computeSmartDodge,
+  clampTutorPosition,
+  chooseOptimalTutorSpot,
+  computeTutorMotion,
+  computeBubblePlacement,
+  TutorController,
 } from '../src/tutorEngine.js';
 import { resolveLabSubtitle, resolveTutorCue } from '../src/tutorCues.js';
 import { SCENES } from '../src/scenes.js';
@@ -1527,6 +1532,127 @@ defineTest('MAT-058', 'V2.8 cues and subtitles cover S6 diameter/midline/parabol
   assert.equal(s8Cue.cueId, 's8-2019-incentre');
 });
 
+// MAT-059: V2.9 clampTutorPosition safe bounds & mobile 390x844 WhatsApp 76px safe zone
+defineTest('MAT-059', 'clampTutorPosition keeps tutor inside visible canvas and respects mobile 76px WhatsApp safe zone', () => {
+  const autoDesk = clampTutorPosition({ x: 1200, y: 900 }, 960, 520, { compact: false, showInfo: true, forManualDrag: false });
+  assert.ok(autoDesk.x <= 960 - 324, `desktop auto-stage intruded panelR: x=${autoDesk.x}`);
+  assert.ok(autoDesk.y <= 520 - 88, `desktop bottom pad failed: y=${autoDesk.y}`);
+
+  const dragDesk = clampTutorPosition({ x: 1200, y: -50 }, 960, 520, { compact: false, showInfo: true, forManualDrag: true });
+  assert.ok(dragDesk.x > 960 - 60 && dragDesk.x < 960, `manual drag should reach right edge: x=${dragDesk.x}`);
+  assert.ok(dragDesk.y >= 76, `manual drag top clamp failed: y=${dragDesk.y}`);
+  approx(dragDesk.nx, dragDesk.x / 960, 1e-9, 'normalized nx');
+  approx(dragDesk.ny, dragDesk.y / 520, 1e-9, 'normalized ny');
+
+  const mobWA = clampTutorPosition({ x: 380, y: 830 }, 390, 844, { compact: true, forManualDrag: true });
+  assert.ok(mobWA.y <= 844 - 88, `mobile WhatsApp 76px safe zone breached: y=${mobWA.y}`);
+  assert.ok(mobWA.x >= 22 && mobWA.x <= 390 - 24, `mobile x bounds failed: x=${mobWA.x}`);
+});
+
+// MAT-060: V2.9 chooseOptimalTutorSpot avoids focal target, handles, .hud, panelR, subtitle & sets facing
+defineTest('MAT-060', 'chooseOptimalTutorSpot picks non-occluding spot and correct auto-facing direction', () => {
+  const leftTarget = { x: 180, y: 210 };
+  const spotL = chooseOptimalTutorSpot(leftTarget, [{ x: 180, y: 210 }], 960, 520, { compact: false, showInfo: true });
+  assert.ok(spotL.x <= 960 - 324, `spot must stay clear of panelR: ${spotL.x}`);
+  assert.ok(Math.hypot(spotL.x - leftTarget.x, (spotL.y - 36 * 0.88) - leftTarget.y) >= 62, 'spot overlaps leftTarget');
+  assert.ok(spotL.facing === 1 || spotL.facing === -1);
+
+  const rightTarget = { x: 560, y: 220 };
+  const spotR = chooseOptimalTutorSpot(rightTarget, [{ x: 560, y: 220 }], 960, 520, { compact: false, showInfo: true });
+  assert.ok(spotR.x < rightTarget.x, 'tutor stages left of right-side target clear of panelR');
+  assert.equal(spotR.facing, 1, 'tutor faces right toward rightTarget');
+
+  const farLeftTarget = { x: 60, y: 400 };
+  const spotFaceL = chooseOptimalTutorSpot(farLeftTarget, [{ x: 60, y: 400 }], 960, 520, { compact: false, showInfo: true });
+  assert.ok(spotFaceL.x > farLeftTarget.x, 'tutor moves right of far-left target');
+  assert.equal(spotFaceL.facing, -1, 'tutor faces left toward farLeftTarget');
+
+  const mobSpot = chooseOptimalTutorSpot({ x: 195, y: 300 }, [{ x: 195, y: 300 }], 390, 844, { compact: true });
+  assert.ok(mobSpot.x >= 22 && mobSpot.x <= 390 - 24, `mobile spot out of bounds: ${mobSpot.x}`);
+  assert.ok(!(mobSpot.x > 390 - 82 && mobSpot.y > 844 - 86), 'mobile spot must stay out of WhatsApp zone');
+});
+
+// MAT-061: V2.9 computeTutorMotion semantic fly-in, hop, pop-in, land, and reducedMotion fallback
+defineTest('MAT-061', 'computeTutorMotion animates fly-in, hop, pop-in, land, and respects reducedMotion', () => {
+  const flyMid = computeTutorMotion({ type: 'fly-in', from: { x: -40, y: 200 }, to: { x: 120, y: 320 }, duration: 0.50 }, 0.18, false);
+  assert.equal(flyMid.ghosts.length, 4, 'fly-in emits 4 neon trail ghosts');
+  assert.ok(flyMid.airborne > 0.5 && flyMid.done === false);
+  const flyEnd = computeTutorMotion({ type: 'fly-in', from: { x: -40, y: 200 }, to: { x: 120, y: 320 }, duration: 0.50 }, 0.55, false);
+  assert.equal(flyEnd.done, true);
+  approx(flyEnd.x, 120, 1e-6, 'fly-in arrives at target x');
+
+  const hopCrouch = computeTutorMotion({ type: 'hop', from: { x: 80, y: 320 }, to: { x: 240, y: 320 }, duration: 0.48 }, 0.04, false);
+  assert.ok(hopCrouch.scaleY < 1 && hopCrouch.scaleX > 1, 'hop starts with crouch anticipation');
+  const hopApex = computeTutorMotion({ type: 'hop', from: { x: 80, y: 320 }, to: { x: 240, y: 320 }, duration: 0.48 }, 0.24, false);
+  assert.ok(hopApex.y < 300 && hopApex.airborne > 0.8, 'hop arcs upward above baseline');
+  const hopLand = computeTutorMotion({ type: 'hop', from: { x: 80, y: 320 }, to: { x: 240, y: 320 }, duration: 0.48 }, 0.44, false);
+  assert.ok(hopLand.scaleY < 1 && hopLand.scaleX > 1, 'hop ends with landing squash');
+
+  const popPeak = computeTutorMotion({ type: 'pop-in', from: { x: 100, y: 300 }, to: { x: 100, y: 300 }, duration: 0.34 }, 0.195, false);
+  assert.ok(popPeak.scale > 1.08, `pop-in should overshoot 1.0: ${popPeak.scale}`);
+  const popDone = computeTutorMotion({ type: 'pop-in', from: { x: 100, y: 300 }, to: { x: 100, y: 300 }, duration: 0.34 }, 0.40, false);
+  approx(popDone.scale, 1.0, 1e-6, 'pop-in settles to scale 1.0');
+
+  const landMid = computeTutorMotion({ type: 'land', from: { x: 200, y: 300 }, to: { x: 200, y: 300 }, duration: 0.18 }, 0.08, false);
+  assert.ok(landMid.scaleX > 1 && landMid.scaleY < 1, 'land transition applies micro squash');
+
+  const rm = computeTutorMotion({ type: 'fly-in', from: { x: -40, y: 200 }, to: { x: 120, y: 320 }, duration: 0.50 }, 0.09, true);
+  assert.equal(rm.x, 120);
+  assert.equal(rm.y, 320);
+  assert.equal(rm.scale, 1);
+  assert.equal(rm.tiltDeg, 0);
+  assert.equal(rm.ghosts.length, 0);
+  approx(rm.opacity, 0.5, 1e-6, 'reducedMotion uses gentle opacity fade');
+});
+
+// MAT-062: V2.9 computeBubblePlacement keeps bubbles inside canvas and clear of panelR
+defineTest('MAT-062', 'computeBubblePlacement places bubble away from right edge, panelR, and focal point', () => {
+  const bSize = { w: 220, h: 96 };
+  const nearPanel = computeBubblePlacement({ x: 610, y: 380 }, bSize, { x: 400, y: 240 }, 960, 520, { compact: false, showInfo: true });
+  assert.ok(nearPanel.x + bSize.w <= 960 - 308 + 1e-6, `bubble intruded desktop panelR: x+w=${nearPanel.x + bSize.w}`);
+  assert.ok(nearPanel.x >= 8 && nearPanel.y >= 56, 'bubble stays inside canvas');
+  assert.equal(nearPanel.side, 'left', 'right-side tutor opens bubble to the left');
+
+  const nearLeft = computeBubblePlacement({ x: 54, y: 380 }, bSize, { x: 420, y: 240 }, 960, 520, { compact: false, showInfo: true });
+  assert.equal(nearLeft.side, 'right', 'left-side tutor opens bubble to the right');
+  assert.ok(nearLeft.x >= 8 && nearLeft.x + bSize.w <= 960 - 308 + 1e-6);
+
+  const mobBubble = computeBubblePlacement({ x: 320, y: 710 }, { w: 230, h: 90 }, { x: 160, y: 380 }, 390, 844, { compact: true });
+  assert.ok(mobBubble.x >= 8 && mobBubble.x + 230 <= 390 - 8 + 1e-6, `mobile bubble clipped: x=${mobBubble.x}`);
+});
+
+// MAT-063: V2.9 TutorController free-drag pinning, unpinToAuto, and Preference 1 resetScene restore
+defineTest('MAT-063', 'TutorController supports drag pinning, unpinToAuto, and auto-restores on station switch (Pref 1)', () => {
+  const ctrl = new TutorController();
+  ctrl.pos = { x: 54, y: 380 };
+  ctrl.lastW = 960;
+  ctrl.lastH = 520;
+
+  ctrl.beginDrag(54, 344);
+  assert.equal(ctrl.mode, 'pinned');
+  assert.equal(ctrl.dragging, true);
+  ctrl.moveDrag(520, 260, 960, 520, { compact: false, showInfo: true });
+  assert.equal(ctrl.mode, 'pinned');
+  assert.ok(ctrl.pos.x > 450 && ctrl.pinnedNorm && ctrl.pinnedNorm.nx > 0.45);
+  ctrl.endDrag();
+  assert.equal(ctrl.dragging, false);
+  assert.equal(ctrl.lastMotionType, 'land');
+
+  ctrl.unpinToAuto('hop');
+  assert.equal(ctrl.mode, 'auto');
+  assert.equal(ctrl.pinnedNorm, null);
+  assert.equal(ctrl.queuedStage, 'hop');
+
+  // Re-pin then switch station -> Preference 1 auto-restores smart staging with fly-in
+  ctrl.setManualPosition(600, 300, 960, 520, { compact: false, showInfo: true });
+  assert.equal(ctrl.mode, 'pinned');
+  ctrl.resetScene({ autoFlyIn: true });
+  assert.equal(ctrl.mode, 'auto');
+  assert.equal(ctrl.pinnedNorm, null);
+  assert.equal(ctrl.queuedStage, 'fly-in');
+  assert.equal(ctrl.sceneJustEntered, true);
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1541,4 +1667,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 58 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 63 ? 0 : 1);
