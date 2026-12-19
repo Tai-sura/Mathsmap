@@ -47,14 +47,32 @@ export function initApp() {
   const telemetryBarEl = $('mobile-telemetry');
   const telemetryToggleBtn = $('btn-telemetry-toggle');
   const voiceBtn = $('btn-voice');
+  const appEl = $('app');
 
   const stack = new SessionStateStack();
   const audioEngine = new TourAudioEngine();
   const tutor = new TutorController();
 
+  const UI_ICONS = {
+    tour: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
+    quiz: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>',
+    hint: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>',
+  };
+  function setBtnIconLabel(btn, iconName, text) {
+    if (!btn) return;
+    const svg = UI_ICONS[iconName] || '';
+    btn.innerHTML = `${svg}<span class="btn-lbl"></span>`;
+    const lbl = btn.querySelector('.btn-lbl');
+    if (lbl) lbl.textContent = text;
+  }
+
   let VW = 0;
   let VH = 0;
   let DPR = 1;
+  let _modalOpenerEl = null;
+  let _rafId = null;
+  let _resizeRaf = null;
+  let _booted = false;
 
   const E = {
     lang: 'zh',
@@ -93,6 +111,7 @@ export function initApp() {
     _scrubbing: false,
     _explicitBeatQuiz: false,
     _useBeatSubtitle: false,
+    _audioBlocked: false,
     mobileDrawerOpen: false,
     glossaryFilter: 'all',
     quizFilter: 'all',
@@ -123,6 +142,49 @@ export function initApp() {
     return (UI_TEXT[E.lang] && UI_TEXT[E.lang][key]) || UI_TEXT.zh[key] || key;
   }
 
+  function matchesViewFilter(sc, filter = E.viewFilter) {
+    if (!sc) return false;
+    if (filter === 'all') return true;
+    if (sc.level === 'ALL') return true;
+    return sc.level === filter;
+  }
+
+  function findNextMatchingScene(fromIdx, delta = 1) {
+    const step = delta >= 0 ? 1 : -1;
+    for (let idx = fromIdx + step; idx >= 0 && idx < SCENES.length; idx += step) {
+      if (matchesViewFilter(SCENES[idx])) return idx;
+    }
+    return -1;
+  }
+
+  function syncInternalUrl() {
+    if (!_booted || !window.history || typeof window.history.replaceState !== 'function') return;
+    try {
+      const q = new URLSearchParams(window.location.search || '');
+      q.set('s', String(E.sceneIdx));
+      q.set('lang', E.lang === 'en' ? 'en' : 'zh-HK');
+      if (E.viewFilter === 'F' || E.viewFilter === 'NF') q.set('view', E.viewFilter);
+      else q.delete('view');
+      const nextSearch = q.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash || ''}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch (_) { /* ignore security restrictions */ }
+  }
+
+  function getTourBeatWeights(sc) {
+    const beats = (sc && Array.isArray(sc.beats)) ? sc.beats : [];
+    if (!beats.length) return [1];
+    return beats.map((b) => Math.max(0.5, Number(b && b.dur) || 3));
+  }
+
+  function beatStartFrac(sc, j) {
+    const ws = getTourBeatWeights(sc);
+    const total = ws.reduce((acc, v) => acc + v, 0) || 1;
+    let sum = 0;
+    for (let i = 0; i < Math.min(j, ws.length); i++) sum += ws[i];
+    return Math.max(0, Math.min(1, sum / total));
+  }
+
   function showErr(err) {
     const msg = (err && (err.stack || err.message)) || String(err);
     if (errEl) {
@@ -139,6 +201,14 @@ export function initApp() {
   }
   window.addEventListener('error', (ev) => showErr(ev.error || ev.message));
 
+  function updateTelemetryToggleLabel() {
+    if (!telemetryToggleBtn) return;
+    const compact = window.innerWidth < 860;
+    telemetryToggleBtn.textContent = compact
+      ? (E.mobileDrawerOpen ? tUi('mobileDrawerChipClose') : tUi('mobileDrawerChip'))
+      : (E.mobileDrawerOpen ? tUi('mobileDrawerClose') : tUi('mobileDrawerOpen'));
+  }
+
   function resize() {
     const r = stageEl.getBoundingClientRect();
     VW = Math.max(260, Math.round(r.width));
@@ -151,6 +221,7 @@ export function initApp() {
       canvas.height = ch;
       if (E.sc && E.st) draw();
     }
+    updateTelemetryToggleLabel();
   }
 
   function clone(o) {
@@ -238,6 +309,7 @@ export function initApp() {
     if (!E.voiceOn || !E.sc || E.teacherMode) return;
     if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || notesModal.classList.contains('open')) return;
     const trackGroup = E.lang === 'en' ? 'tour_en' : 'tour_zh';
+    const expectedScene = E.sceneIdx;
     audioEngine.playChannel({
       channel: 'tour',
       trackGroup,
@@ -245,6 +317,30 @@ export function initApp() {
       lang: E.lang,
       fallbackText: E.subFull || (E.sc.title && (E.sc.title[E.lang] || E.sc.title.zh)) || '',
       rate: E.speed,
+      onEnded: () => {
+        if (!E.tourMode || !E.playing || E.waiting || E.sceneIdx !== expectedScene) return;
+        const nextIdx = findNextMatchingScene(E.sceneIdx, 1);
+        if (nextIdx >= 0) {
+          upgradeMastery(E.mastery, E.sc.id, 'understood');
+          saveProgress(E.mastery, E.quizAnswers);
+          renderLabDock();
+          E.sceneGap = 0.55;
+        } else {
+          upgradeMastery(E.mastery, E.sc.id, 'understood');
+          saveProgress(E.mastery, E.quizAnswers);
+          renderLabDock();
+          E.finished = true;
+          E.playing = false;
+          E.waiting = false;
+          buildControls(true);
+          updatePlayBtn();
+        }
+      },
+      onAutoplayBlocked: () => {
+        if (!E.tourMode || !E.voiceOn) return;
+        E._audioBlocked = true;
+        setFeedback(tUi('audioBlockedTap'), 'audio-tap');
+      },
     });
   }
 
@@ -269,9 +365,17 @@ export function initApp() {
 
   function setFeedback(msg, kind) {
     if (!fbEl) return;
+    if (kind !== 'audio-tap') E._audioBlocked = false;
     fbEl.textContent = msg || '';
     fbEl.className = 'feedback ' + (kind || '');
     fbEl.style.display = msg ? 'block' : 'none';
+    if (kind === 'audio-tap') {
+      fbEl.setAttribute('role', 'button');
+      fbEl.setAttribute('tabindex', '0');
+    } else {
+      fbEl.setAttribute('role', 'status');
+      fbEl.removeAttribute('tabindex');
+    }
   }
   function clearFeedback() {
     setFeedback('');
@@ -298,13 +402,15 @@ export function initApp() {
       });
     }
     if (tourBtn) {
-      tourBtn.textContent = E.tourMode ? tUi('tourBtnOn') : tUi('tourBtnOff');
+      setBtnIconLabel(tourBtn, 'tour', E.tourMode ? tUi('tourBtnOn') : tUi('tourBtnOff'));
       tourBtn.classList.toggle('on', E.tourMode);
       tourBtn.setAttribute('aria-pressed', E.tourMode ? 'true' : 'false');
     }
     if (tourExitBtn) tourExitBtn.textContent = tUi('tourExitBtn');
     const tourBadgeEl = $('tour-badge');
-    if (tourBadgeEl) tourBadgeEl.textContent = E.lang === 'en' ? '🎧 Voice Guided Tour' : '🎧 語音導覽';
+    if (tourBadgeEl) {
+      setBtnIconLabel(tourBadgeEl, 'tour', E.lang === 'en' ? 'Voice Guided Tour' : '語音導覽');
+    }
     if (voiceBtn) {
       voiceBtn.textContent = E.voiceOn ? tUi('voiceOn') : tUi('voiceOff');
       voiceBtn.classList.toggle('on', E.voiceOn);
@@ -330,7 +436,7 @@ export function initApp() {
     const notesBtnEl = $('btn-notes');
     if (notesBtnEl) notesBtnEl.textContent = tUi('notesBtn');
     $('btn-glossary').textContent = tUi('glossaryBtn');
-    $('btn-quiz').textContent = tUi('quizBtn');
+    setBtnIconLabel($('btn-quiz'), 'quiz', tUi('quizBtn'));
     if (speedBtn) {
       speedBtn.textContent = `${E.speed}×`;
       speedBtn.title = tUi('speedLabel');
@@ -361,9 +467,7 @@ export function initApp() {
     if (resetProgBtn) resetProgBtn.textContent = tUi('resetProgressBtn');
     const footEl = $('footer-text');
     if (footEl) footEl.textContent = tUi('footerText');
-    if (telemetryToggleBtn) {
-      telemetryToggleBtn.textContent = E.mobileDrawerOpen ? tUi('mobileDrawerClose') : tUi('mobileDrawerOpen');
-    }
+    updateTelemetryToggleLabel();
   }
 
   function applySets(set, beat) {
@@ -410,7 +514,7 @@ export function initApp() {
     syncCanvasA11y({ immediate: true });
   }
 
-  function startScene(i, { resetMastery = false } = {}) {
+  function startScene(i, { resetMastery = false, syncUrl = true } = {}) {
     clearErr();
     i = Math.max(0, Math.min(SCENES.length - 1, i));
     audioEngine.stop();
@@ -451,6 +555,12 @@ export function initApp() {
     syncLoopUI();
     syncCanvasA11y({ immediate: true });
     updatePlayBtn();
+    if (syncUrl) syncInternalUrl();
+  }
+
+  function stepScene(delta) {
+    const nextIdx = findNextMatchingScene(E.sceneIdx, delta);
+    if (nextIdx >= 0) startScene(nextIdx);
   }
 
   function jumpToBeat(j) {
@@ -470,6 +580,9 @@ export function initApp() {
       for (let k = 0; k < j; k++) applySets(E.sc.beats[k].set || {}, null);
       E.snapshots[j] = clone(E.st);
       enterBeat(j);
+    }
+    if (E.tourMode && E.voiceOn && audioEngine.activeChannel === 'tour') {
+      audioEngine.seekToFraction(beatStartFrac(E.sc, j));
     }
     renderLabDock();
     clearFeedback();
@@ -495,7 +608,8 @@ export function initApp() {
     upgradeMastery(E.mastery, sc.id, 'understood');
     saveProgress(E.mastery, E.quizAnswers);
     renderLabDock();
-    if (E.sceneIdx < SCENES.length - 1) {
+    const nextIdx = findNextMatchingScene(E.sceneIdx, 1);
+    if (nextIdx >= 0) {
       E.sceneGap = 0.7;
     } else {
       E.finished = true;
@@ -548,7 +662,18 @@ export function initApp() {
       if (E.sceneGap > 0) {
         if (E.playing) {
           E.sceneGap -= rawDt * sp;
-          if (E.sceneGap <= 0) startScene(E.sceneIdx + 1);
+          if (E.sceneGap <= 0) {
+            const nextIdx = findNextMatchingScene(E.sceneIdx, 1);
+            if (nextIdx >= 0) startScene(nextIdx);
+            else {
+              E.finished = true;
+              E.playing = false;
+              E.waiting = false;
+              audioEngine.stop();
+              buildControls(true);
+              updatePlayBtn();
+            }
+          }
         }
         return;
       }
@@ -567,6 +692,28 @@ export function initApp() {
         return;
       }
       if (E.teacherMode) return;
+      if (E.tourMode && E.voiceOn && audioEngine.activeChannel === 'tour') {
+        const sync = audioEngine.getTourSyncSnapshot();
+        if (sync.loading) return;
+        if (sync.active && !E.durOverride) {
+          const beats = E.sc.beats || [];
+          let targetBeat = 0;
+          for (let j = 1; j < beats.length; j++) {
+            if (sync.frac >= beatStartFrac(E.sc, j)) targetBeat = j;
+          }
+          if (targetBeat !== E.beatIdx && targetBeat < beats.length) {
+            enterBeat(targetBeat);
+          } else {
+            const bStart = beatStartFrac(E.sc, E.beatIdx);
+            const bEnd = E.beatIdx < beats.length - 1 ? beatStartFrac(E.sc, E.beatIdx + 1) : 1;
+            const bSpan = Math.max(0.01, bEnd - bStart);
+            const bCur = beats[E.beatIdx];
+            const bDur = (bCur && bCur.dur) || 4;
+            E.t = Math.max(0, Math.min(bDur, ((sync.frac - bStart) / bSpan) * bDur));
+          }
+          return;
+        }
+      }
       const b = E.sc.beats[E.beatIdx];
       const dur = E.durOverride || (b && b.dur) || 4;
       E.t += rawDt * sp;
@@ -774,16 +921,24 @@ export function initApp() {
       SCENES.forEach((sc, i) => {
         const rankKey = E.mastery[sc.id] || 'unvisited';
         const isCurrent = i === E.sceneIdx;
-        const dimmed = (E.viewFilter === 'F' && sc.level === 'NF')
-          || (E.viewFilter === 'NF' && sc.level === 'F');
+        const allowed = matchesViewFilter(sc);
         const b = document.createElement('button');
         b.className = 'dock-pill pill-topic'
           + (isCurrent ? ' on' : '')
           + (MASTERY_RANK[rankKey] >= 3 ? ' done' : '')
-          + (dimmed ? ' dimmed' : '');
+          + (!allowed ? ' dimmed' : '');
         b.dataset.sceneIdx = String(i);
-        b.title = `${i + 1}. ${sc.short[E.lang]} (${mLabels[rankKey]})`;
-        b.onclick = () => startScene(i);
+        if (!allowed) {
+          b.disabled = true;
+          b.setAttribute('aria-disabled', 'true');
+          b.title = tUi('filteredDisabledTip');
+        } else {
+          b.title = `${i + 1}. ${sc.short[E.lang]} (${mLabels[rankKey]})`;
+        }
+        b.onclick = () => {
+          if (!matchesViewFilter(sc)) return;
+          startScene(i);
+        };
         const num = document.createElement('span');
         num.className = 'dock-num';
         num.textContent = String(i + 1);
@@ -811,6 +966,7 @@ export function initApp() {
         b.onclick = () => {
           if (!E.st) return;
           clearErr();
+          E.st.activePreset = null;
           m.apply(E.st);
           tutor.requestStage('auto');
           E._explicitBeatQuiz = false;
@@ -910,11 +1066,13 @@ export function initApp() {
   function stepBeat(d) {
     let j = E.beatIdx + d;
     if (j < 0) {
-      if (E.sceneIdx > 0) startScene(E.sceneIdx - 1);
+      const prevIdx = findNextMatchingScene(E.sceneIdx, -1);
+      if (prevIdx >= 0) startScene(prevIdx);
       return;
     }
     if (j >= E.sc.beats.length) {
-      if (E.sceneIdx < SCENES.length - 1) startScene(E.sceneIdx + 1);
+      const nextIdx = findNextMatchingScene(E.sceneIdx, 1);
+      if (nextIdx >= 0) startScene(nextIdx);
       else {
         E.waiting = false;
         E.playing = false;
@@ -935,6 +1093,7 @@ export function initApp() {
     const clean = nextLang === 'en' ? 'en' : 'zh';
     if (E.lang === clean) return;
     E.lang = clean;
+    saveProgress(E.mastery, E.quizAnswers, { lang: E.lang });
     syncHtmlLang();
     // Preserve exact E.sceneIdx, E.beatIdx, E.loopFrac, and E.st!
     updateChrome();
@@ -951,6 +1110,7 @@ export function initApp() {
     if (glossaryModal.classList.contains('open')) renderGlossaryModal();
     if (quizModal.classList.contains('open')) renderQuizModal();
     if (notesModal.classList.contains('open')) renderNotesModal();
+    syncInternalUrl();
   }
 
   function toggleTheatre(force) {
@@ -1055,8 +1215,13 @@ export function initApp() {
   function setViewFilter(next) {
     const allowed = ['all', 'F', 'NF'];
     E.viewFilter = allowed.includes(next) ? next : 'all';
+    if (E.sc && !matchesViewFilter(E.sc)) {
+      const firstIdx = SCENES.findIndex((sc) => matchesViewFilter(sc));
+      if (firstIdx >= 0) startScene(firstIdx, { syncUrl: false });
+    }
     syncHtmlLang();
     renderLabDock();
+    syncInternalUrl();
   }
 
   function toggleInfo(force) {
@@ -1143,10 +1308,62 @@ export function initApp() {
     draw();
   }
 
-  /* ---------- Modals (Quiz + Glossary + Notes) with SessionStateStack ---------- */
+  /* ---------- Modals (Quiz + Glossary + Notes) with SessionStateStack & Focus Trap ---------- */
   const quizModal = $('quiz-modal');
   const glossaryModal = $('glossary-modal');
   const notesModal = $('notes-modal');
+
+  function getActiveModal() {
+    if (quizModal && quizModal.classList.contains('open')) return quizModal;
+    if (glossaryModal && glossaryModal.classList.contains('open')) return glossaryModal;
+    if (notesModal && notesModal.classList.contains('open')) return notesModal;
+    return null;
+  }
+
+  function getFocusable(modalEl) {
+    if (!modalEl) return [];
+    const selector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(modalEl.querySelectorAll(selector)).filter((el) => el.offsetParent !== null);
+  }
+
+  function ensureFocusInModal(modalEl) {
+    if (!modalEl || !modalEl.classList.contains('open')) return;
+    if (modalEl.contains(document.activeElement)) return;
+    const card = modalEl.querySelector('.modal-card');
+    const items = getFocusable(modalEl);
+    if (items.length > 0) items[0].focus({ preventScroll: true });
+    else if (card) card.focus({ preventScroll: true });
+  }
+
+  function activateModalFocus(modalEl) {
+    if (!_modalOpenerEl && document.activeElement && document.activeElement !== document.body && (!modalEl || !modalEl.contains(document.activeElement))) {
+      _modalOpenerEl = document.activeElement;
+    }
+    if (appEl) {
+      appEl.inert = true;
+      appEl.setAttribute('aria-hidden', 'true');
+    }
+    const items = getFocusable(modalEl);
+    const card = modalEl && modalEl.querySelector('.modal-card');
+    if (items.length > 0) items[0].focus({ preventScroll: true });
+    else if (card) card.focus({ preventScroll: true });
+  }
+
+  function releaseModalFocus() {
+    const nextOpen = getActiveModal();
+    if (nextOpen) {
+      ensureFocusInModal(nextOpen);
+      return;
+    }
+    if (appEl) {
+      appEl.inert = false;
+      appEl.removeAttribute('aria-hidden');
+    }
+    if (_modalOpenerEl && _modalOpenerEl.isConnected && typeof _modalOpenerEl.focus === 'function') {
+      try { _modalOpenerEl.focus({ preventScroll: true }); } catch (_) {}
+    }
+    _modalOpenerEl = null;
+  }
 
   function locusModeToTypeNo(mode) {
     if (mode === 'circle' || mode === 'diameter') return 1;
@@ -1178,6 +1395,7 @@ export function initApp() {
     renderNotesModal();
     notesModal.classList.add('open');
     notesModal.setAttribute('aria-hidden', 'false');
+    activateModalFocus(notesModal);
   }
 
   function closeNotesModal() {
@@ -1189,6 +1407,7 @@ export function initApp() {
       E.playing = snap.playing;
       updatePlayBtn();
     }
+    releaseModalFocus();
   }
 
   function renderNotesModal() {
@@ -1347,6 +1566,7 @@ export function initApp() {
 
     sideGrid.append(exCard, trCard);
     body.append(sideGrid);
+    ensureFocusInModal(notesModal);
   }
 
   function openQuizModal() {
@@ -1365,6 +1585,7 @@ export function initApp() {
     renderQuizModal();
     quizModal.classList.add('open');
     quizModal.setAttribute('aria-hidden', 'false');
+    activateModalFocus(quizModal);
   }
 
   function closeQuizModal({ restore = true } = {}) {
@@ -1387,6 +1608,7 @@ export function initApp() {
       buildControls(E.tourMode && E.finished);
       updatePlayBtn();
     }
+    releaseModalFocus();
   }
 
   function retryWrongQuiz() {
@@ -1480,7 +1702,7 @@ export function initApp() {
       hintBtn.className = 'btn' + (hintOpen ? ' on' : '');
       hintBtn.dataset.lqAct = 'hint';
       hintBtn.style.setProperty('--bc', 'var(--amber)');
-      hintBtn.textContent = hintOpen ? tUi('quizHintHideBtn') : tUi('quizHintBtn');
+      setBtnIconLabel(hintBtn, 'hint', hintOpen ? tUi('quizHintHideBtn') : tUi('quizHintBtn'));
       hintBtn.onclick = () => {
         E.longHintOpen[idx] = !E.longHintOpen[idx];
         renderQuizModal();
@@ -1607,6 +1829,7 @@ export function initApp() {
 
     if (E.quizTab === 'long') {
       renderLongQuestionsTab(container, lang);
+      ensureFocusInModal(quizModal);
       return;
     }
 
@@ -1710,6 +1933,7 @@ export function initApp() {
           stList.append(row);
         });
       container.append(grid, stList);
+      ensureFocusInModal(quizModal);
       return;
     }
 
@@ -1725,10 +1949,12 @@ export function initApp() {
       empty.className = 'q-empty-msg';
       empty.textContent = E.quizFilter === 'wrong' ? tUi('quizNoWrong') : tUi('quizNoTodo');
       const backAll = document.createElement('button');
+      backAll.id = 'btn-quiz-back-all';
       backAll.className = 'btn';
-      backAll.textContent = `${tUi('quizFilterAll')} (${QUIZ_BANK.length})`;
+      backAll.textContent = tUi('quizBackAllBtn');
       backAll.onclick = () => { E.quizStickyIdx = null; E.quizFilter = 'all'; renderQuizModal(); };
       container.append(empty, backAll);
+      ensureFocusInModal(quizModal);
       return;
     }
 
@@ -1799,7 +2025,7 @@ export function initApp() {
       hintBtn.id = 'btn-quiz-hint';
       hintBtn.className = 'btn' + (E.quizHintOpen[E.quizIndex] ? ' on' : '');
       hintBtn.style.setProperty('--bc', 'var(--amber)');
-      hintBtn.textContent = E.quizHintOpen[E.quizIndex] ? tUi('quizHintHideBtn') : tUi('quizHintBtn');
+      setBtnIconLabel(hintBtn, 'hint', E.quizHintOpen[E.quizIndex] ? tUi('quizHintHideBtn') : tUi('quizHintBtn'));
       hintBtn.onclick = () => {
         E.quizHintOpen[E.quizIndex] = !E.quizHintOpen[E.quizIndex];
         renderQuizModal();
@@ -1952,6 +2178,7 @@ export function initApp() {
     if (hintBox) container.append(hintBox);
     if (expBox) container.append(expBox);
     container.append(navRow);
+    ensureFocusInModal(quizModal);
   }
 
   function openGlossaryModal() {
@@ -1964,6 +2191,7 @@ export function initApp() {
     glossaryModal.classList.add('open');
     glossaryModal.setAttribute('aria-hidden', 'false');
     renderGlossaryModal();
+    activateModalFocus(glossaryModal);
   }
 
   function closeGlossaryModal() {
@@ -1975,6 +2203,7 @@ export function initApp() {
       E.playing = snap.playing;
       updatePlayBtn();
     }
+    releaseModalFocus();
   }
 
   function renderGlossaryModal() {
@@ -2174,6 +2403,7 @@ export function initApp() {
     body.append(gGrid, qRefWrap, pTitle, filterRow, pList);
     if (glossaryModal.classList.contains('open')) {
       E._stopMiniLoop = startMiniLocusLoop(qRefWrap);
+      ensureFocusInModal(glossaryModal);
     }
   }
 
@@ -2385,6 +2615,10 @@ export function initApp() {
   }
 
   function frame(now) {
+    if (document.hidden) {
+      _rafId = null;
+      return;
+    }
     const { rawDt, dt } = audioEngine.stepClocks(now, { playing: true, speed: E.speed });
     try {
       update(rawDt, dt);
@@ -2392,7 +2626,7 @@ export function initApp() {
       showErr(err);
     }
     draw();
-    requestAnimationFrame(frame);
+    _rafId = requestAnimationFrame(frame);
   }
 
   function setSpeed(next) {
@@ -2447,10 +2681,28 @@ export function initApp() {
       setSpeed(order[(idx + 1) % order.length]);
     });
   }
-  $('btn-prev-scene').addEventListener('click', () => startScene(E.sceneIdx - 1));
-  $('btn-next-scene').addEventListener('click', () => startScene(E.sceneIdx + 1));
+  $('btn-prev-scene').addEventListener('click', () => stepScene(-1));
+  $('btn-next-scene').addEventListener('click', () => stepScene(1));
   if ($('btn-prev-beat')) $('btn-prev-beat').addEventListener('click', () => stepBeat(-1));
   if ($('btn-next-beat')) $('btn-next-beat').addEventListener('click', () => stepBeat(1));
+  if (fbEl) {
+    const tryResumeAudio = () => {
+      if (!E._audioBlocked) return;
+      audioEngine.resume().then((res) => {
+        if (res && res.mode === 'audio') {
+          E._audioBlocked = false;
+          clearFeedback();
+        }
+      });
+    };
+    fbEl.addEventListener('click', tryResumeAudio);
+    fbEl.addEventListener('keydown', (e) => {
+      if (E._audioBlocked && (e.code === 'Enter' || e.code === 'Space')) {
+        e.preventDefault();
+        tryResumeAudio();
+      }
+    });
+  }
   $('btn-replay').addEventListener('click', () => {
     if (E.tourMode) {
       startScene(E.sceneIdx);
@@ -2515,6 +2767,31 @@ export function initApp() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') {
+      const activeModal = getActiveModal();
+      if (activeModal) {
+        const items = getFocusable(activeModal);
+        const card = activeModal.querySelector('.modal-card');
+        if (!items.length) {
+          e.preventDefault();
+          if (card) card.focus({ preventScroll: true });
+          return;
+        }
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (!activeModal.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus({ preventScroll: true });
+        } else if (e.shiftKey && (document.activeElement === first || document.activeElement === card)) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+        return;
+      }
+    }
     if (e.code === 'Escape') {
       if (quizModal.classList.contains('open')) { closeQuizModal({ restore: true }); return; }
       if (glossaryModal.classList.contains('open')) { closeGlossaryModal(); return; }
@@ -2565,14 +2842,32 @@ export function initApp() {
     else if (e.code === 'KeyR') startScene(E.sceneIdx);
     else if (/^Digit[0-9]$/.test(e.code)) {
       const idx = Number(e.code.slice(5));
-      if (idx >= 0 && idx < SCENES.length) startScene(idx);
+      if (idx >= 0 && idx < SCENES.length && matchesViewFilter(SCENES[idx])) startScene(idx);
     }
   });
 
   /* ---------- Bootstrap + Saved Progress + Whitelisted Deep Link ---------- */
   resize();
-  if (window.ResizeObserver) new ResizeObserver(resize).observe(stageEl);
-  window.addEventListener('resize', resize);
+  const scheduleResize = () => {
+    if (_resizeRaf) return;
+    _resizeRaf = requestAnimationFrame(() => {
+      _resizeRaf = null;
+      resize();
+    });
+  };
+  if (window.ResizeObserver) new ResizeObserver(scheduleResize).observe(stageEl);
+  window.addEventListener('resize', scheduleResize);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (_rafId) {
+        cancelAnimationFrame(_rafId);
+        _rafId = null;
+      }
+    } else {
+      audioEngine.resetMonotonicClock(performance.now());
+      if (!_rafId) _rafId = requestAnimationFrame(frame);
+    }
+  });
   audioEngine.loadManifest('./audio/manifest.json');
 
   const saved = loadProgress(SCENES.map((s) => s.id), QUIZ_BANK.length);
@@ -2582,11 +2877,15 @@ export function initApp() {
   }
 
   const link = parseDeepLink(location.search, location.hash, SCENES.length);
-  if (link.lang) E.lang = link.lang;
+  E.lang = link.lang || (saved && saved.lang) || 'zh';
   if (link.view) E.viewFilter = link.view;
   if (typeof link.info === 'boolean') E.showInfo = link.info;
   syncHtmlLang();
-  startScene(link.sceneIdx != null ? link.sceneIdx : 0);
+  startScene(link.sceneIdx != null ? link.sceneIdx : 0, { syncUrl: false });
+  if (E.sc && !matchesViewFilter(E.sc)) {
+    const firstMatch = SCENES.findIndex((sc) => matchesViewFilter(sc));
+    if (firstMatch >= 0) startScene(firstMatch, { syncUrl: false });
+  }
   if (link.tour) toggleTour(true);
   if (link.beatIdx != null && (link.tour || link.beatIdx > 0)) jumpToBeat(link.beatIdx);
   let appliedDeepLink = false;
@@ -2669,6 +2968,7 @@ export function initApp() {
   }
 
   applyHashNavigation({ closeModals: false, force: false });
+  _booted = true;
   window.addEventListener('hashchange', () => applyHashNavigation({ closeModals: true, force: true }));
 
   /* ---------- Public Observation API ---------- */
@@ -2833,26 +3133,28 @@ export function initApp() {
   };
 
   window.__sim = simApi;
-  window.__film = {
-    E,
-    api,
-    startScene,
-    jumpToBeat,
-    checkGoal,
-    stepBeat,
-    toggleTour,
-    setViewFilter,
-    toggleInfo,
-    setLoopFrac,
-    play() { E.playing = true; if (E.tourMode && E.voiceOn) playStationVoice(); updatePlayBtn(); },
-    pause() { E.playing = false; audioEngine.pause(); updatePlayBtn(); },
-    tick(dt) { update(dt || 0.05, dt || 0.05); },
-    draw() { draw(); },
-    scenes: SCENES,
-  };
+  if (new URLSearchParams(window.location.search).get('debug') === '1') {
+    window.__film = {
+      E,
+      api,
+      startScene,
+      jumpToBeat,
+      checkGoal,
+      stepBeat,
+      toggleTour,
+      setViewFilter,
+      toggleInfo,
+      setLoopFrac,
+      play() { E.playing = true; if (E.tourMode && E.voiceOn) playStationVoice(); updatePlayBtn(); },
+      pause() { E.playing = false; audioEngine.pause(); updatePlayBtn(); },
+      tick(dt) { update(dt || 0.05, dt || 0.05); },
+      draw() { draw(); },
+      scenes: SCENES,
+    };
+  }
   window.__ready = true;
 
   audioEngine.resetMonotonicClock(performance.now());
   draw();
-  requestAnimationFrame(frame);
+  _rafId = requestAnimationFrame(frame);
 }

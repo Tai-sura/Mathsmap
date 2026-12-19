@@ -138,6 +138,7 @@ const ENUM_ALLOWLIST = {
 const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection', 'showPerp', 'showFullLocus', 'show2019Bisector'];
 
 export const STORAGE_KEY = 'uniplus_point_journey_v2_progress';
+export const STORAGE_SCHEMA_VERSION = 3;
 
 export function loadProgress(sceneIds = [], quizLen = 24) {
   try {
@@ -146,6 +147,9 @@ export function loadProgress(sceneIds = [], quizLen = 24) {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+
+    const version = Number.isInteger(parsed.version) ? parsed.version : 2;
+    const lang = parsed.lang === 'en' ? 'en' : (parsed.lang === 'zh' ? 'zh' : null);
 
     const mastery = {};
     const validIds = new Set(sceneIds);
@@ -167,13 +171,13 @@ export function loadProgress(sceneIds = [], quizLen = 24) {
         if (a === 0 || a === 1 || a === 2 || a === 3) quizAnswers[i] = a;
       }
     }
-    return { mastery, quizAnswers };
+    return { version, lang, mastery, quizAnswers };
   } catch (_) {
     return null;
   }
 }
 
-export function saveProgress(mastery, quizAnswers) {
+export function saveProgress(mastery, quizAnswers, opts = {}) {
   try {
     if (typeof localStorage === 'undefined') return false;
     const safeMastery = {};
@@ -187,7 +191,16 @@ export function saveProgress(mastery, quizAnswers) {
     const safeAnswers = Array.isArray(quizAnswers)
       ? quizAnswers.map((v) => (v === 0 || v === 1 || v === 2 || v === 3 ? v : null))
       : [];
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ mastery: safeMastery, quizAnswers: safeAnswers }));
+    let safeLang = opts.lang === 'en' ? 'en' : (opts.lang === 'zh' ? 'zh' : null);
+    if (!safeLang) {
+      try {
+        const prev = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+        if (prev && (prev.lang === 'en' || prev.lang === 'zh')) safeLang = prev.lang;
+      } catch (_) {}
+    }
+    const payload = { version: STORAGE_SCHEMA_VERSION, mastery: safeMastery, quizAnswers: safeAnswers };
+    if (safeLang) payload.lang = safeLang;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     return true;
   } catch (_) {
     return false;

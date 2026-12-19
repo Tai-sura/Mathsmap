@@ -40,11 +40,20 @@ import {
   analyzeTriangleCentres,
   footOfPerpendicular,
   checkAspectEqual,
+  reduceLinearCoeffs,
 } from '../src/mathEngine.js';
 
 import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, ROUTES, UI_TEXT } from '../src/mathmapBridge.js';
 import { LONG_QUESTIONS, QUESTION_FIGURE_IDS, STATION_NOTES, renderQuestionFigure } from '../src/stationNotes.js';
-import { buildDeepLink, parseDeepLink } from '../src/stateManager.js';
+import {
+  STORAGE_KEY,
+  STORAGE_SCHEMA_VERSION,
+  buildDeepLink,
+  clearProgress,
+  loadProgress,
+  parseDeepLink,
+  saveProgress,
+} from '../src/stateManager.js';
 import {
   solveTwoBoneArm,
   gestureEnvelope,
@@ -1953,6 +1962,102 @@ defineTest('MAT-073', 'cleanZero export, static M.* import audit, exhaustive 10-
   assert.ok(t3.includes('a = 0'), `Expected S3 delta linear guard for a=0: ${t3}`);
 });
 
+// MAT-074: formatGeneralCircle handles k = 0 degenerate linear & negative leading coeffs cleanly
+defineTest('MAT-074', 'formatGeneralCircle k=0 degenerate linear & negative leading coeffs', () => {
+  const k0 = formatGeneralCircle(0, -4, -6, -4);
+  assert.ok(!k0.includes('x²') && !k0.includes('y²'), `k=0 must not emit x²/y²: ${k0}`);
+  assert.ok(k0.includes('4x') && k0.includes('6y') && k0.includes('4 = 0'), `Unexpected k=0 linear eq: ${k0}`);
+
+  const k0Const = formatGeneralCircle(0, 0, 0, 5);
+  assert.equal(k0Const, '5 = 0');
+  const k0Zero = formatGeneralCircle(0, 0, 0, 0);
+  assert.equal(k0Zero, '0 = 0');
+
+  const kNeg1 = formatGeneralCircle(-1, 2, -4, 1);
+  assert.ok(kNeg1.startsWith('−x² − y²'), `Expected −x² − y² prefix for k=-1: ${kNeg1}`);
+  const kNeg2 = formatGeneralCircle(-2, 4, 6, -8);
+  assert.ok(kNeg2.startsWith('−2x² − 2y²'), `Expected −2x² − 2y² prefix for k=-2: ${kNeg2}`);
+});
+
+// MAT-075: reduceLinearCoeffs & coincident reference line wholePlane guards in evaluateLocus
+defineTest('MAT-075', 'reduceLinearCoeffs, reduced locus equations & coincident wholePlane guards', () => {
+  const red = reduceLinearCoeffs(6, 4, -26);
+  assert.equal(red.A, 3);
+  assert.equal(red.B, 2);
+  assert.equal(red.C, -13);
+
+  const bis = evaluateLocus('bisector', { x: 3, y: 2 }, { A: { x: 0, y: 0 }, B: { x: 6, y: 4 } });
+  assert.equal(bis.valid, true);
+  assert.equal(bis.line.A, 3);
+  assert.equal(bis.line.B, 2);
+  assert.equal(bis.line.C, -13);
+
+  const mid = evaluateLocus('midline', { x: 0, y: 3 }, { L1: { A: 0, B: 1, C: 0 }, L2: { A: 0, B: 1, C: -6 } });
+  assert.equal(mid.valid, true);
+  assert.equal(mid.line.B, 1);
+  assert.equal(mid.line.C, -3);
+
+  const ang = evaluateLocus('angle', { x: 3, y: 3 }, { L1: { A: 3, B: -4, C: 0 }, L2: { A: 4, B: 3, C: 0 } });
+  assert.equal(ang.valid, true);
+  assert.equal(ang.lines.length, 2);
+  assert.ok(Math.abs(ang.lines[0].A) === 7 || Math.abs(ang.lines[0].A) === 1, `Expected reduced angle bisector coeffs: ${JSON.stringify(ang.lines)}`);
+
+  const midCoin = evaluateLocus('midline', { x: 1, y: 2 }, { L1: { A: 0, B: 1, C: -4 }, L2: { A: 0, B: 2, C: -8 } });
+  assert.equal(midCoin.wholePlane, true);
+  assert.equal(midCoin.reason, 'coincident_reference_lines');
+
+  const angCoin = evaluateLocus('angle', { x: 1, y: 2 }, { L1: { A: 1, B: -1, C: 2 }, L2: { A: 2, B: -2, C: 4 } });
+  assert.equal(angCoin.wholePlane, true);
+  assert.equal(angCoin.reason, 'coincident_reference_lines');
+});
+
+// MAT-076: Storage schema v3 lang persistence & v2 backward compatibility
+defineTest('MAT-076', 'stateManager storage v3 lang persistence & v2 backward compatibility', () => {
+  assert.equal(STORAGE_SCHEMA_VERSION, 3);
+  const store = new Map();
+  const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); },
+      removeItem: (k) => { store.delete(k); },
+    },
+  });
+  try {
+    clearProgress();
+    assert.equal(loadProgress(['s0'], 24), null);
+
+    // Save v3 with lang: 'en'
+    assert.equal(saveProgress({ s0: 'visited' }, [1, null], { lang: 'en' }), true);
+    const loaded1 = loadProgress(['s0'], 2);
+    assert.equal(loaded1.version, 3);
+    assert.equal(loaded1.lang, 'en');
+    assert.equal(loaded1.mastery.s0, 'visited');
+    assert.equal(loaded1.quizAnswers[0], 1);
+
+    // Subsequent save omitting opts.lang preserves saved lang: 'en'
+    assert.equal(saveProgress({ s0: 'mastered' }, [1, 2]), true);
+    const loaded2 = loadProgress(['s0'], 2);
+    assert.equal(loaded2.version, 3);
+    assert.equal(loaded2.lang, 'en');
+    assert.equal(loaded2.mastery.s0, 'mastered');
+    assert.equal(loaded2.quizAnswers[1], 2);
+
+    // Backward-compat read of legacy v2 JSON without version/lang
+    store.set(STORAGE_KEY, JSON.stringify({ mastery: { s0: 'explored' }, quizAnswers: [3] }));
+    const loadedLegacy = loadProgress(['s0'], 2);
+    assert.equal(loadedLegacy.version, 2);
+    assert.equal(loadedLegacy.lang, null);
+    assert.equal(loadedLegacy.mastery.s0, 'explored');
+    assert.equal(loadedLegacy.quizAnswers[0], 3);
+    assert.equal(loadedLegacy.quizAnswers[1], null);
+  } finally {
+    if (prevDesc) Object.defineProperty(globalThis, 'localStorage', prevDesc);
+    else delete globalThis.localStorage;
+  }
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1967,4 +2072,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 73 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 76 ? 0 : 1);

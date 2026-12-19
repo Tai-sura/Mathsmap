@@ -98,7 +98,7 @@ def main():
                 page.on("pageerror", lambda e: page_errors.append(str(e)))
                 page.on("requestfailed", lambda r: failed_reqs.append(f"{r.url}: {r.failure}"))
 
-                page.goto(base_url, wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 assert_layout_clean(page, f"{browser_name}-1440x900")
                 if browser_name == "chromium":
@@ -626,7 +626,7 @@ def main():
 
                 # Continuous Loop on s0 without auto-switching stations or overwriting rateA slider
                 page.set_viewport_size({"width": 1440, "height": 900})
-                page.goto(base_url, wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.evaluate("""() => {
                     const sliders = Array.from(document.querySelectorAll('#controls label.slider'));
@@ -651,7 +651,7 @@ def main():
                 restored_st = page.evaluate("() => window.__sim.getState()")
                 assert restored_st["tourMode"] is False and restored_st["sceneIdx"] == 0 and restored_st["st"]["rateA"] == 140, f"Tour exit failed to restore Lab s0/rateA=140: {restored_st}"
 
-                # Perspective filter (F / NF / all) dims non-matching pills without shifting positions or losing parameters
+                # Perspective filter (F / NF / all) — Option 3A strict auto-jump + disabled pills
                 page.locator("#dock-pills-1 .dock-pill[data-scene-idx='1']").click()
                 page.evaluate("""() => {
                     const sliders = Array.from(document.querySelectorAll('#controls label.slider'));
@@ -661,12 +661,23 @@ def main():
                     inp.dispatchEvent(new Event('input', { bubbles: true }));
                 }""")
                 page.click("#btn-view-nf")
-                f_m = page.evaluate("() => ({ pills: document.querySelectorAll('#dock-pills-1 .dock-pill').length, dimmed: document.querySelectorAll('#dock-pills-1 .dock-pill.dimmed').length, st: window.__sim.getState() })")
-                assert f_m["pills"] == 10 and f_m["dimmed"] == 4 and f_m["st"]["sceneIdx"] == 1 and f_m["st"]["st"]["c1"] == 4, f"NF filter failed: {f_m}"
+                f_m = page.evaluate("""() => ({
+                    pills: document.querySelectorAll('#dock-pills-1 .dock-pill').length,
+                    dimmed: document.querySelectorAll('#dock-pills-1 .dock-pill.dimmed').length,
+                    disabled: document.querySelectorAll('#dock-pills-1 .dock-pill:disabled').length,
+                    st: window.__sim.getState()
+                })""")
+                assert f_m["pills"] == 10 and f_m["dimmed"] == 4 and f_m["disabled"] == 4 and f_m["st"]["sceneIdx"] == 4, f"NF strict filter failed: {f_m}"
                 page.click("#btn-view-f")
-                assert page.locator("#dock-pills-1 .dock-pill.dimmed").count() == 5, "F filter should dim 5 NF stations (s4..s8)"
+                f_f = page.evaluate("""() => ({
+                    dimmed: document.querySelectorAll('#dock-pills-1 .dock-pill.dimmed').length,
+                    disabled: document.querySelectorAll('#dock-pills-1 .dock-pill:disabled').length,
+                    sceneIdx: window.__sim.getState().sceneIdx
+                })""")
+                assert f_f["dimmed"] == 5 and f_f["disabled"] == 5 and f_f["sceneIdx"] == 0, f"F strict filter failed: {f_f}"
                 page.click("#btn-view-all")
                 assert page.locator("#dock-pills-1 .dock-pill.dimmed").count() == 0
+                assert page.locator("#dock-pills-1 .dock-pill:disabled").count() == 0
 
                 # Row 2 Info Box Layer Toggle
                 page.click("#btn-layer-info")
@@ -1340,6 +1351,187 @@ def main():
                 assert err_s3t["disp"] != "block" and err_s3t["txt"] == "", f"[{browser_name}] S3 Mode C tangent #err visible: {err_s3t}"
                 tele_s3t = " | ".join(x.get("t", "") for x in page.evaluate("() => window.__sim.getTelemetry()"))
                 assert "Δ = 0" in tele_s3t, f"[{browser_name}] S3 Mode C tangent Δ != 0: {tele_s3t}"
+
+                # 11l. V3.2 Audit & impeccable Craft Verification
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(100)
+                dbg_gate = page.evaluate("() => ({ hasSim: typeof window.__sim === 'object', hasFilm: window.__film !== undefined })")
+                assert dbg_gate["hasSim"] is True and dbg_gate["hasFilm"] is False, f"[{browser_name}] V3.2 __film must be hidden without ?debug=1: {dbg_gate}"
+
+                # P0 #2: preset -> mode clears activePreset & .pill-preset.on on S6 and S7
+                for si, pr_idx, mode_id in [(6, 1, "A"), (7, 0, "B")]:
+                    page.locator(f"#dock-pills-1 .dock-pill[data-scene-idx='{si}']").click()
+                    page.wait_for_timeout(80)
+                    page.locator("#dock-pills-3 .pill-preset").nth(pr_idx).click()
+                    page.wait_for_timeout(80)
+                    assert page.locator("#dock-pills-3 .pill-preset.on").count() == 1, f"[{browser_name}] V3.2 S{si} preset not highlighted"
+                    page.locator(f"#dock-pills-2 .pill-mode[data-mode-id='{mode_id}']").click()
+                    page.wait_for_timeout(80)
+                    p02 = page.evaluate("() => ({ ap: window.__sim.getState().st.activePreset, onCnt: document.querySelectorAll('#dock-pills-3 .pill-preset.on').length })")
+                    assert p02["ap"] is None and p02["onCnt"] == 0, f"[{browser_name}] V3.2 P0#2 stale preset on S{si}->{mode_id}: {p02}"
+
+                # P0 #3 (Option 3A): strict F/NF prev/next skipping
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='0']").click()
+                page.wait_for_timeout(60)
+                page.click("#btn-view-nf")
+                page.wait_for_timeout(60)
+                nf_seq = [page.evaluate("() => window.__sim.getState().sceneIdx")]
+                for _ in range(5):
+                    page.click("#btn-next-scene")
+                    page.wait_for_timeout(40)
+                    nf_seq.append(page.evaluate("() => window.__sim.getState().sceneIdx"))
+                assert nf_seq == [4, 5, 6, 7, 8, 9], f"[{browser_name}] V3.2 NF next sequence mismatch: {nf_seq}"
+                page.click("#btn-prev-scene")
+                page.wait_for_timeout(40)
+                assert page.evaluate("() => window.__sim.getState().sceneIdx") == 8, f"[{browser_name}] V3.2 NF prev failed"
+
+                page.click("#btn-view-f")
+                page.wait_for_timeout(60)
+                f_seq = [page.evaluate("() => window.__sim.getState().sceneIdx")]
+                for _ in range(4):
+                    page.click("#btn-next-scene")
+                    page.wait_for_timeout(40)
+                    f_seq.append(page.evaluate("() => window.__sim.getState().sceneIdx"))
+                assert f_seq == [0, 1, 2, 3, 9], f"[{browser_name}] V3.2 F next sequence mismatch: {f_seq}"
+                page.click("#btn-view-all")
+                page.wait_for_timeout(60)
+
+                # P1 Math: S7 k=0 degenerate linear equation (no x² + y²)
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.wait_for_timeout(80)
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='A']").click()
+                page.wait_for_timeout(80)
+                page.locator("#controls button.seg", has_text="k=0").click()
+                page.wait_for_timeout(80)
+                tele_k0_list = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t || '')")
+                tele_k0_eq = tele_k0_list[0] if tele_k0_list else ""
+                assert "x² + y²" not in tele_k0_eq and ("4x" in tele_k0_eq or "−4x" in tele_k0_eq), f"[{browser_name}] V3.2 S7 k=0 wrong equation: {tele_k0_list}"
+
+                # P1 #5: Modal Focus Trap (#quiz-modal 15 Tabs + #btn-quiz-back-all + opener restore; #notes-modal 5 Tabs)
+                page.evaluate("() => window.__sim.resetProgress()")
+                page.click("#btn-quiz")
+                page.wait_for_timeout(100)
+                inert_on = page.evaluate("() => ({ inert: Boolean(document.getElementById('app').inert), ah: document.getElementById('app').getAttribute('aria-hidden') })")
+                assert inert_on["inert"] is True and inert_on["ah"] == "true", f"[{browser_name}] V3.2 #app not inert during quiz modal: {inert_on}"
+                for ti in range(15):
+                    page.keyboard.press("Tab")
+                    in_modal = page.evaluate("() => document.getElementById('quiz-modal').contains(document.activeElement)")
+                    assert in_modal, f"[{browser_name}] V3.2 quiz focus escaped on Tab #{ti+1}"
+                page.locator("#quiz-modal [data-quiz-filter='wrong']").click()
+                page.wait_for_timeout(80)
+                assert page.locator("#btn-quiz-back-all").is_visible(), f"[{browser_name}] V3.2 #btn-quiz-back-all missing on empty mistakes"
+                page.click("#btn-quiz-back-all")
+                page.wait_for_timeout(80)
+                assert page.locator("#quiz-modal .q-dot").count() == 24, f"[{browser_name}] V3.2 #btn-quiz-back-all did not restore 24 Qs"
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(80)
+                after_esc = page.evaluate("() => ({ inert: Boolean(document.getElementById('app').inert), activeId: document.activeElement && document.activeElement.id })")
+                assert after_esc["inert"] is False and after_esc["activeId"] == "btn-quiz", f"[{browser_name}] V3.2 quiz Escape did not restore focus/inert: {after_esc}"
+
+                page.click("#btn-notes")
+                page.wait_for_timeout(80)
+                for ti in range(5):
+                    page.keyboard.press("Tab")
+                    assert page.evaluate("() => document.getElementById('notes-modal').contains(document.activeElement)"), f"[{browser_name}] V3.2 notes focus escaped on Tab #{ti+1}"
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(80)
+                assert page.evaluate("() => document.activeElement && document.activeElement.id") == "btn-notes", f"[{browser_name}] V3.2 notes Escape did not restore focus"
+
+                # P1 #7: Language persistence across reload + silent internal URL sync
+                page.click("#btn-lang")
+                page.wait_for_timeout(100)
+                assert "lang=en" in page.evaluate("() => location.search"), f"[{browser_name}] V3.2 URL did not sync lang=en"
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(100)
+                assert page.evaluate("() => document.documentElement.lang") == "en" and page.evaluate("() => window.__sim.getState().lang") == "en", f"[{browser_name}] V3.2 EN did not persist across reload"
+                page.click("#btn-lang")
+                page.wait_for_timeout(100)
+                assert "lang=zh-HK" in page.evaluate("() => location.search"), f"[{browser_name}] V3.2 URL did not sync lang=zh-HK"
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(100)
+                assert page.evaluate("() => document.documentElement.lang") == "zh-HK" and page.evaluate("() => window.__sim.getState().lang") == "zh", f"[{browser_name}] V3.2 zh-HK did not persist across reload"
+
+                # P1 #4/#6 + impeccable: Mobile 390x844 (zh & en) first-screen play bar & 44px touch targets
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.evaluate("() => { window.__sim.goTo(0, 0); window.scrollTo(0, 0); }")
+                page.wait_for_timeout(150)
+                mob_v32 = page.evaluate("""() => {
+                    const bar = document.getElementById('transport-bar').getBoundingClientRect();
+                    const chip = document.getElementById('btn-telemetry-toggle');
+                    const inUtil = Boolean(document.querySelector('.util-actions')?.contains(chip));
+                    const chipVis = Boolean(chip && chip.offsetParent !== null && chip.getBoundingClientRect().height >= 44);
+                    const sels = '.top-actions .btn, .seg-btn, .util-chip, .dock-pill, .pbtn';
+                    const small = Array.from(document.querySelectorAll(sels))
+                        .filter(el => el.offsetParent !== null && el.getBoundingClientRect().height < 43.5)
+                        .map(el => ({ id: el.id, txt: el.textContent.trim().slice(0, 20), h: el.getBoundingClientRect().height }));
+                    return { barBottom: bar.bottom, inUtil, chipVis, small };
+                }""")
+                assert mob_v32["barBottom"] <= 844, f"[{browser_name}] V3.2 390x844 play bar below fold: {mob_v32}"
+                assert mob_v32["inUtil"] and mob_v32["chipVis"], f"[{browser_name}] V3.2 #btn-telemetry-toggle missing from .util-actions: {mob_v32}"
+                assert len(mob_v32["small"]) == 0, f"[{browser_name}] V3.2 390x844 touch targets < 44px: {mob_v32['small']}"
+                assert_layout_clean(page, f"{browser_name}-v32-390-zh")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "48_mobile_390_v32_playbar_firstscreen.png"))
+
+                page.click("#btn-lang")
+                page.wait_for_timeout(120)
+                page.evaluate("() => window.scrollTo(0, 0)")
+                assert_layout_clean(page, f"{browser_name}-v32-390-en")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "49_mobile_390_v32_en.png"))
+                page.click("#btn-lang")
+                page.wait_for_timeout(100)
+
+                # Landscape 844x390: #btn-theatre clickable + stage & play bar visible inside 390px
+                page.set_viewport_size({"width": 844, "height": 390})
+                page.evaluate("() => window.scrollTo(0, 0)")
+                page.wait_for_timeout(150)
+                land_m = page.evaluate("""() => ({
+                    stageBot: document.getElementById('stage').getBoundingClientRect().bottom,
+                    barBot: document.getElementById('transport-bar').getBoundingClientRect().bottom,
+                    thVis: document.getElementById('btn-theatre').offsetParent !== null
+                })""")
+                assert land_m["thVis"] and land_m["stageBot"] <= 392 and land_m["barBot"] <= 390, f"[{browser_name}] V3.2 844x390 landscape bounds fail: {land_m}"
+                assert_layout_clean(page, f"{browser_name}-v32-844-land")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "50_landscape_844_v32_controls.png"))
+                page.click("#btn-theatre", timeout=5000)
+                page.wait_for_timeout(120)
+                land_th = check_theatre_metrics(page, browser_name, "v32-844-theatre")
+                assert land_th["clearRatio"] >= 0.68
+                page.click("#btn-theatre-exit")
+                page.wait_for_timeout(100)
+
+                # Desktop 1280x800 & 1180x740 folds & console order in zh and en + S6 clean directrix shot
+                for dw, dh in [(1280, 800), (1180, 740)]:
+                    page.set_viewport_size({"width": dw, "height": dh})
+                    for lng in ("zh", "en"):
+                        page.evaluate(f"() => window.__sim.setLanguage('{lng}')")
+                        page.evaluate("() => window.__sim.goTo(6, 0)")
+                        page.evaluate("() => window.__sim.applyPreset('s6-parabola')")
+                        page.wait_for_timeout(120)
+                        page.locator("#controls button[data-s6-subpreset='para-classic']").click()
+                        page.wait_for_timeout(120)
+                        df = page.evaluate("""() => {
+                            const st = document.getElementById('stage').getBoundingClientRect();
+                            const dk = document.getElementById('lab-dock').getBoundingClientRect();
+                            const ct = document.getElementById('controls').getBoundingClientRect();
+                            const tb = document.getElementById('transport-bar').getBoundingClientRect();
+                            const deck = document.getElementById('console-deck').getBoundingClientRect();
+                            return {
+                                orderOk: st.bottom <= dk.top + 2 && dk.bottom <= ct.top + 2 && ct.bottom <= tb.top + 2,
+                                deckBottom: deck.bottom,
+                                winH: window.innerHeight
+                            };
+                        }""")
+                        assert df["orderOk"] and df["deckBottom"] <= df["winH"] + 2, f"[{browser_name}] V3.2 desktop {dw}x{dh} ({lng}) fold/order fail: {df}"
+                        assert_layout_clean(page, f"{browser_name}-v32-{dw}x{dh}-{lng}")
+                        if browser_name == "chromium" and dw == 1280 and lng == "zh":
+                            page.screenshot(path=str(SHOTS_DIR / "51_desktop_v32_s6_clean_labels.png"))
+                page.evaluate("() => window.__sim.setLanguage('zh')")
 
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")

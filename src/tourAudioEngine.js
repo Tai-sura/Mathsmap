@@ -39,6 +39,7 @@ export class TourAudioEngine {
     this.loadNonce = 0;
     this.voiceEnabled = false;
     this.speaking = false;
+    this.autoplayBlocked = false;
   }
 
   async loadManifest(url = './audio/manifest.json') {
@@ -226,9 +227,11 @@ export class TourAudioEngine {
     try {
       this.audio.playbackRate = this.playbackRate;
       await this.audio.play();
+      this.autoplayBlocked = false;
       this.state = AUDIO_STATES.PLAYING;
       return { mode: 'audio' };
     } catch (_) {
+      this.autoplayBlocked = true;
       this.state = AUDIO_STATES.PAUSED;
       return { mode: 'paused' };
     }
@@ -237,6 +240,7 @@ export class TourAudioEngine {
   stop() {
     this.loadNonce++;
     this.waitFrozen = false;
+    this.autoplayBlocked = false;
     this.stopSpeech();
     this._pauseAudioElement();
     this.activeChannel = 'none';
@@ -247,7 +251,35 @@ export class TourAudioEngine {
     }
   }
 
-  async playChannel({ channel = 'tour', trackGroup, sceneIdx, lang = 'zh', fallbackText = '', rate = 1, onEnded } = {}) {
+  seekToFraction(frac) {
+    if (!this.audio || !Number.isFinite(this.audio.duration) || this.audio.duration <= 0) {
+      return false;
+    }
+    const clamped = Math.max(0, Math.min(1, Number(frac) || 0));
+    try {
+      this.audio.currentTime = clamped * this.audio.duration;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  getTourSyncSnapshot() {
+    const dur = this.audio && Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
+    const cur = this.audio && Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+    const isTour = this.activeChannel === 'tour';
+    const loading = Boolean(isTour && (this.state === AUDIO_STATES.LOADING || this.state === AUDIO_STATES.BUFFERING || this.waitFrozen));
+    const active = Boolean(isTour && this.audio && dur > 0.5 && !this.autoplayBlocked && !this.audio.ended);
+    return {
+      active,
+      loading,
+      currentTime: cur,
+      duration: dur,
+      frac: dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0,
+    };
+  }
+
+  async playChannel({ channel = 'tour', trackGroup, sceneIdx, lang = 'zh', fallbackText = '', rate = 1, onEnded, onAutoplayBlocked } = {}) {
     if (!this.voiceEnabled) return { mode: 'disabled' };
     this.stop();
     const entry = this.getTrackEntry(trackGroup, sceneIdx);
@@ -262,6 +294,7 @@ export class TourAudioEngine {
       trackId: entry.id,
       voiceId: entry.voiceId || null,
       onEnded,
+      onAutoplayBlocked,
     });
     if (res && res.mode === 'silent_fallback' && fallbackText && this.voiceEnabled && this.activeTrackId === entry.id) {
       this.speakFallback(fallbackText, { lang, rate: this.playbackRate });
@@ -282,6 +315,7 @@ export class TourAudioEngine {
     trackId = null,
     voiceId = null,
     onEnded,
+    onAutoplayBlocked,
   }) {
     if (!src) {
       this.tourAudioMeta = { stageIdx, lang, src: null };
@@ -290,6 +324,7 @@ export class TourAudioEngine {
       this.activeVoiceId = null;
       this.state = AUDIO_STATES.IDLE;
       this.waitFrozen = false;
+      this.autoplayBlocked = false;
       return { mode: 'silent' };
     }
 
@@ -319,6 +354,7 @@ export class TourAudioEngine {
       audio.onplaying = () => {
         if (this.audio !== audio) return;
         this.waitFrozen = false;
+        this.autoplayBlocked = false;
         this.state = AUDIO_STATES.PLAYING;
       };
       audio.onended = () => {
@@ -331,9 +367,16 @@ export class TourAudioEngine {
       this.state = AUDIO_STATES.PLAYING;
       try {
         await audio.play();
-        if (nonce === this.loadNonce) this.state = AUDIO_STATES.PLAYING;
+        if (nonce === this.loadNonce) {
+          this.autoplayBlocked = false;
+          this.state = AUDIO_STATES.PLAYING;
+        }
       } catch (_) {
-        if (nonce === this.loadNonce) this.state = AUDIO_STATES.PAUSED;
+        if (nonce === this.loadNonce) {
+          this.autoplayBlocked = true;
+          this.state = AUDIO_STATES.PAUSED;
+          if (typeof onAutoplayBlocked === 'function') onAutoplayBlocked();
+        }
       }
       return { mode: 'audio', reused: true, duration: audio.duration || null };
     }
@@ -343,6 +386,7 @@ export class TourAudioEngine {
     this._pauseAudioElement();
     this.loadNonce = nonce;
     this.waitFrozen = true;
+    this.autoplayBlocked = false;
     this.state = AUDIO_STATES.LOADING;
     this.tourAudioMeta = { stageIdx, lang, src };
     this.activeChannel = channel;
@@ -406,6 +450,7 @@ export class TourAudioEngine {
       audio.onplaying = () => {
         if (this.audio !== audio) return;
         this.waitFrozen = false;
+        this.autoplayBlocked = false;
         this.state = AUDIO_STATES.PLAYING;
       };
       audio.onended = () => {
@@ -420,9 +465,16 @@ export class TourAudioEngine {
       this.state = AUDIO_STATES.READY;
       try {
         await audio.play();
-        if (nonce === this.loadNonce) this.state = AUDIO_STATES.PLAYING;
+        if (nonce === this.loadNonce) {
+          this.autoplayBlocked = false;
+          this.state = AUDIO_STATES.PLAYING;
+        }
       } catch (_) {
-        if (nonce === this.loadNonce) this.state = AUDIO_STATES.PAUSED;
+        if (nonce === this.loadNonce) {
+          this.autoplayBlocked = true;
+          this.state = AUDIO_STATES.PAUSED;
+          if (typeof onAutoplayBlocked === 'function') onAutoplayBlocked();
+        }
       }
       return { mode: 'audio', duration: audio.duration || null };
     } catch (_) {
@@ -449,6 +501,7 @@ export class TourAudioEngine {
       src: this.tourAudioMeta.src,
       currentTime: this.audio && Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0,
       duration: this.audio && Number.isFinite(this.audio.duration) ? this.audio.duration : 0,
+      autoplayBlocked: this.autoplayBlocked,
       manifestLoaded: this.manifestLoaded,
       trackCount: this.manifestTracks.size,
       cachedCount: this.blobCache.size,

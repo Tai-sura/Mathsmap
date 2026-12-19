@@ -2557,7 +2557,8 @@ const S6 = {
       const fx = cfg.focus.x, fy = cfg.focus.y, dk = cfg.dirK;
       // Dashed vertical axis of symmetry x = fx
       p.seg(fx, p.y0, fx, p.y1, 'rgba(148,163,184,.36)', { dash: [5, 6], w: 1.3 });
-      p.generalLine(0, 1, -dk, 'rgba(34,211,238,.82)', { w: 2.2, label: `L: y = ${fmtN(dk)}`, labelX: isWideParabola ? 2.6 : -0.4 });
+      p.generalLine(0, 1, -dk, 'rgba(34,211,238,.82)', { w: 2.2 });
+      p.label(`L: y = ${fmtN(dk)}`, isWideParabola ? -1.4 : -2.6, dk, { dx: 4, dy: 14, size: 11.5, color: PAL.cyan, align: 'left' });
       p.dot(fx, fy, PAL.amber, 6.5, { label: `A(${fmtN(fx)},${fmtN(fy)})`, dx: P.x >= fx ? -9 : 9, dy: -12, align: P.x >= fx ? 'right' : 'left' });
       const lxHandle = isWideParabola ? Math.max(p.x0 + 2, fx - 5) : 1;
       p.dot(lxHandle, dk, PAL.cyan, 4.8);
