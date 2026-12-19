@@ -54,6 +54,7 @@ import {
 } from '../src/tutorEngine.js';
 import { resolveLabSubtitle, resolveTutorCue } from '../src/tutorCues.js';
 import { SCENES } from '../src/scenes.js';
+import { Plot } from '../src/plotEngine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_PATH = path.resolve(__dirname, '../src/mathEngine.js');
@@ -1653,6 +1654,37 @@ defineTest('MAT-063', 'TutorController supports drag pinning, unpinToAuto, and a
   assert.equal(ctrl.sceneJustEntered, true);
 });
 
+// MAT-064: V3.0 Plot scale metadata (equal-aspect vs dual-scale) & bilingual UI_TEXT keys
+defineTest('MAT-064', 'Plot records accurate gridCellX/Y, tickStepX/Y, isSquare, and UI_TEXT contains V3.0 keys', () => {
+  const stub = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
+    stroke() {}, fillText() {}, fill() {}, rect() {}, clip() {}, arcTo() {},
+    closePath() {},
+    measureText: () => ({ width: 20 }),
+  };
+  const eqPlot = new Plot(stub, 960, 450, -6, 6, -6, 6, { square: true, reserveRight: 290 });
+  eqPlot.grid(12, 12).axes({ stepX: 2, stepY: 2 });
+  assert.equal(eqPlot.isSquare, true);
+  approx(eqPlot.sx, eqPlot.sy, 1e-9, 'equal-aspect sx === sy');
+  approx(eqPlot.gridCellX, 1, 1e-9, 'equal-aspect gridCellX');
+  approx(eqPlot.gridCellY, 1, 1e-9, 'equal-aspect gridCellY');
+  assert.equal(eqPlot.tickStepX, 2);
+  assert.equal(eqPlot.tickStepY, 2);
+
+  const dualPlot = new Plot(stub, 960, 450, 0, 20, 0, 2400, { reserveRight: 290 });
+  dualPlot.grid(10, 8).axes({ stepX: 2, stepY: 400 });
+  assert.equal(dualPlot.isSquare, false);
+  approx(dualPlot.gridCellX, 2, 1e-9, 'dual-scale gridCellX');
+  approx(dualPlot.gridCellY, 300, 1e-9, 'dual-scale gridCellY');
+  assert.equal(dualPlot.tickStepX, 2);
+  assert.equal(dualPlot.tickStepY, 400);
+
+  for (const key of ['playShort', 'pauseShort', 'replayShort', 'scaleEqualPrefix', 'scaleDualPrefix', 'scaleLogPrefix', 'scaleMapLabel']) {
+    assert.ok(typeof UI_TEXT.zh[key] === 'string' && UI_TEXT.zh[key].length > 0, `UI_TEXT.zh missing ${key}`);
+    assert.ok(typeof UI_TEXT.en[key] === 'string' && UI_TEXT.en[key].length > 0, `UI_TEXT.en missing ${key}`);
+  }
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1667,4 +1699,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 63 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 64 ? 0 : 1);
