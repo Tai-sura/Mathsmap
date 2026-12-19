@@ -1,6 +1,6 @@
-# 《一個點嘅旅程》V2.5 雙語三軌語音導覽講稿及發音詞庫（Stop Point 3 審閱版）
+# 《一個點嘅旅程》V2.5–V3.2 雙語三軌語音導覽講稿及發音詞庫
 
-> **規格狀態**：方案 `1A + 2B`（共 10 站 × 3 軌 = **30 段獨立 MP3**）  
+> **規格狀態**：方案 `1A + 2B`（共 10 站 × 3 軌 = **30 段獨立 MP3 已生成並整合至 `audio/manifest.json`**）  
 > **製作引擎**：MiniMax `speech-2.8-hd`（`t2a_v2`）＋ 本地原生 DSP 響度母帶管線（`libsoxr` ＋ ITU-R BS.1770-4 ＋ `libmp3lame` ＋ `libmpg123`）  
 > **唯一定義源（SSOT）**：所有導覽結構、聲線參數、發音詞典及講稿均與 [`scripts/voice_manifest.json`](../scripts/voice_manifest.json) 逐字同步。
 
@@ -339,10 +339,11 @@
 
 ---
 
-## 四、Stop Point 3 人工審批與後續生產管線
+## 四、製作狀態與重跑管線（已整合 30 軌 MP3）
 
-1. **講稿審閱與金鑰授權（當前關卡 Stop Point 3）**：
-   - 請確認以上 10 站 × 3 軌（共 30 段）粵語口語斷句、中英數學名詞及高危詞彙是否恰當，並透過介面卡片安全填入 `MINIMAX_API_KEY`。
+1. **講稿與音訊整合狀態（已完成）**：
+   - 以上 10 站 × 3 軌（共 **30 段 MP3**）已完成 MiniMax `speech-2.8-hd` 合成、響度歸一化（`−20.5 LUFS` 目標，`48 kHz / 128 kbps / Mono`）並輸出至 `audio/tour_zh/*.mp3`、`audio/tutor_zh/*.mp3`、`audio/tour_en/*.mp3` 及 `audio/manifest.json`，現已串接前端 [`TourAudioEngine`](../src/tourAudioEngine.js) 與 V3.2 Audio-Master 字幕節拍同步及自動播放恢復提示。
+   - 若未來新增課題（如從 V2.5 的 15 題／R1–R4 講稿擴充至最新 24+5 題／R1–R5 版本重錄終幕旁白），可使用下列指令重跑驗證與批產：
 2. **離線乾跑自我驗證（無 API 呼叫）**：
    ```bash
    python3 scripts/build_mathsmap_voice.py --dry-run
@@ -353,8 +354,8 @@
    python3 scripts/build_mathsmap_voice.py --test-voices
    ```
    先生成 `s0` 三軌試聽樣本（`Cantonese_ProfessionalHost（F)`、`Cantonese_ProfessionalHost（M)`、`English_WiseScholar`），並輸出深色模式人工聽審頁 `index.html`。
-4. **全量 30 軌批產＋響度母帶＋人工逐句聽審（Stop Point 4 準備）**：
+4. **全量 30 軌批產與響度覆核**：
    ```bash
    python3 scripts/build_mathsmap_voice.py --all
    ```
-   自動輸出 `audio/tour_zh/*.mp3`、`audio/tutor_zh/*.mp3`、`audio/tour_en/*.mp3` 與 `audio/manifest.json`，全部經 `libmpg123` 解碼核驗至 `[−21.2, −19.8] LUFS` 及 `48 kHz / 128 kbps / Mono`，交由人工試聽簽核後再串接前端三軌與靜音／跟讀開關。
+   自動輸出 `audio/tour_zh/*.mp3`、`audio/tutor_zh/*.mp3`、`audio/tour_en/*.mp3` 與 `audio/manifest.json`，全部經 `libmpg123` 解碼核驗至 `[−21.2, −19.8] LUFS` 及 `48 kHz / 128 kbps / Mono`。

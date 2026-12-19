@@ -1,6 +1,6 @@
-# Uni+《一個點嘅旅程》V3.0 Interactive Mathsmap Playbook
+# Uni+《一個點嘅旅程》V3.2 Interactive Mathsmap Playbook
 
-> **Document Purpose**: End-to-end engineering, curriculum, QA, and deployment playbook for **Uni+《一個點嘅旅程》(`Mathsmap`) V3.0** — built on the Uni+ Interactive STEM Learning Engine V2.1 contract.
+> **Document Purpose**: End-to-end engineering, curriculum, QA, and deployment playbook for **Uni+《一個點嘅旅程》(`Mathsmap`) V3.2** — built on the Uni+ Interactive STEM Learning Engine V2.1 contract.
 >
 > **Baseline Preservation Rule**: Never modify or delete `一個點嘅旅程.html` (V1 baseline), `3D-EAR-AI-AGENT-REFERENCE.md`, `3d-eye-simulator-playbook.md`, or `PROJECTILE_MOTION_PLAYBOOK.md`.
 
@@ -10,16 +10,18 @@
 
 | File | Role | Contract Highlights |
 |---|---|---|
-| `src/mathEngine.js` | Zero-DOM Mathematical SSOT | Pure IEEE-754 internal arithmetic with `PRECISION_POLICY`, general-form lines `Ax+By+C=0`, `perpendicularThroughPoint`, `footOfPerpendicular`, `analyzeGarden`, `transformPoint`, `analyzeLogDataset`, `evaluateLocus` (`bisector`, `circle`, `angle`, `parallel`, `diameter`, `midline`, `parabola`), `analyzeGeneralCircle`, `solveExternalTangents`, `analyzeTriangleCentres`. |
+| `src/mathEngine.js` | Zero-DOM Mathematical SSOT | Pure IEEE-754 internal arithmetic with `PRECISION_POLICY`, general-form lines `Ax+By+C=0`, `cleanZero`, `reduceLinearCoeffs`, `perpendicularThroughPoint`, `footOfPerpendicular`, `analyzeGarden`, `transformPoint`, `analyzeLogDataset`, `evaluateLocus` (`bisector`, `circle`, `angle`, `parallel`, `diameter`, `midline`, `parabola` + coincident guards), `analyzeGeneralCircle` & `formatGeneralCircle` (`k=0` / negative leading coeffs), `solveExternalTangents`, `analyzeTriangleCentres`. |
 | `src/plotEngine.js` | 2D Neon Blackboard Canvas Engine | `Plot` class enforcing equal aspect ratio `sx === sy` on geometric scenes (`square: true`), live scale metadata (`isSquare`, `gridCellX`/`Y`, `tickStepX`/`Y`), deep obsidian glass `panelR` cards with gold hairline accent, neon glow primitives, Rise/Run & right-angle glyphs. |
 | `src/tutorEngine.js` | Zero-DOM Kinematics & Agile Stick-Figure Tutor | Planar 2-Bone IK (`solveTwoBoneArm` with `outsideElbow`), 4-stage `gestureEnvelope`, smooth damped `computeHeadAngle`, `computeSmartDodge`, free-drag canvas pinning, 8-candidate non-occluding staging, auto-facing mirror IK, semantic `fly-in` / `hop` / `pop-in` / `land`, 4-quadrant bubble placement, mixed CJK+ASCII `wrapText`, and Preference ① auto-restore on station switch. |
 | `src/tutorCues.js` | Zero-DOM SSOT Tutor Cue Resolver (`S0`–`S9`) | Derives focal coordinates (`worldTarget` -> `screenTarget`), DSE trap alerts, Eureka reactions, and Teacher Mode questions strictly from `mathEngine.js` across all 10 stations. |
-| `src/stateManager.js` | Allowlist Deep Link, Progress & Stack | Explicit `NUMERIC_ALLOWLIST` (including `base`, `selected`, `euler`), `ENUM_ALLOWLIST`, `BOOL_ALLOWLIST`, `tutor` (`0`/`1`), `speed` & `preset` serialization (internal query-param parsing only), `SessionStateStack` (`quiz` / `glossary` / `teacher` / `tour`), and `localStorage` progress store (`uniplus_point_journey_v2_progress`). |
-| `src/mathmapBridge.js` | HKDSE Bilingual Bridge | Parity-checked `UI_TEXT` (`zh-HK` / `en`, clean Uni+ `footerText` with zero Share/Embed or GitHub keys), `ROUTES` (`R1`–`R5`), 19-item `QUIZ_BANK` synced to live presets with non-spoiler hints, `level` (`F`/`NF`), `marks`, bilingual `markingPoints`, `LOCUS_QUICK_REF` (6 rows), and `GLOSSARY` with `F`/`NF` filter & station jumps. |
-| `src/tourAudioEngine.js` | Audio-Master Timeline Engine | Three decoupled clocks (`narrationTime`, `simTime`, `pulseTime`) scaled cleanly by playback rate, WebAudio `blob:` preloading (30 MP3 tracks across `tour_zh` / `tutor_zh` / `tour_en`), plus optional Web Speech API narration fallback (`speakFallback`, `stopSpeech`, `isSpeaking`). |
-| `src/scenes.js` | Bilingual Interactive Stations (`S0`–`S9`) | 10 stations covering tariffs, simultaneous equations, straight lines & two-point perpendiculars, quadratics & Garden PiP, transformations & `P -> P'`, log linearization, 6-type HKDSE locus, circles with tangent/concyclic cross-topics, 4-centre `O/I/G/H` constructions, and clickable constellation map, with 2-row instrument slider cards (`--pct`). |
-| `src/app.js` | Shell Controller & Verification API | Wires agile `TutorController` & `resolveTutorCue`, `#btn-tutor` toggle, `KeyH` / `Escape` shortcuts, `KeyT/L/R/0–9`, playback speed cycling, `#btn-voice`, Quiz filters/hints/diagnostics, bottom-left `#stage-scale` badge, 3-row semantic dock, and controlled verification handle `window.__sim`. **No public Share / Embed UI or modal.** |
-| `index.html` | Responsive Layout & Styles | Uni+ flagship Deep Obsidian + Warm Gold theme, single-row top bar + slim utility strip (`雙語詞彙／考點`, `教師模式`, `劇院模式`), unified `#console-deck` (`overflow: clip`), `#stage-scale` pill, Quiz & Glossary modals, Mobile Theatre Mode (`>= 68%` clear canvas + `76px` bottom-right WhatsApp safe zone), `prefers-reduced-motion` support. **No `#btn-share` or `#share-modal`.** |
+| `src/stateManager.js` | Allowlist Deep Link, Progress (v3) & Stack | Explicit `NUMERIC_ALLOWLIST`, `ENUM_ALLOWLIST`, `BOOL_ALLOWLIST`, `tutor` (`0`/`1`), `speed` & `preset` serialization (internal query-param parsing only), `SessionStateStack` (`quiz` / `glossary` / `notes` / `teacher` / `tour`), and `localStorage` progress store (`uniplus_point_journey_v2_progress`, `STORAGE_SCHEMA_VERSION = 3`, persisting `mastery`, `quizAnswers`, and `lang` with v2 backward compatibility). |
+| `src/mathmapBridge.js` | HKDSE Bilingual Bridge | Parity-checked `UI_TEXT` (`zh-HK` / `en`, clean Uni+ `footerText` with zero Share/Embed or GitHub keys), `ROUTES` (`R1`–`R5`), **24-item two-step `QUIZ_BANK`** (non-spoiler hints, `level` `F`/`NF`, `marks`, bilingual `markingPoints`, SVG figure refs), `LOCUS_QUICK_REF` (6 rows), and **16-term `GLOSSARY`** with `F`/`NF` filter & station jumps. |
+| `src/stationNotes.js` | Derivation Notes, Long Qs & SVG Figures | Station-by-station bilingual derivations, traps & exam tips (`#notes-modal`), **5 Paper 1 long questions** (`LONG_QUESTIONS`), and 6 crisp inline SVG exam figures. |
+| `src/locusMiniCanvas.js` | Animated Mini-Locus Cards | Live looping mini-canvas previews for all 6 HKDSE locus types inside `#glossary-modal`. |
+| `src/tourAudioEngine.js` | Audio-Master Timeline Engine | Three decoupled clocks (`narrationTime`, `simTime`, `pulseTime`) scaled cleanly by playback rate, WebAudio `blob:` preloading (**30 MP3 tracks** across `tour_zh` / `tutor_zh` / `tour_en`), `seekToFraction`, `getTourSyncSnapshot`, `autoplayBlocked` recovery callbacks, plus optional Web Speech API narration fallback. |
+| `src/scenes.js` | Bilingual Interactive Stations (`S0`–`S9`) | 10 stations covering tariffs, simultaneous equations, straight lines & two-point perpendiculars, quadratics & Garden PiP, transformations & `P -> P'`, log linearization, 6-type HKDSE locus (with sub-presets, glide-snap & wide parabola), circles with tangent/concyclic cross-topics, 4-centre `O/I/G/H` constructions (`NF`), and clickable constellation map (`ALL`), with 2-row instrument slider cards (`--pct`). |
+| `src/app.js` | Shell Controller & Verification API | Wires `TutorController`, strict `F`/`NF` curriculum filtering (Option 3A: auto-jump, disabled pills, filtered stepping), Audio-Master tour beat sync + clickable autoplay banner, modal focus trap (`inert` + `Tab` wrap + opener restore), language persistence + silent `syncInternalUrl`, debounced `ResizeObserver`, `visibilitychange` rAF pause, `window.__sim` (and `window.__film` gated behind `?debug=1`). **No public Share / Embed UI or modal.** |
+| `index.html` | Responsive Layout & Styles | Uni+ flagship Deep Obsidian + Warm Gold theme, single-row top bar + slim utility strip (inline SVG icons, mobile-only `#btn-telemetry-toggle` chip), unified `#console-deck` (`overflow: clip`), `#stage-scale` pill, universal `:focus-visible`, dark `.modal-card` scrollbars, `tabular-nums`, mobile `44px` touch targets, first-screen `#transport-bar` (`order: -1`) on mobile & short landscape, Mobile Theatre Mode (`>= 68%` clear canvas + `76px` bottom-right WhatsApp safe zone), `prefers-reduced-motion` support. **No `#btn-share` or `#share-modal`.** |
 
 ---
 
@@ -62,6 +64,12 @@
 - **V3.0 (Uni+ Flagship UI Unification — PR #10)**: Deep Obsidian + Warm Gold palette matching Projectile Motion, single-row top bar + slim low-noise utility strip, reordered unified `#console-deck` (`overflow: clip`, semantic gold / cobalt+purple / emerald rows), 2-row full-width gold instrument slider cards, bottom-left `#stage-scale` (`1:1 等比例`), and mobile `390×844` zero-overflow bar wrap.
 - **Code & IP Protection Rule (Mandatory — PR #11)**: NEVER include public Share / Embed buttons (`#btn-share`), modals (`#share-modal`), `<iframe>` copy boxes, or public GitHub / repo / personal-owner / baseline-file links (`tai-sura`, `github.io`, `github.com`, `squarespace`, `一個點嘅旅程.html`) in shipped web files (`index.html`, `src/*.js`), so code cannot be easily copied or traced after moving to Uni+ domains. Enforced permanently via `PUBLIC_BANNED_CI` in `scripts/verify_content_regression.mjs` and negative DOM/HTML assertions in `scripts/verify_point_journey_v2.py`.
 
+### 2.6 V3.1–V3.2 Highlights
+
+- **V3.1 Full Fusion (PR #13)**: `Plot.tick`, `clampRect`, `formatFractionSlope`, S6 sub-presets / glide-snap / `H1_ANG` / `H2_ANG` / wide parabola, `#notes-modal`, 24 two-step MC + 5 Paper 1 long questions with 6 inline SVG figures, and 6 animated mini-locus glossary cards.
+- **V3.1 Hotfix (PR #14)**: Exported `cleanZero` in `src/mathEngine.js`, fixed `S3` Mode `C` (`Δ`) telemetry via `formatQuadraticVertex`, cleared stale `#err` overlays on mode/preset/station switches, and added `MAT-073` + Playwright `11k` all-stations × all-modes sweep.
+- **V3.2 Audit & `impeccable` Polish**: Fixed `formatGeneralCircle` for `k = 0` and negative leading coefficients, added `reduceLinearCoeffs` + coincident-line `wholePlane` locus guards, cleared `activePreset` on mode switch (P0 #2), implemented strict `F`/`NF` filtering (Option 3A: auto-jump, disabled pills, filtered stepping), Audio-Master beat synchronization + clickable autoplay recovery banner, modal focus trap (`inert` + `Tab` wrap + opener restore), storage schema v3 language persistence + silent internal URL sync, debounced `ResizeObserver`, `visibilitychange` rAF pause, `window.__film` gated behind `?debug=1`, clean S6 directrix label placement, inline SVG chrome icons, universal `:focus-visible`, dark scrollbars, `tabular-nums`, mobile `44px` touch targets, and first-screen `#transport-bar` on mobile & short landscape.
+
 ---
 
 ## 3. Deep Link Schema (Whitelisted URL Parameters — Internal Only)
@@ -71,11 +79,13 @@ All parameters are validated against allowlists in `src/stateManager.js` (no pub
 - `lang`: `'zh'` | `'en'` (accepts `'zh-HK'`)
 - `s`: station index `0..9` (also accepts `?scene=`, `?station=`, and live `#sN` hash jumps)
 - `b`: beat index within selected station
+- `view`: `'all'` | `'F'` | `'NF'` (enforces Option 3A strict filtering)
 - `preset`: valid preset ID in target station (e.g. `s2-twopoint`, `s4-cubic`, `s5-exp-semilog`, `s5-base2`, `s6-parallel`, `s7-vert-tangent`, `s8-obtuse`)
 - `speed`: `'0.5'` | `'1'` | `'1.5'` | `'2'`
 - `paused`: `'1'` | `'0'`
 - `teacher` / `theatre` / `tutor`: `'1'` | `'0'` (`tutor=0` hides tutor on open)
-- Bounded numeric overrides (`NUMERIC_ALLOWLIST`, including `base: [2, 10]`, `selected: [1, 4]`, `euler: [0, 1]`), enums (`phase`, `family`, `mode`, `dataset`, `lineKind`, `active`), and booleans (`showPerp`, `snapToLocus`, `hideIntersection`)
+- `debug`: `'1'` (internal only — exposes `window.__film` test driver; hidden by default)
+- Bounded numeric overrides (`NUMERIC_ALLOWLIST`, including `base: [2, 10]`, `selected: [1, 5]`, `euler: [0, 1]`), enums (`phase`, `family`, `mode`, `dataset`, `lineKind`, `active`), and booleans (`showPerp`, `snapToLocus`, `hideIntersection`)
 
 **Example Deep Links**:
 - 4-Centre Orthocentre Construction (Obtuse `H`, step 4): `?lang=zh&s=8&preset=s8-obtuse&phase=construct&active=H&constrStep=4&paused=1`
@@ -86,10 +96,10 @@ All parameters are validated against allowlists in `src/stateManager.js` (no pub
 
 ## 4. Responsive & Mobile Theatre QA Contract
 
-Verified on Chromium and WebKit across desktop (`1440×900`, `1180×740`), tablet (`768×1024`), phone portrait (`390×844`), embedded iframe (`390×743`), and phone landscape (`844×390`):
+Verified on Chromium and WebKit across desktop (`1440×900`, `1280×800`, `1180×740`), tablet (`768×1024`), phone portrait (`390×844`), embedded iframe (`390×743`), and phone landscape (`844×390`):
 1. Zero horizontal overflow (`scrollWidth - innerWidth <= 1`), zero `#console-deck` overflow (`scrollWidth <= clientWidth + 1` and `scrollLeft === 0`), and zero truncated buttons.
 2. Mobile Theatre Mode clear stage height ratio `>= 0.68` of viewport height (`tutor` bubble suppressed cleanly in Theatre Mode).
-3. Control `.bar` stays completely inside viewport (`bar.bottom <= window.innerHeight + 1`) even with `#btn-speed` active, and `844×390` non-theatre landscape keeps `stage.bottom <= 392`.
+3. Mobile `390×844` and short landscape `844×390` show `#transport-bar` above the fold (`order: -1`) with `44px` portrait touch targets and clickable `#btn-theatre` in landscape; `844×390` keeps `stage.bottom <= 392`.
 4. Bottom-right `76px` WhatsApp safe zone reserved (`window.innerWidth - right >= 76` on `#btn-next-scene` and `#sceneinfo`).
 5. Equal aspect `sx === sy` enforced on all geometric stations (`S1`, `S2` when not `mc`, `S6`, `S7`, `S8`).
 
@@ -97,20 +107,20 @@ Verified on Chromium and WebKit across desktop (`1440×900`, `1180×740`), table
 
 ## 5. Three-Layer Verification Commands
 
-1. **Layer 1 — Zero-DOM Math & Content/Security Regression (`64` checks + `12` scanned files + `PUBLIC_BANNED_CI` leak scan)**:
+1. **Layer 1 — Zero-DOM Math & Content/Security Regression (`76` checks + `14` scanned files + `PUBLIC_BANNED_CI` leak scan)**:
    ```bash
    node scripts/test_math_engine.mjs && node scripts/verify_content_regression.mjs
    ```
-2. **Layer 2 — Cross-Browser Playwright Matrix (Chromium + WebKit, incl. Section `11i` & negative Share/GitHub assertions)**:
+2. **Layer 2 — Cross-Browser Playwright Matrix (Chromium + WebKit, incl. Sections `11j`, `11k`, `11l` & negative Share/GitHub assertions)**:
    ```bash
    python3 scripts/verify_point_journey_v2.py
    ```
 3. **Layer 3 — Visual & Release Audit**:
-   - Inspect desktop, narrow-embed (`1180×740`), and mobile (`390×844`) rendered screenshots with zero P0/P1/P2 defects before merging into `main`.
+   - Inspect desktop, narrow-embed (`1180×740`), mobile (`390×844` `zh`/`en`), and landscape (`844×390`) rendered screenshots with zero P0/P1/P2 defects before merging into `main`.
 
 ---
 
-## 6. Cantonese Audio Status (Stop Point 3 Gate)
+## 6. Cantonese Audio Status (Integrated)
 
-- TTS narration scripts live in `docs/CANTONESE-TOUR-SCRIPTS-MVP.md` (10 chapters covering MVP 1–3, extension stations, and V2.2 `s5-exp-semilog` / `s6-parallel` additions).
-- Synthesis (`MiniMax speech-2.8-hd` -> `-20.5 LUFS` -> Whisper CER check) remains intentionally held pending human review at Stop Point 3 and runtime TTS credentials.
+- TTS narration scripts live in `docs/CANTONESE-TOUR-SCRIPTS-MVP.md` (10 stations × 3 tracks = **30 MP3 files**).
+- All 30 MP3 tracks (`audio/tour_zh/`, `audio/tutor_zh/`, `audio/tour_en/`) are synthesized (`MiniMax speech-2.8-hd`), loudness-normalized to `−20.5 LUFS` (`48 kHz / 128 kbps / Mono`), and integrated via `audio/manifest.json` with Audio-Master beat synchronization and clickable autoplay recovery.

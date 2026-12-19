@@ -259,6 +259,44 @@ export function formatLinearGeneral(A, B, C, opts = {}) {
 }
 
 /**
+ * Reduce general-form line coefficients (A, B, C) cleanly:
+ * - If integer/simple-rational up to scale [1, 2, 4, 8, 10], divide by GCD and normalize leading sign positive.
+ * - Otherwise normalize by hypot(A, B) so irrational coefficients remain clean and readable.
+ */
+export function reduceLinearCoeffs(A, B, C) {
+  if (![A, B, C].every(Number.isFinite)) return { A, B, C };
+  const norm = Math.hypot(A, B);
+  if (norm < EPS) return { A: 0, B: 0, C: cleanZero(C) };
+  for (const sc of [1, 2, 4, 8, 10]) {
+    const sA = A * sc;
+    const sB = B * sc;
+    const sC = C * sc;
+    if (
+      Math.abs(sA - Math.round(sA)) < 1e-6 &&
+      Math.abs(sB - Math.round(sB)) < 1e-6 &&
+      Math.abs(sC - Math.round(sC)) < 1e-6
+    ) {
+      let iA = Math.round(sA);
+      let iB = Math.round(sB);
+      let iC = Math.round(sC);
+      const g = gcdInt(gcdInt(iA, iB), iC) || 1;
+      iA /= g;
+      iB /= g;
+      iC /= g;
+      const flip = iA < 0 || (iA === 0 && iB < 0);
+      if (flip) { iA = -iA; iB = -iB; iC = -iC; }
+      return { A: cleanZero(iA), B: cleanZero(iB), C: cleanZero(iC) };
+    }
+  }
+  let nA = A / norm;
+  let nB = B / norm;
+  let nC = C / norm;
+  const flip = nA < -EPS || (Math.abs(nA) <= EPS && nB < -EPS);
+  if (flip) { nA = -nA; nB = -nB; nC = -nC; }
+  return { A: cleanZero(nA), B: cleanZero(nB), C: cleanZero(nC) };
+}
+
+/**
  * Format slope-intercept straight line `y = mx + c` (or vertical `x = x0`).
  */
 export function formatSlopeIntercept(m, c, opts = {}) {
@@ -334,11 +372,24 @@ export function formatQuadraticVertex(a, h, k, opts = {}) {
 
 /**
  * Format general circle equation `k x^2 + k y^2 + D x + E y + F = 0` with clean signs.
+ * When `k = 0`, returns the degenerate linear equation instead of silently coercing `k` to `1`.
  */
 export function formatGeneralCircle(leadCoeff, D, E, F, opts = {}) {
-  const k = Number.isFinite(leadCoeff) && Math.abs(leadCoeff) >= EPS ? leadCoeff : 1;
-  const kStr = Math.abs(k - 1) < EPS ? '' : fmtNum(k, { dp: opts.dp ?? 2 });
-  const parts = [`${kStr}x² + ${kStr}y²`];
+  if (!Number.isFinite(leadCoeff) || !Number.isFinite(D) || !Number.isFinite(E) || !Number.isFinite(F)) {
+    return 'invalid';
+  }
+  const minus = opts.ascii ? '-' : MINUS;
+  if (Math.abs(leadCoeff) < EPS) {
+    if (Math.hypot(D, E) >= EPS) return formatLinearGeneral(D, E, F, opts);
+    return Math.abs(F) < EPS ? '0 = 0' : `${fmtNum(F, { dp: opts.dp ?? 2, unicodeMinus: !opts.ascii })} = 0`;
+  }
+  const absK = Math.abs(leadCoeff);
+  const kMag = Math.abs(absK - 1) < EPS ? '' : fmtNum(absK, { dp: opts.dp ?? 2 });
+  const parts = [
+    leadCoeff < 0
+      ? `${minus}${kMag}x² ${minus} ${kMag}y²`
+      : `${kMag}x² + ${kMag}y²`,
+  ];
   if (Math.abs(D) >= EPS) parts.push(fmtCoefTerm(D, 'x', false, opts));
   if (Math.abs(E) >= EPS) parts.push(fmtCoefTerm(E, 'y', false, opts));
   if (Math.abs(F) >= EPS) parts.push(fmtCoefTerm(F, '', false, opts));
@@ -1064,12 +1115,15 @@ export function evaluateLocus(mode, P, cfg = {}) {
 
     const mx = (A.x + B.x) / 2;
     const my = (A.y + B.y) / 2;
-    const rawLine =
-      Math.abs(dy) < EPS
-        ? verticalLine(mx)
-        : Math.abs(dx) < EPS
-          ? buildLineObject(0, 1, -my)
-          : buildLineObject(dx, dy, -(dx * mx + dy * my));
+    let rawLine;
+    if (Math.abs(dy) < EPS) {
+      rawLine = verticalLine(mx);
+    } else if (Math.abs(dx) < EPS) {
+      rawLine = buildLineObject(0, 1, -my);
+    } else {
+      const red = reduceLinearCoeffs(dx, dy, -(dx * mx + dy * my));
+      rawLine = buildLineObject(red.A, red.B, red.C);
+    }
 
     const slopeAB = Math.abs(dx) < EPS ? null : cleanZero(dy / dx);
     const slopeLabel = rawLine.isVertical
@@ -1203,11 +1257,26 @@ export function evaluateLocus(mode, P, cfg = {}) {
     const alignScale = Math.abs(L1.A) >= Math.abs(L1.B) ? L1.A / L2.A : L1.B / L2.B;
     const alignedC1 = L1.C;
     const alignedC2 = L2.C * alignScale;
-    const midLine = buildLineObject(L1.A, L1.B, (alignedC1 + alignedC2) / 2);
     const d1 = Math.abs(L1.A * P.x + L1.B * P.y + L1.C) / n1;
     const d2 = Math.abs(L2.A * P.x + L2.B * P.y + L2.C) / n2;
-    const diff = Math.abs(d1 - d2);
     const gap = Math.abs(alignedC1 - alignedC2) / n1;
+    if (gap <= EPS) {
+      return {
+        valid: false,
+        mode: 'midline',
+        wholePlane: true,
+        reason: 'coincident_reference_lines',
+        gap: 0,
+        d1,
+        d2,
+        diff: 0,
+        onLocus: true,
+        line: null,
+      };
+    }
+    const redMid = reduceLinearCoeffs(L1.A, L1.B, (alignedC1 + alignedC2) / 2);
+    const midLine = buildLineObject(redMid.A, redMid.B, redMid.C);
+    const diff = Math.abs(d1 - d2);
     const slopeLabel = midLine.isVertical
       ? formatSlopeIntercept(null, null, { x0: midLine.xIntercept })
       : formatSlopeIntercept(midLine.slope, midLine.yIntercept);
@@ -1256,17 +1325,32 @@ export function evaluateLocus(mode, P, cfg = {}) {
 
     const det = L1.A * L2.B - L2.A * L1.B;
     if (Math.abs(det) <= EPS * n1 * n2) {
-      // Parallel lines -> single midline locus (e.g. 2018 DSE P2 Q25)
+      // Parallel or coincident lines
       const u1A = L1.A / n1;
       const u1B = L1.B / n1;
       const u1C = L1.C / n1;
       const dot = u1A * (L2.A / n2) + u1B * (L2.B / n2);
       const sign = dot >= 0 ? 1 : -1;
-      const midLine = buildLineObject(
-        u1A,
-        u1B,
-        (u1C + sign * (L2.C / n2)) / 2
-      );
+      const u2C = sign * (L2.C / n2);
+      if (Math.abs(u1C - u2C) <= EPS) {
+        return {
+          valid: false,
+          mode: 'angle',
+          wholePlane: true,
+          parallelReference: true,
+          reason: 'coincident_reference_lines',
+          intersection: null,
+          lines: [],
+          d1,
+          d2,
+          diff: 0,
+          foot1,
+          foot2,
+          onLocus: true,
+        };
+      }
+      const redMid = reduceLinearCoeffs(u1A, u1B, (u1C + u2C) / 2);
+      const midLine = buildLineObject(redMid.A, redMid.B, redMid.C);
       return {
         valid: true,
         mode: 'angle',
@@ -1315,8 +1399,10 @@ export function evaluateLocus(mode, P, cfg = {}) {
       };
     }
 
-    const b1 = buildLineObject(L1.A / n1 - L2.A / n2, L1.B / n1 - L2.B / n2, L1.C / n1 - L2.C / n2);
-    const b2 = buildLineObject(L1.A / n1 + L2.A / n2, L1.B / n1 + L2.B / n2, L1.C / n1 + L2.C / n2);
+    const r1 = reduceLinearCoeffs(L1.A / n1 - L2.A / n2, L1.B / n1 - L2.B / n2, L1.C / n1 - L2.C / n2);
+    const r2 = reduceLinearCoeffs(L1.A / n1 + L2.A / n2, L1.B / n1 + L2.B / n2, L1.C / n1 + L2.C / n2);
+    const b1 = buildLineObject(r1.A, r1.B, r1.C);
+    const b2 = buildLineObject(r2.A, r2.B, r2.C);
     const b1Norm = Math.hypot(b1.A, b1.B) || 1;
     const b2Norm = Math.hypot(b2.A, b2.B) || 1;
     const dB1 = Math.abs(b1.A * P.x + b1.B * P.y + b1.C) / b1Norm;
