@@ -77,13 +77,32 @@ export function txt(c, s, x, y, o = {}) {
   setFont(c, o.size || 15, o);
   const padX = o.pill ? 6 : 0;
   const padY = o.pill ? 3 : 0;
+  const align = o.align || 'left';
+  const tw = o.pill || o.clampRect ? c.measureText(s).width : 0;
+  const th = (o.size || 15) + padY * 2;
+  let drawX = x;
+  let drawY = y;
+  let pillX = align === 'center' ? drawX - tw / 2 - padX : align === 'right' ? drawX - tw - padX : drawX - padX;
+  let pillY = drawY - th / 2;
+
+  if (o.clampRect) {
+    const r = o.clampRect;
+    const m = r.pad == null ? 4 : r.pad;
+    const totalW = tw + padX * 2;
+    const minPx = r.x + m;
+    const maxPx = Math.max(minPx, r.x + r.w - totalW - m);
+    const minPy = r.y + m;
+    const maxPy = Math.max(minPy, r.y + r.h - th - m);
+    const clampedPx = Math.max(minPx, Math.min(maxPx, pillX));
+    const clampedPy = Math.max(minPy, Math.min(maxPy, pillY));
+    drawX += clampedPx - pillX;
+    drawY += clampedPy - pillY;
+    pillX = clampedPx;
+    pillY = clampedPy;
+  }
+
   if (o.pill) {
-    const w = c.measureText(s).width;
-    const h = (o.size || 15) + padY * 2;
-    const align = o.align || 'left';
-    const px = align === 'center' ? x - w / 2 - padX : align === 'right' ? x - w - padX : x - padX;
-    const py = y - h / 2;
-    rr(c, px, py, w + padX * 2, h, 6);
+    rr(c, pillX, pillY, tw + padX * 2, th, 6);
     c.fillStyle = o.pillBg || 'rgba(4,8,18,.88)';
     c.fill();
     if (o.pillBorder) {
@@ -93,14 +112,14 @@ export function txt(c, s, x, y, o = {}) {
     }
   }
   c.fillStyle = o.color || PAL.white;
-  c.textAlign = o.align || 'left';
+  c.textAlign = align;
   c.textBaseline = o.baseline || 'middle';
   if (o.glow) {
     c.shadowColor = o.glow;
     c.shadowBlur = 12;
   }
-  if (o.maxWidth) c.fillText(s, x, y, o.maxWidth);
-  else c.fillText(s, x, y);
+  if (o.maxWidth) c.fillText(s, drawX, drawY, o.maxWidth);
+  else c.fillText(s, drawX, drawY);
   c.restore();
 }
 
@@ -408,7 +427,7 @@ export class Plot {
       }
       const px = Math.max(this.a.x + 24, Math.min(this.a.x + this.a.w - 36, this.X(lx)));
       const py = Math.max(this.a.y + 14, Math.min(this.a.y + this.a.h - 14, this.Y(ly) - 12));
-      txt(c, opt.label, px, py, { size: 12.5, color, bold: true, align: 'center', pill: true });
+      txt(c, opt.label, px, py, { size: 12.5, color, bold: true, align: 'center', pill: true, clampRect: this.a });
     }
     c.restore();
     return this;
@@ -564,8 +583,61 @@ export class Plot {
         bold: true,
         align: opt.align || 'left',
         pill: opt.pill !== false,
+        clampRect: this.a,
       });
     }
+    return this;
+  }
+
+  label(s, wx, wy, o = {}) {
+    const px = this.X(wx) + (o.dx || 0);
+    const py = this.Y(wy) + (o.dy || 0);
+    txt(this.c, s, px, py, {
+      size: o.size || 12,
+      color: o.color || PAL.white,
+      bold: o.bold !== false,
+      mono: o.mono,
+      align: o.align || 'left',
+      pill: o.pill !== false,
+      pillBg: o.pillBg,
+      pillBorder: o.pillBorder,
+      clampRect: o.clampRect === false ? null : (o.clampRect || this.a),
+    });
+    return this;
+  }
+
+  tick(x1, y1, x2, y2, count = 1, color = PAL.amber, opt = {}) {
+    const px1 = this.X(x1);
+    const py1 = this.Y(y1);
+    const px2 = this.X(x2);
+    const py2 = this.Y(y2);
+    const dx = px2 - px1;
+    const dy = py2 - py1;
+    const len = Math.hypot(dx, dy);
+    if (len < 16) return this;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    const markLen = opt.len || 9;
+    const ts = count === 1 ? [0.5] : count === 2 ? [0.44, 0.56] : [0.38, 0.5, 0.62];
+    const c = this.c;
+    c.save();
+    c.beginPath();
+    c.rect(this.a.x - 4, this.a.y - 4, this.a.w + 8, this.a.h + 8);
+    c.clip();
+    c.strokeStyle = color;
+    c.lineWidth = opt.w || 2;
+    c.lineCap = 'round';
+    c.beginPath();
+    for (const t of ts) {
+      const mx = px1 + dx * t;
+      const my = py1 + dy * t;
+      c.moveTo(mx - nx * (markLen / 2), my - ny * (markLen / 2));
+      c.lineTo(mx + nx * (markLen / 2), my + ny * (markLen / 2));
+    }
+    c.stroke();
+    c.restore();
     return this;
   }
 

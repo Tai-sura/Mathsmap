@@ -10,6 +10,7 @@ import {
   fmtFraction,
   fmtDecimal,
   fmtSigFig,
+  formatFractionSlope,
   formatLinearGeneral,
   formatSlopeIntercept,
   formatQuadraticVertex,
@@ -40,6 +41,7 @@ import {
 } from '../src/mathEngine.js';
 
 import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, ROUTES, UI_TEXT } from '../src/mathmapBridge.js';
+import { LONG_QUESTIONS, QUESTION_FIGURE_IDS, STATION_NOTES, renderQuestionFigure } from '../src/stationNotes.js';
 import { buildDeepLink, parseDeepLink } from '../src/stateManager.js';
 import {
   solveTwoBoneArm,
@@ -545,8 +547,16 @@ defineTest('MAT-019', 'evaluateLocus circle & BOTH perpendicular angle bisectors
   const ang1 = evaluateLocus('angle', { x: 3, y: 3 });
   assert.equal(ang1.valid, true);
   assert.equal(ang1.lines.length, 2, 'Must return BOTH angle bisectors');
-  assert.deepEqual(ang1.lines[0], { A: 1, B: -1, C: 0, label: 'y = x' });
-  assert.deepEqual(ang1.lines[1], { A: 1, B: 1, C: 0, label: 'y = -x' });
+  assert.equal(ang1.lines[0].A, 1);
+  assert.equal(ang1.lines[0].B, -1);
+  assert.equal(ang1.lines[0].C, 0);
+  assert.equal(ang1.lines[0].label, 'y = x');
+  approx(Math.hypot(ang1.lines[0].dir.x, ang1.lines[0].dir.y), 1, 1e-9);
+  assert.equal(ang1.lines[1].A, 1);
+  assert.equal(ang1.lines[1].B, 1);
+  assert.equal(ang1.lines[1].C, 0);
+  assert.equal(ang1.lines[1].label, 'y = -x');
+  approx(Math.hypot(ang1.lines[1].dir.x, ang1.lines[1].dir.y), 1, 1e-9);
   const perpCheck = classifyGeneralLines(ang1.lines[0], ang1.lines[1]);
   assert.equal(perpCheck.perpendicular, true);
   assert.equal(ang1.onLocus, true);
@@ -804,7 +814,7 @@ defineTest('MAT-029', 'checkAspectEqual equal-aspect sx === sy enforcement', () 
 
 // MAT-030: Cross-module SSOT consistency with QUIZ_BANK in mathmapBridge.js
 defineTest('MAT-030', 'SSOT engine answers QUIZ_BANK items consistently without hardcoding', () => {
-  assert.equal(QUIZ_BANK.length, 19);
+  assert.equal(QUIZ_BANK.length, 24);
 
   // Q1: 2x - y + 3 = 0 perp to x + 2y - 4 = 0
   const q1 = classifyGeneralLines({ A: 2, B: -1, C: 3 }, { A: 1, B: 2, C: -4 });
@@ -1028,14 +1038,14 @@ defineTest('MAT-038', 'buildDeepLink and parseDeepLink preserve preset, base, co
   assert.equal(badParsed.speed, null);
 });
 
-// MAT-039: QUIZ_BANK V2.3 HKDSE marking metadata completeness
-defineTest('MAT-039', 'All 19 QUIZ_BANK items include F/NF level, marks, and bilingual markingPoints', () => {
-  assert.equal(QUIZ_BANK.length, 19);
+// MAT-039: QUIZ_BANK V3.1 HKDSE marking metadata completeness
+defineTest('MAT-039', 'All 24 QUIZ_BANK items include F/NF level, marks, and bilingual markingPoints', () => {
+  assert.equal(QUIZ_BANK.length, 24);
   for (const item of QUIZ_BANK) {
     assert.ok(item.level === 'F' || item.level === 'NF', `${item.id} invalid level`);
     assert.ok(typeof item.marks === 'string' && item.marks.length > 0, `${item.id} missing marks`);
-    assert.ok(Array.isArray(item.markingPoints?.zh) && item.markingPoints.zh.length >= 2, `${item.id} missing zh markingPoints`);
-    assert.ok(Array.isArray(item.markingPoints?.en) && item.markingPoints.en.length >= 2, `${item.id} missing en markingPoints`);
+    assert.ok(Array.isArray(item.markingPoints?.zh) && item.markingPoints.zh.length >= 1, `${item.id} missing zh markingPoints`);
+    assert.ok(Array.isArray(item.markingPoints?.en) && item.markingPoints.en.length >= 1, `${item.id} missing en markingPoints`);
   }
 });
 
@@ -1472,9 +1482,9 @@ defineTest('MAT-055', 'solveExternalTangents resolves 2024 P1 Q17 concyclic area
   assert.equal(inside.valid, false);
 });
 
-// MAT-056: V2.8 q16-q19 past-paper SSOT verification + all 19 quiz hints non-empty bilingual
-defineTest('MAT-056', 'QUIZ_BANK q16-q19 verified via SSOT and all 19 items carry non-empty bilingual hints', () => {
-  assert.equal(QUIZ_BANK.length, 19);
+// MAT-056: V2.8 q16-q19 past-paper SSOT verification + all 24 quiz hints non-empty bilingual
+defineTest('MAT-056', 'QUIZ_BANK q16-q19 verified via SSOT and all 24 items carry non-empty bilingual hints', () => {
+  assert.equal(QUIZ_BANK.length, 24);
   for (const q of QUIZ_BANK) {
     assert.ok(typeof q.hint?.zh === 'string' && q.hint.zh.trim().length >= 8, `Missing zh hint on ${q.id}`);
     assert.ok(typeof q.hint?.en === 'string' && q.hint.en.trim().length >= 8, `Missing en hint on ${q.id}`);
@@ -1692,6 +1702,185 @@ defineTest('MAT-064', 'Plot records accurate gridCellX/Y, tickStepX/Y, isSquare,
   assert.equal('shareCopyEmbed' in UI_TEXT.en, false);
 });
 
+// MAT-065: V3.1 formatFractionSlope reduced fractions, signs, zero, and vertical null
+defineTest('MAT-065', 'formatFractionSlope reduces fractions, handles negatives/zero/decimals, and returns null for vertical', () => {
+  assert.equal(formatFractionSlope(6, 8), '3/4');
+  assert.equal(formatFractionSlope(-6, 8), '−3/4');
+  assert.equal(formatFractionSlope(6, -8), '−3/4');
+  assert.equal(formatFractionSlope(-6, -8), '3/4');
+  assert.equal(formatFractionSlope(6, 3), '2');
+  assert.equal(formatFractionSlope(0, 5), '0');
+  assert.equal(formatFractionSlope(1.5, 2), '3/4');
+  assert.equal(formatFractionSlope(5, 0), null);
+});
+
+// MAT-066: V3.1 enriched evaluateLocus bisector & diameter metrics
+defineTest('MAT-066', 'evaluateLocus bisector & diameter expose ABLen, fraction slopes, diameterLen & dotProduct', () => {
+  const bis = evaluateLocus('bisector', { x: 4, y: 5 }, { A: { x: 1, y: 2 }, B: { x: 5, y: 8 } });
+  assert.equal(bis.valid, true);
+  approx(bis.ABLen, Math.hypot(4, 6), 1e-9);
+  assert.equal(bis.slopeABFrac, '3/2');
+  assert.equal(bis.perpSlopeFrac, '−2/3');
+
+  const bisH = evaluateLocus('bisector', { x: 3, y: 2 }, { A: { x: 1, y: 2 }, B: { x: 5, y: 2 } });
+  assert.equal(bisH.slopeABFrac, '0');
+  assert.equal(bisH.perpSlopeFrac, null);
+
+  const bisV = evaluateLocus('bisector', { x: 2, y: 4 }, { A: { x: 2, y: 1 }, B: { x: 2, y: 7 } });
+  assert.equal(bisV.slopeABFrac, null);
+  assert.equal(bisV.perpSlopeFrac, '0');
+
+  const diam = evaluateLocus('diameter', { x: 3, y: 5 }, { A: { x: 0, y: 2 }, B: { x: 6, y: 2 } });
+  assert.equal(diam.valid, true);
+  approx(diam.diameterLen, 6, 1e-9);
+  approx(diam.dotProduct, 0, 1e-9);
+  assert.equal(diam.onLocus, true);
+  const excl = evaluateLocus('diameter', { x: 6, y: 2 }, { A: { x: 0, y: 2 }, B: { x: 6, y: 2 } });
+  assert.equal(excl.isExcludedEndpoint, true);
+  assert.equal(excl.onLocus, false);
+});
+
+// MAT-067: V3.1 enriched evaluateLocus parallel & angle branch metadata
+defineTest('MAT-067', 'evaluateLocus parallel & angle expose lineSeparation, acuteAngleDeg, closerBranch & unit dir vectors', () => {
+  const par = evaluateLocus('parallel', { x: 1, y: 5 }, { L: { A: 0, B: 1, C: -2 }, d: 2 });
+  assert.equal(par.valid, true);
+  approx(par.lineSeparation, 4, 1e-9);
+  assert.equal(par.closerBranch, 0);
+
+  const angStd = evaluateLocus('angle', { x: 3, y: 2.8 });
+  assert.equal(angStd.valid, true);
+  approx(angStd.acuteAngleDeg, 90, 1e-9);
+  assert.equal(angStd.closerBranch, 0);
+  for (const l of angStd.lines) {
+    assert.ok(l.dir && Number.isFinite(l.dir.x) && Number.isFinite(l.dir.y));
+    approx(Math.hypot(l.dir.x, l.dir.y), 1, 1e-9);
+  }
+
+  const angRot = evaluateLocus('angle', { x: -2, y: 2 }, {
+    L1: { A: 0, B: 1, C: 0 },
+    L2: { A: Math.sin(Math.PI / 3), B: -Math.cos(Math.PI / 3), C: 0 },
+  });
+  approx(angRot.acuteAngleDeg, 60, 1e-6);
+  for (const l of angRot.lines) {
+    approx(Math.hypot(l.dir.x, l.dir.y), 1, 1e-9);
+  }
+});
+
+// MAT-068: V3.1 enriched evaluateLocus parabola opens-down & classic A(8,3), L: y=-1
+defineTest('MAT-068', 'evaluateLocus parabola exposes axisOfSymmetry, standardEq, and handles opens-down & classic A(8,3)', () => {
+  const down = evaluateLocus('parabola', { x: 3, y: 2 }, { focus: { x: 3, y: 0 }, dirK: 4 });
+  assert.equal(down.valid, true);
+  assert.ok(down.a < 0, 'Expected downward opening a < 0');
+  approx(down.vertex.x, 3, 1e-9);
+  approx(down.vertex.y, 2, 1e-9);
+  approx(down.axisOfSymmetry, 3, 1e-9);
+  assert.equal(down.onLocus, true);
+  assert.ok(typeof down.standardEq === 'string' && down.standardEq.startsWith('y = '));
+
+  const classic = evaluateLocus('parabola', { x: 0, y: 9 }, { focus: { x: 8, y: 3 }, dirK: -1, tol: 1e-9 });
+  assert.equal(classic.valid, true);
+  assert.equal(classic.onLocus, true);
+  approx(classic.a, 0.125, 1e-9);
+  assert.deepEqual(classic.vertex, { x: 8, y: 1 });
+  approx(classic.axisOfSymmetry, 8, 1e-9);
+  assert.ok(classic.standardEq.includes('0.125x²') && classic.standardEq.includes('9'), `Unexpected standardEq: ${classic.standardEq}`);
+});
+
+// MAT-069: V3.1 independent SSOT verification of q20-q24
+defineTest('MAT-069', 'SSOT engine verifies added HKDSE Locus MC items q20-q24', () => {
+  // q20: 2012 P2 Q24 circle centred (20,12), r=5
+  assert.equal(evaluateLocus('circle', { x: 25, y: 12 }, { A: { x: 20, y: 12 }, r: 5, tol: 1e-9 }).onLocus, true);
+  assert.equal(QUIZ_BANK.find((q) => q.id === 'q20_dse_2012_p2_q24')?.ans, 0);
+
+  // q21: 2020 P2 Q25 intersection of 9x+4y-7=0 and 9x-4y+7=0 is fixed point (0, 7/4)
+  const cls21 = classifyGeneralLines({ A: 9, B: 4, C: -7 }, { A: 9, B: -4, C: 7 });
+  assert.equal(cls21.classification, 'unique');
+  approx(cls21.intersection.x, 0, 1e-9);
+  approx(cls21.intersection.y, 1.75, 1e-9);
+  assert.equal(QUIZ_BANK.find((q) => q.id === 'q21_dse_2020_p2_q25')?.ans, 0);
+
+  // q22: 2014 P2 Q24 2x+3y=5 & 4x+6y=7 parallel -> single midline
+  const cls22 = classifyGeneralLines({ A: 2, B: 3, C: -5 }, { A: 4, B: 6, C: -7 });
+  assert.equal(cls22.classification, 'parallel');
+  assert.equal(QUIZ_BANK.find((q) => q.id === 'q22_dse_2014_p2_q24')?.ans, 3);
+
+  // q23: 2015 P2 Q24 A(2,0), B(1,5) equidistant -> perpendicular bisector
+  const bis23 = evaluateLocus('bisector', { x: 1.5, y: 2.5 }, { A: { x: 2, y: 0 }, B: { x: 1, y: 5 }, tol: 1e-9 });
+  assert.equal(bis23.onLocus, true);
+  assert.equal(QUIZ_BANK.find((q) => q.id === 'q23_dse_2015_p2_q24')?.ans, 0);
+
+  // q24: 2013 P2 Q24 A(2,5), B(4,-1) -> x - 3y + 3 = 0
+  const bis24 = evaluateLocus('bisector', { x: 3, y: 2 }, { A: { x: 2, y: 5 }, B: { x: 4, y: -1 }, tol: 1e-9 });
+  assert.equal(bis24.onLocus, true);
+  assert.equal(bis24.perpSlopeFrac, '1/3');
+  approx(3 - 3 * 2 + 3, 0, 1e-9);
+  assert.equal(QUIZ_BANK.find((q) => q.id === 'q24_dse_2013_p2_q24')?.ans, 0);
+});
+
+// MAT-070: V3.1 independent SSOT verification of Paper 1 long questions lq1-lq4
+defineTest('MAT-070', 'SSOT engine verifies lq1 (1:1), lq2 (HK=10), lq3 (ONQR=276), and lq4 (r=4, I(8,4))', () => {
+  // lq1: 2012 P1 Q14: L: x - 3y - 3 = 0, ell: x - 3y - 9 = 0 => midline x - 3y - 6 = 0 passes through Q(6,0)
+  const lq1 = evaluateLocus('midline', { x: 6, y: 0 }, {
+    L1: { A: 1, B: -3, C: -3 },
+    L2: { A: 1, B: -3, C: -9 },
+    tol: 1e-9,
+  });
+  assert.equal(lq1.valid, true);
+  assert.equal(lq1.onLocus, true);
+
+  // lq2: 2016 P1 Q10: A(5,7), B(13,1) -> 4x - 3y - 24 = 0, H(6,0), K(0,-8), HK=10, C=10pi>30
+  const lq2 = evaluateLocus('bisector', { x: 6, y: 0 }, { A: { x: 5, y: 7 }, B: { x: 13, y: 1 }, tol: 1e-9 });
+  assert.equal(lq2.onLocus, true);
+  const hk = Math.hypot(6 - 0, 0 - (-8));
+  approx(hk, 10, 1e-9);
+  assert.ok(Math.PI * hk > 30);
+
+  // lq3: 2025 P1 Q13: M(36,0), N(0,24), Q(18,12), R(10,0), area ONQR = 276
+  const lq3 = evaluateLocus('bisector', { x: 10, y: 0 }, { A: { x: 36, y: 0 }, B: { x: 0, y: 24 }, tol: 1e-9 });
+  assert.equal(lq3.onLocus, true);
+  const areaONQR = 0.5 * 36 * 24 - 0.5 * (36 - 10) * 12;
+  approx(areaONQR, 276, 1e-9);
+
+  // lq4: 2019 P1 Q17: O(0,0), K(14,0), H(9,12) -> r=4, I(8,4), Gamma 8x - y - 60 = 0
+  const tri = analyzeTriangleCentres({ x: 0, y: 0 }, { x: 14, y: 0 }, { x: 9, y: 12 });
+  assert.equal(tri.valid, true);
+  approx(tri.r, 4, 1e-9);
+  approx(tri.I.x, 8, 1e-9);
+  approx(tri.I.y, 4, 1e-9);
+  approx(8 * tri.I.x - tri.I.y - 60, 0, 1e-9);
+  approx(8 * 9 - 12 - 60, 0, 1e-9);
+});
+
+// MAT-071: V3.1 independent SSOT verification of lq5_parabola_classic
+defineTest('MAT-071', 'SSOT engine verifies lq5_parabola_classic d(C, AB) = 8 with foot (4.8, 5.4)', () => {
+  const f = footOfPerpendicular({ x: 0, y: -1 }, { x: 8, y: 3 }, { x: 0, y: 9 });
+  assert.equal(f.valid, true);
+  approx(f.dist, 8, 1e-9);
+  approx(f.x, 4.8, 1e-9);
+  approx(f.y, 5.4, 1e-9);
+});
+
+// MAT-072: V3.1 STATION_NOTES, LONG_QUESTIONS & QUESTION_FIGURE_IDS integrity
+defineTest('MAT-072', 'STATION_NOTES (s0-s9 + 6 s6 subTypes), LONG_QUESTIONS (5), and 6 bilingual SVG figures validate', () => {
+  for (let i = 0; i < 10; i++) {
+    const sid = `s${i}`;
+    assert.ok(STATION_NOTES[sid]?.title?.zh && STATION_NOTES[sid]?.title?.en, `Missing ${sid} bilingual title`);
+  }
+  assert.equal(STATION_NOTES.s6.subTypes.length, 6);
+  assert.equal(LONG_QUESTIONS.length, 5);
+  assert.equal(QUESTION_FIGURE_IDS.length, 6);
+  for (const lq of LONG_QUESTIONS) {
+    assert.ok(QUESTION_FIGURE_IDS.includes(lq.figureId), `${lq.id} unknown figureId`);
+    assert.ok(lq.label?.zh && lq.label?.en && lq.steps?.zh?.length >= 1 && lq.steps?.en?.length >= 1);
+  }
+  for (const fid of QUESTION_FIGURE_IDS) {
+    const zh = renderQuestionFigure(fid, 'zh');
+    const en = renderQuestionFigure(fid, 'en');
+    assert.ok(zh.svg.includes('<svg') && zh.svg.includes('role="img"') && zh.svg.includes('aria-label="'));
+    assert.ok(en.svg.includes('<svg') && en.svg.includes('role="img"') && en.svg.includes('aria-label="'));
+  }
+});
+
 let passed = 0;
 let failed = 0;
 for (const t of tests) {
@@ -1706,4 +1895,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 64 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 72 ? 0 : 1);

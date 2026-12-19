@@ -12,6 +12,8 @@ import { MASTERY_RANK, SessionStateStack, clearProgress, loadProgress, parseDeep
 import { TourAudioEngine } from './tourAudioEngine.js';
 import { TutorController } from './tutorEngine.js';
 import { resolveLabSubtitle, resolveTutorCue } from './tutorCues.js';
+import { LONG_QUESTIONS, STATION_NOTES, renderQuestionFigure } from './stationNotes.js';
+import { startMiniLocusLoop } from './locusMiniCanvas.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -95,12 +97,18 @@ export function initApp() {
     glossaryFilter: 'all',
     quizFilter: 'all',
     quizView: 'question',
+    quizTab: 'mc',
     quizStickyIdx: null,
     mastery: {},
     quizIndex: 0,
     quizAnswers: Array(QUIZ_BANK.length).fill(null),
+    quizPicked: Array(QUIZ_BANK.length).fill(null),
     quizRevealed: Array(QUIZ_BANK.length).fill(false),
     quizHintOpen: Array(QUIZ_BANK.length).fill(false),
+    longHintOpen: Array(LONG_QUESTIONS.length).fill(false),
+    longAnsOpen: Array(LONG_QUESTIONS.length).fill(false),
+    notesLocusType: null,
+    _stopMiniLoop: null,
     curFill: null,
     tutorPointer: null,
     lastTutorTapAt: 0,
@@ -222,7 +230,7 @@ export function initApp() {
 
   function playStationVoice() {
     if (!E.voiceOn || !E.sc || E.teacherMode) return;
-    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open')) return;
+    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || notesModal.classList.contains('open')) return;
     const trackGroup = E.lang === 'en' ? 'tour_en' : 'tour_zh';
     audioEngine.playChannel({
       channel: 'tour',
@@ -236,7 +244,7 @@ export function initApp() {
 
   function playTutorVoice() {
     if (!E.voiceOn || !E.sc) return;
-    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open')) return;
+    if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || notesModal.classList.contains('open')) return;
     const fallback = getTutorVoiceText();
     if (E.lang === 'zh') {
       audioEngine.playChannel({
@@ -313,6 +321,8 @@ export function initApp() {
     }
     const dynResetBtn = $('btn-reset');
     if (dynResetBtn) dynResetBtn.textContent = tUi('resetBtn');
+    const notesBtnEl = $('btn-notes');
+    if (notesBtnEl) notesBtnEl.textContent = tUi('notesBtn');
     $('btn-glossary').textContent = tUi('glossaryBtn');
     $('btn-quiz').textContent = tUi('quizBtn');
     if (speedBtn) {
@@ -610,6 +620,12 @@ export function initApp() {
       item.textContent = l.t;
       telemetryBarEl.append(item);
     });
+    const mNotesBtn = document.createElement('button');
+    mNotesBtn.id = 'btn-mobile-open-notes';
+    mNotesBtn.className = 'btn notes-mobile-btn';
+    mNotesBtn.textContent = tUi('notesMobileCta');
+    mNotesBtn.onclick = () => openNotesModal();
+    telemetryBarEl.append(mNotesBtn);
   }
 
   const api = {
@@ -924,8 +940,9 @@ export function initApp() {
     if (E.tourMode && E.voiceOn && !E.teacherMode) playStationVoice();
     buildControls(E.tourMode && E.finished);
     updateTimeline();
-    renderGlossaryModal();
-    renderQuizModal();
+    if (glossaryModal.classList.contains('open')) renderGlossaryModal();
+    if (quizModal.classList.contains('open')) renderQuizModal();
+    if (notesModal.classList.contains('open')) renderNotesModal();
   }
 
   function toggleTheatre(force) {
@@ -1118,9 +1135,211 @@ export function initApp() {
     draw();
   }
 
-  /* ---------- Modals (Quiz + Glossary) with SessionStateStack ---------- */
+  /* ---------- Modals (Quiz + Glossary + Notes) with SessionStateStack ---------- */
   const quizModal = $('quiz-modal');
   const glossaryModal = $('glossary-modal');
+  const notesModal = $('notes-modal');
+
+  function locusModeToTypeNo(mode) {
+    if (mode === 'circle' || mode === 'diameter') return 1;
+    if (mode === 'parallel') return 2;
+    if (mode === 'midline') return 3;
+    if (mode === 'angle') return 5;
+    if (mode === 'parabola') return 6;
+    return 4;
+  }
+
+  function stopGlossaryMiniLoop() {
+    if (typeof E._stopMiniLoop === 'function') {
+      try { E._stopMiniLoop(); } catch (_) { /* noop */ }
+      E._stopMiniLoop = null;
+    }
+  }
+
+  function openNotesModal() {
+    if (!notesModal) return;
+    if (!stack.has('notes')) {
+      stack.push('notes', { playing: E.playing });
+    }
+    E.playing = false;
+    audioEngine.stop();
+    updatePlayBtn();
+    if (E.sc && E.sc.id === 's6' && E.st) {
+      E.notesLocusType = locusModeToTypeNo(E.st.mode);
+    }
+    renderNotesModal();
+    notesModal.classList.add('open');
+    notesModal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeNotesModal() {
+    if (!notesModal) return;
+    notesModal.classList.remove('open');
+    notesModal.setAttribute('aria-hidden', 'true');
+    const snap = stack.pop('notes');
+    if (snap) {
+      E.playing = snap.playing;
+      updatePlayBtn();
+    }
+  }
+
+  function renderNotesModal() {
+    const body = $('notes-body');
+    const titleElModal = $('notes-title');
+    const closeBtnModal = $('btn-notes-close');
+    if (!body || !E.sc) return;
+    const lang = E.lang;
+    const l = lang === 'en' ? 'en' : 'zh';
+    const note = STATION_NOTES[E.sc.id] || STATION_NOTES.s0;
+    if (titleElModal) titleElModal.textContent = (note.title && (note.title[l] || note.title.zh)) || tUi('notesTitle');
+    if (closeBtnModal) closeBtnModal.textContent = tUi('notesClose');
+    body.innerHTML = '';
+
+    let activeData = note;
+    if (Array.isArray(note.subTypes) && note.subTypes.length > 0) {
+      const selType = (E.notesLocusType >= 1 && E.notesLocusType <= 6)
+        ? E.notesLocusType
+        : locusModeToTypeNo(E.st && E.st.mode);
+      E.notesLocusType = selType;
+
+      const subTabs = document.createElement('div');
+      subTabs.className = 'notes-subtabs';
+      note.subTypes.forEach((stItem) => {
+        const b = document.createElement('button');
+        b.className = 'notes-subtab' + (stItem.typeNo === selType ? ' on' : '');
+        b.dataset.notesType = String(stItem.typeNo);
+        b.textContent = `${stItem.typeNo}. ${stItem.title[l] || stItem.title.zh}`;
+        b.onclick = () => {
+          E.notesLocusType = stItem.typeNo;
+          renderNotesModal();
+        };
+        subTabs.append(b);
+      });
+      body.append(subTabs);
+
+      activeData = note.subTypes.find((x) => x.typeNo === selType) || note.subTypes[0];
+
+      const tryRow = document.createElement('div');
+      tryRow.className = 'q-hint-row';
+      tryRow.style.marginTop = '0';
+      tryRow.style.marginBottom = '10px';
+      const tagBadge = document.createElement('span');
+      tagBadge.className = 'locus-ref-tag';
+      tagBadge.style.marginTop = '0';
+      tagBadge.textContent = activeData.tag[l] || activeData.tag.zh;
+      const tryBtn = document.createElement('button');
+      tryBtn.className = 'btn';
+      tryBtn.dataset.notesTryPreset = activeData.presetId;
+      tryBtn.style.setProperty('--bc', 'var(--gold)');
+      tryBtn.textContent = `${tUi('notesTryModeBtn')} →`;
+      tryBtn.onclick = () => {
+        closeNotesModal();
+        startScene(6);
+        simApi.applyPreset(activeData.presetId);
+        draw();
+      };
+      tryRow.append(tagBadge, tryBtn);
+      body.append(tryRow);
+    }
+
+    // Condition -> Result dual cards
+    const clGrid = document.createElement('div');
+    clGrid.className = 'notes-cl-grid';
+    [
+      [tUi('notesCondLabel'), activeData.condition[l] || activeData.condition.zh, ''],
+      [tUi('notesResultLabel'), activeData.result[l] || activeData.result.zh, ' result'],
+    ].forEach(([lbl, txtVal, extraCls]) => {
+      const card = document.createElement('div');
+      card.className = 'notes-cl-card' + extraCls;
+      const k = document.createElement('span');
+      k.className = 'notes-cl-k';
+      k.textContent = lbl;
+      const p = document.createElement('p');
+      p.textContent = txtVal;
+      card.append(k, p);
+      clGrid.append(card);
+    });
+    body.append(clGrid);
+
+    // Formula strip
+    if (Array.isArray(activeData.formulas) && activeData.formulas.length) {
+      const eqStrip = document.createElement('div');
+      eqStrip.className = 'notes-eq-strip';
+      activeData.formulas.forEach((f) => {
+        const item = document.createElement('div');
+        item.className = 'notes-eq-item';
+        const fl = document.createElement('span');
+        fl.className = 'notes-eq-lbl';
+        fl.textContent = (f.label && (f.label[l] || f.label.zh)) || tUi('notesEqLabel');
+        const fv = document.createElement('span');
+        fv.className = 'notes-eq-val';
+        fv.textContent = f.expr;
+        item.append(fl, fv);
+        eqStrip.append(item);
+      });
+      body.append(eqStrip);
+    }
+
+    // Step-by-step derivation cards
+    if (Array.isArray(activeData.steps) && activeData.steps.length) {
+      const sh = document.createElement('h3');
+      sh.className = 'p-heading';
+      sh.textContent = tUi('notesStepsTitle');
+      body.append(sh);
+      activeData.steps.forEach((s) => {
+        const card = document.createElement('div');
+        card.className = 'notes-step-card';
+        const h4 = document.createElement('h4');
+        h4.textContent = s.h[l] || s.h.zh;
+        const p = document.createElement('p');
+        p.textContent = s.body[l] || s.body.zh;
+        card.append(h4, p);
+        if (s.formula) {
+          const fm = document.createElement('div');
+          fm.className = 'notes-formula';
+          fm.textContent = s.formula;
+          card.append(fm);
+        }
+        if (s.warn) {
+          const wn = document.createElement('div');
+          wn.className = 'notes-warn';
+          wn.textContent = `⚠ ${s.warn[l] || s.warn.zh}`;
+          card.append(wn);
+        }
+        body.append(card);
+      });
+    }
+
+    // Exam tips + Common traps side grid
+    const sideGrid = document.createElement('div');
+    sideGrid.className = 'notes-side-grid';
+    const exCard = document.createElement('div');
+    exCard.className = 'notes-exam-card';
+    const exH = document.createElement('h4');
+    exH.textContent = `◎ ${tUi('notesExamTitle')}`;
+    const exUl = document.createElement('ul');
+    ((activeData.examTips && (activeData.examTips[l] || activeData.examTips.zh)) || []).forEach((t) => {
+      const li = document.createElement('li');
+      li.textContent = t;
+      exUl.append(li);
+    });
+    exCard.append(exH, exUl);
+
+    const trCard = document.createElement('div');
+    trCard.className = 'notes-trap-card';
+    const trH = document.createElement('h4');
+    trH.textContent = `! ${tUi('notesTrapTitle')}`;
+    const trUl = document.createElement('ul');
+    ((activeData.traps && (activeData.traps[l] || activeData.traps.zh)) || []).forEach((t) => {
+      const li = document.createElement('li');
+      li.textContent = t;
+      trUl.append(li);
+    });
+    trCard.append(trH, trUl);
+
+    sideGrid.append(exCard, trCard);
+    body.append(sideGrid);
+  }
 
   function openQuizModal() {
     if (!stack.has('quiz')) {
@@ -1169,6 +1388,7 @@ export function initApp() {
       const ans = E.quizAnswers[idx];
       if (ans != null && ans !== q.ans) {
         E.quizAnswers[idx] = null;
+        E.quizPicked[idx] = null;
         E.quizRevealed[idx] = false;
         if (firstCleared < 0) firstCleared = idx;
       }
@@ -1177,9 +1397,165 @@ export function initApp() {
       E.quizIndex = firstCleared;
       E.quizFilter = 'todo';
       E.quizView = 'question';
+      E.quizTab = 'mc';
     }
     saveProgress(E.mastery, E.quizAnswers);
     renderQuizModal();
+  }
+
+  function renderLongQuestionsTab(container, lang) {
+    const l = lang === 'en' ? 'en' : 'zh';
+    const guide = document.createElement('div');
+    guide.className = 'lq-guide';
+    guide.textContent = tUi('longGuide');
+    container.append(guide);
+
+    const list = document.createElement('div');
+    list.className = 'lq-list';
+
+    LONG_QUESTIONS.forEach((lq, idx) => {
+      const card = document.createElement('article');
+      card.className = 'lq-card';
+      card.dataset.lqId = lq.id;
+
+      const head = document.createElement('div');
+      head.className = 'lq-head';
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'lq-title';
+      titleSpan.textContent = `${String(idx + 1).padStart(2, '0')} · ${lq.label[l] || lq.label.zh}`;
+      const badges = document.createElement('div');
+      badges.className = 'lq-badges';
+      const mkBadge = document.createElement('span');
+      mkBadge.className = 'q-badge';
+      mkBadge.textContent = `${lq.level} · ${lq.marks} ${l === 'en' ? 'marks' : '分'}`;
+      const verBadge = document.createElement('span');
+      verBadge.className = lq.verifiedKind === 'system' ? 'lq-badge-sys' : 'lq-badge-dse';
+      verBadge.textContent = lq.verifiedKind === 'system' ? tUi('longVerifiedSys') : tUi('longVerifiedDse');
+      badges.append(mkBadge, verBadge);
+      head.append(titleSpan, badges);
+      card.append(head);
+
+      const stem = document.createElement('p');
+      stem.className = 'lq-stem';
+      stem.textContent = lq.stem[l] || lq.stem.zh;
+      card.append(stem);
+
+      const partsWrap = document.createElement('div');
+      partsWrap.className = 'lq-parts';
+      lq.parts.forEach((pt) => {
+        const pr = document.createElement('div');
+        pr.className = 'lq-part-row';
+        const ptTxt = document.createElement('span');
+        ptTxt.textContent = `${pt.label} ${pt.text[l] || pt.text.zh}`;
+        const ptMk = document.createElement('span');
+        ptMk.className = 'lq-marks';
+        ptMk.textContent = `(${pt.marks} ${l === 'en' ? (pt.marks === 1 ? 'mark' : 'marks') : '分'})`;
+        pr.append(ptTxt, ptMk);
+        partsWrap.append(pr);
+      });
+      card.append(partsWrap);
+
+      if (lq.figureId) {
+        const figData = renderQuestionFigure(lq.figureId, l);
+        const fig = document.createElement('figure');
+        fig.className = 'q-figure';
+        fig.innerHTML = `${figData.svg}<figcaption>${figData.caption}</figcaption>`;
+        card.append(fig);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'lq-actions';
+
+      const hintOpen = Boolean(E.longHintOpen[idx]);
+      const hintBtn = document.createElement('button');
+      hintBtn.id = `lq-hint-${lq.id}`;
+      hintBtn.className = 'btn' + (hintOpen ? ' on' : '');
+      hintBtn.dataset.lqAct = 'hint';
+      hintBtn.style.setProperty('--bc', 'var(--amber)');
+      hintBtn.textContent = hintOpen ? tUi('quizHintHideBtn') : tUi('quizHintBtn');
+      hintBtn.onclick = () => {
+        E.longHintOpen[idx] = !E.longHintOpen[idx];
+        renderQuizModal();
+      };
+
+      const ansOpen = Boolean(E.longAnsOpen[idx]);
+      const ansBtn = document.createElement('button');
+      ansBtn.id = `lq-ans-${lq.id}`;
+      ansBtn.className = 'btn' + (ansOpen ? ' on' : '');
+      ansBtn.dataset.lqAct = 'answer';
+      ansBtn.style.setProperty('--bc', 'var(--gold)');
+      ansBtn.textContent = ansOpen ? tUi('longHideAnsBtn') : tUi('longShowAnsBtn');
+      ansBtn.onclick = () => {
+        E.longAnsOpen[idx] = !E.longAnsOpen[idx];
+        renderQuizModal();
+      };
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.className = 'btn';
+      jumpBtn.dataset.lqAct = 'jump';
+      jumpBtn.style.setProperty('--bc', 'var(--cyan)');
+      jumpBtn.textContent = tUi('longJumpBtn');
+      jumpBtn.onclick = () => {
+        closeQuizModal({ restore: false });
+        startScene(lq.stationIdx);
+        const targetScene = SCENES[lq.stationIdx];
+        if (targetScene && targetScene.presets && lq.presetId) {
+          const pr = targetScene.presets.find((p) => p.id === lq.presetId);
+          if (pr) {
+            Object.assign(E.st, pr.vals);
+            E.st.activePreset = pr.id;
+          }
+        }
+        if (lq.overrides && typeof lq.overrides === 'object') {
+          Object.assign(E.st, lq.overrides);
+          E.st.activePreset = null;
+        }
+        E._useBeatSubtitle = false;
+        buildControls();
+        renderLabDock();
+        updateTelemetryBar();
+        syncLabSubtitle({ force: true });
+        syncCanvasA11y({ immediate: true });
+        draw();
+      };
+
+      actions.append(hintBtn, ansBtn, jumpBtn);
+      card.append(actions);
+
+      if (hintOpen) {
+        const hBox = document.createElement('div');
+        hBox.className = 'q-hint';
+        hBox.textContent = lq.hint[l] || lq.hint.zh;
+        card.append(hBox);
+      }
+
+      if (ansOpen) {
+        const aBox = document.createElement('div');
+        aBox.className = 'lq-ans';
+        if (E.teacherMode) {
+          const tMsg = document.createElement('div');
+          tMsg.textContent = tUi('teacherHiddenAnswer');
+          aBox.append(tMsg);
+        } else {
+          const sum = document.createElement('div');
+          sum.className = 'lq-ans-sum';
+          sum.textContent = lq.answerSummary[l] || lq.answerSummary.zh;
+          const ol = document.createElement('ol');
+          ol.className = 'lq-steps';
+          (lq.steps[l] || lq.steps.zh || []).forEach((stLine) => {
+            const li = document.createElement('li');
+            li.textContent = stLine;
+            ol.append(li);
+          });
+          aBox.append(sum, ol);
+        }
+        card.append(aBox);
+      }
+
+      list.append(card);
+    });
+
+    container.append(list);
   }
 
   function renderQuizModal() {
@@ -1201,6 +1577,30 @@ export function initApp() {
     $('btn-quiz-close').textContent = tUi('quizClose');
 
     container.innerHTML = '';
+
+    // Top mode tabs: MC (24) vs Paper 1 Long Questions (5)
+    const tabBar = document.createElement('div');
+    tabBar.className = 'quiz-tabs';
+    [
+      ['mc', tUi('quizTabMc')],
+      ['long', tUi('quizTabLong')],
+    ].forEach(([tk, lbl]) => {
+      const tb = document.createElement('button');
+      tb.className = 'quiz-tab' + (E.quizTab === tk ? ' on' : '');
+      tb.dataset.quizTab = tk;
+      tb.textContent = lbl;
+      tb.onclick = () => {
+        E.quizTab = tk;
+        renderQuizModal();
+      };
+      tabBar.append(tb);
+    });
+    container.append(tabBar);
+
+    if (E.quizTab === 'long') {
+      renderLongQuestionsTab(container, lang);
+      return;
+    }
 
     // Filter + Diagnostic Report toolbar
     const filterBar = document.createElement('div');
@@ -1328,6 +1728,7 @@ export function initApp() {
     const item = QUIZ_BANK[E.quizIndex];
     const qData = item[lang] || item.zh;
     const chosen = E.quizAnswers[E.quizIndex];
+    const picked = E.quizPicked[E.quizIndex];
     const revealed = E.quizRevealed[E.quizIndex] || (!E.teacherMode && chosen != null);
 
     const dots = document.createElement('div');
@@ -1350,11 +1751,20 @@ export function initApp() {
     qBadge.textContent = `${item.level || 'F'} · ${item.marks || '1A'}`;
     qText.append(qMain, qBadge);
 
+    let figEl = null;
+    if (item.figureId) {
+      const figData = renderQuestionFigure(item.figureId, lang);
+      figEl = document.createElement('figure');
+      figEl.className = 'q-figure';
+      figEl.innerHTML = `${figData.svg}<figcaption>${figData.caption}</figcaption>`;
+    }
+
     const optsWrap = document.createElement('div');
     optsWrap.className = 'q-opts';
     qData.opts.forEach((optText, i) => {
       const btn = document.createElement('button');
       let cls = 'btn q-opt';
+      if (chosen == null && picked === i) cls += ' q-picked';
       if (chosen === i) cls += ' on';
       if (revealed) {
         if (i === item.ans) cls += ' q-right';
@@ -1364,27 +1774,19 @@ export function initApp() {
       btn.textContent = `${String.fromCharCode(65 + i)}. ${optText}`;
       btn.onclick = () => {
         if (E.quizAnswers[E.quizIndex] == null) {
-          E.quizAnswers[E.quizIndex] = i;
-          if (!E.teacherMode) E.quizRevealed[E.quizIndex] = true;
-          E.quizStickyIdx = E.quizIndex;
-          const targetScene = SCENES[item.stationIdx];
-          if (targetScene) {
-            upgradeMastery(E.mastery, targetScene.id, i === item.ans ? 'mastered' : 'applied');
-            updateStamps();
-          }
-          saveProgress(E.mastery, E.quizAnswers);
+          E.quizPicked[E.quizIndex] = i;
           renderQuizModal();
         }
       };
       optsWrap.append(btn);
     });
 
-    let hintRow = null;
-    let hintBox = null;
+    const attemptRow = document.createElement('div');
+    attemptRow.className = 'q-attempt-bar';
+
     const itemHint = item.hint && (item.hint[lang] || item.hint.zh);
+    let hintBox = null;
     if (itemHint) {
-      hintRow = document.createElement('div');
-      hintRow.className = 'q-hint-row';
       const hintBtn = document.createElement('button');
       hintBtn.id = 'btn-quiz-hint';
       hintBtn.className = 'btn' + (E.quizHintOpen[E.quizIndex] ? ' on' : '');
@@ -1394,13 +1796,70 @@ export function initApp() {
         E.quizHintOpen[E.quizIndex] = !E.quizHintOpen[E.quizIndex];
         renderQuizModal();
       };
-      hintRow.append(hintBtn);
+      attemptRow.append(hintBtn);
       if (E.quizHintOpen[E.quizIndex]) {
         hintBox = document.createElement('div');
         hintBox.className = 'q-hint';
         hintBox.textContent = itemHint;
       }
     }
+
+    if (chosen == null) {
+      const checkBtn = document.createElement('button');
+      checkBtn.id = 'btn-quiz-check';
+      checkBtn.className = 'btn' + (picked != null ? ' on' : '');
+      checkBtn.style.setProperty('--bc', 'var(--gold)');
+      checkBtn.textContent = tUi('quizCheckBtn');
+      checkBtn.disabled = picked == null;
+      checkBtn.onclick = () => {
+        if (picked == null) return;
+        E.quizAnswers[E.quizIndex] = picked;
+        if (!E.teacherMode) E.quizRevealed[E.quizIndex] = true;
+        E.quizStickyIdx = E.quizIndex;
+        const targetScene = SCENES[item.stationIdx];
+        if (targetScene) {
+          upgradeMastery(E.mastery, targetScene.id, picked === item.ans ? 'mastered' : 'applied');
+          updateStamps();
+        }
+        saveProgress(E.mastery, E.quizAnswers);
+        renderQuizModal();
+      };
+      attemptRow.append(checkBtn);
+    } else if (revealed) {
+      const retryOneBtn = document.createElement('button');
+      retryOneBtn.id = 'btn-quiz-retry-one';
+      retryOneBtn.className = 'btn';
+      retryOneBtn.style.setProperty('--bc', 'var(--violet)');
+      retryOneBtn.textContent = tUi('quizRetryOneBtn');
+      retryOneBtn.onclick = () => {
+        E.quizAnswers[E.quizIndex] = null;
+        E.quizPicked[E.quizIndex] = null;
+        E.quizRevealed[E.quizIndex] = false;
+        E.quizStickyIdx = null;
+        saveProgress(E.mastery, E.quizAnswers);
+        renderQuizModal();
+      };
+      attemptRow.append(retryOneBtn);
+    }
+
+    const attemptMsg = document.createElement('span');
+    const ansLetter = String.fromCharCode(65 + item.ans);
+    if (chosen == null && picked == null) {
+      attemptMsg.className = 'q-attempt-msg';
+      attemptMsg.textContent = tUi('quizPickPrompt');
+    } else if (chosen == null && picked != null) {
+      attemptMsg.className = 'q-attempt-msg picked';
+      attemptMsg.textContent = tUi('quizPickedPrompt').replace('{k}', String.fromCharCode(65 + picked));
+    } else if (chosen === item.ans) {
+      attemptMsg.className = 'q-attempt-msg ok';
+      attemptMsg.textContent = tUi('quizCorrectMsg').replace('{a}', ansLetter);
+    } else {
+      attemptMsg.className = 'q-attempt-msg bad';
+      attemptMsg.textContent = tUi('quizWrongMsg')
+        .replace('{s}', String.fromCharCode(65 + chosen))
+        .replace('{a}', ansLetter);
+    }
+    attemptRow.append(attemptMsg);
 
     let expBox = null;
     if (E.teacherMode && !E.quizRevealed[E.quizIndex]) {
@@ -1479,8 +1938,9 @@ export function initApp() {
     nextQ.onclick = () => { if (pos < visibleIndices.length - 1) { E.quizStickyIdx = null; E.quizIndex = visibleIndices[pos + 1]; renderQuizModal(); } };
 
     navRow.append(prevQ, jumpBtn, nextQ);
-    container.append(dots, qText, optsWrap);
-    if (hintRow) container.append(hintRow);
+    container.append(dots, qText);
+    if (figEl) container.append(figEl);
+    container.append(optsWrap, attemptRow);
     if (hintBox) container.append(hintBox);
     if (expBox) container.append(expBox);
     container.append(navRow);
@@ -1493,12 +1953,13 @@ export function initApp() {
     E.playing = false;
     audioEngine.stop();
     updatePlayBtn();
-    renderGlossaryModal();
     glossaryModal.classList.add('open');
     glossaryModal.setAttribute('aria-hidden', 'false');
+    renderGlossaryModal();
   }
 
   function closeGlossaryModal() {
+    stopGlossaryMiniLoop();
     glossaryModal.classList.remove('open');
     glossaryModal.setAttribute('aria-hidden', 'true');
     const snap = stack.pop('glossary');
@@ -1511,6 +1972,7 @@ export function initApp() {
   function renderGlossaryModal() {
     const body = $('glossary-body');
     if (!body) return;
+    stopGlossaryMiniLoop();
     $('glossary-title').textContent = tUi('glossaryTitle');
     body.innerHTML = '';
 
@@ -1526,6 +1988,60 @@ export function initApp() {
     const qRefWrap = document.createElement('section');
     qRefWrap.id = 'locus-quick-ref';
     qRefWrap.className = 'locus-ref-wrap';
+
+    const miniTitle = document.createElement('h3');
+    miniTitle.className = 'p-heading';
+    miniTitle.textContent = tUi('locusMiniTitle');
+    const miniGrid = document.createElement('div');
+    miniGrid.className = 'locus-mini-grid';
+    const miniNames = {
+      1: { zh: '圓', en: 'Circle' },
+      2: { zh: '一對平行線', en: '2 Parallel Lines' },
+      3: { zh: '中線', en: 'Midline' },
+      4: { zh: '垂直平分線', en: 'Perp. Bisector' },
+      5: { zh: '角平分線', en: 'Angle Bisectors' },
+      6: { zh: '拋物線', en: 'Parabola' },
+    };
+    LOCUS_QUICK_REF.forEach((entry) => {
+      const card = document.createElement('div');
+      card.className = 'locus-mini-card';
+      const cv = document.createElement('canvas');
+      cv.className = 'locus-mini-canvas';
+      cv.dataset.mini = String(entry.typeNo);
+      cv.setAttribute('aria-hidden', 'true');
+      const meta = document.createElement('div');
+      meta.className = 'locus-mini-meta';
+      const top = document.createElement('div');
+      top.className = 'locus-mini-top';
+      const no = document.createElement('span');
+      no.className = 'locus-mini-no';
+      no.textContent = `0${entry.typeNo}`;
+      const tg = document.createElement('span');
+      tg.className = 'locus-ref-tag';
+      tg.style.marginTop = '0';
+      tg.textContent = E.lang === 'en' ? entry.tagEn : entry.tagZh;
+      top.append(no, tg);
+      const nm = document.createElement('div');
+      nm.className = 'locus-mini-title';
+      nm.textContent = E.lang === 'en' ? miniNames[entry.typeNo].en : miniNames[entry.typeNo].zh;
+      const eq = document.createElement('div');
+      eq.className = 'locus-mini-eq';
+      eq.textContent = entry.eq;
+      const go = document.createElement('button');
+      go.className = 'seg locus-mini-go';
+      go.dataset.miniPreset = entry.presetId;
+      go.textContent = `${tUi('locusTestBtn')} →`;
+      go.onclick = () => {
+        closeGlossaryModal();
+        startScene(6);
+        simApi.applyPreset(entry.presetId);
+        draw();
+      };
+      meta.append(top, nm, eq, go);
+      card.append(cv, meta);
+      miniGrid.append(card);
+    });
+
     const qRefTitle = document.createElement('h3');
     qRefTitle.className = 'p-heading';
     qRefTitle.textContent = tUi('locusQuickRefTitle');
@@ -1582,7 +2098,7 @@ export function initApp() {
       row.append(cCol, sCol, eCol, actCol);
       qRefList.append(row);
     });
-    qRefWrap.append(qRefTitle, qRefHead, qRefList);
+    qRefWrap.append(miniTitle, miniGrid, qRefTitle, qRefHead, qRefList);
 
     const pTitle = document.createElement('h3');
     pTitle.className = 'p-heading';
@@ -1648,6 +2164,9 @@ export function initApp() {
       });
 
     body.append(gGrid, qRefWrap, pTitle, filterRow, pList);
+    if (glossaryModal.classList.contains('open')) {
+      E._stopMiniLoop = startMiniLocusLoop(qRefWrap);
+    }
   }
 
   /* ---------- Pointer Events with setPointerCapture ---------- */
@@ -1880,8 +2399,11 @@ export function initApp() {
     clearProgress();
     SCENES.forEach((sc) => { E.mastery[sc.id] = 'unvisited'; });
     E.quizAnswers = Array(QUIZ_BANK.length).fill(null);
+    E.quizPicked = Array(QUIZ_BANK.length).fill(null);
     E.quizRevealed = Array(QUIZ_BANK.length).fill(false);
     E.quizHintOpen = Array(QUIZ_BANK.length).fill(false);
+    E.longHintOpen = Array(LONG_QUESTIONS.length).fill(false);
+    E.longAnsOpen = Array(LONG_QUESTIONS.length).fill(false);
     E.quizIndex = 0;
     E.quizFilter = 'all';
     E.quizView = 'question';
@@ -1889,6 +2411,7 @@ export function initApp() {
     if (E.sc) upgradeMastery(E.mastery, E.sc.id, 'visited');
     renderLabDock();
     if (quizModal.classList.contains('open')) renderQuizModal();
+    if (notesModal && notesModal.classList.contains('open')) renderNotesModal();
     setFeedback(tUi('resetProgressDone'), 'good');
   }
 
@@ -1967,6 +2490,11 @@ export function initApp() {
   if (resetProgBtn) resetProgBtn.addEventListener('click', () => resetProgress());
   $('btn-glossary').addEventListener('click', () => openGlossaryModal());
   $('btn-glossary-close').addEventListener('click', () => closeGlossaryModal());
+  if ($('btn-notes')) $('btn-notes').addEventListener('click', () => openNotesModal());
+  if ($('btn-notes-close')) $('btn-notes-close').addEventListener('click', () => closeNotesModal());
+  if (notesModal) notesModal.addEventListener('click', (e) => { if (e.target === notesModal) closeNotesModal(); });
+  if (glossaryModal) glossaryModal.addEventListener('click', (e) => { if (e.target === glossaryModal) closeGlossaryModal(); });
+  if (quizModal) quizModal.addEventListener('click', (e) => { if (e.target === quizModal) closeQuizModal({ restore: true }); });
 
   if (telemetryToggleBtn) {
     telemetryToggleBtn.addEventListener('click', () => {
@@ -1982,6 +2510,7 @@ export function initApp() {
     if (e.code === 'Escape') {
       if (quizModal.classList.contains('open')) { closeQuizModal({ restore: true }); return; }
       if (glossaryModal.classList.contains('open')) { closeGlossaryModal(); return; }
+      if (notesModal && notesModal.classList.contains('open')) { closeNotesModal(); return; }
       if (E.voiceOn) audioEngine.stop();
       if (E.theatreMode) { toggleTheatre(false); return; }
       if (tutor.isBubbleOpen()) {
@@ -1998,7 +2527,8 @@ export function initApp() {
     if (isEditable) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const anyModal = quizModal.classList.contains('open')
-      || glossaryModal.classList.contains('open');
+      || glossaryModal.classList.contains('open')
+      || Boolean(notesModal && notesModal.classList.contains('open'));
     if (anyModal) return;
     if (e.code === 'Space') {
       if (tag === 'BUTTON') return;
@@ -2108,6 +2638,7 @@ export function initApp() {
     if (closeModals) {
       if (quizModal && quizModal.classList.contains('open')) closeQuizModal({ restore: false });
       if (glossaryModal && glossaryModal.classList.contains('open')) closeGlossaryModal();
+      if (notesModal && notesModal.classList.contains('open')) closeNotesModal();
     }
     startScene(h.sceneIdx);
     if (h.beatIdx != null) {
@@ -2155,6 +2686,8 @@ export function initApp() {
       speed: E.speed,
       quizFilter: E.quizFilter,
       quizView: E.quizView,
+      quizTab: E.quizTab,
+      notesOpen: Boolean(notesModal && notesModal.classList.contains('open')),
       mastery: { ...E.mastery },
       quizAnswers: [...E.quizAnswers],
       stackDepth: stack.stack.length,
@@ -2270,7 +2803,18 @@ export function initApp() {
     toggleTeacher: (on) => toggleTeacher(on),
     openQuiz: () => openQuizModal(),
     closeQuiz: (restore = true) => closeQuizModal({ restore }),
+    openNotes: () => openNotesModal(),
+    closeNotes: () => closeNotesModal(),
+    openGlossary: () => openGlossaryModal(),
+    closeGlossary: () => closeGlossaryModal(),
+    setQuizTab: (tab) => {
+      if (tab === 'mc' || tab === 'long') {
+        E.quizTab = tab;
+        renderQuizModal();
+      }
+    },
     answerQuiz: (idx) => {
+      E.quizPicked[E.quizIndex] = idx;
       E.quizAnswers[E.quizIndex] = idx;
       E.quizRevealed[E.quizIndex] = true;
       E.quizStickyIdx = E.quizIndex;
