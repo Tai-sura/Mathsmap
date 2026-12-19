@@ -1669,14 +1669,18 @@ function resolveS6Config(st) {
   if (mode === 'angle') {
     const Ox = st.locusOx ?? 0;
     const Oy = st.locusOy ?? 0;
+    const a1Deg = st.locusA1Deg ?? 0;
     const angDeg = st.locusAngleDeg ?? 90;
-    if (Math.abs(angDeg - 90) < 1e-6 && Math.abs(Ox) < 1e-6 && Math.abs(Oy) < 1e-6) {
+    if (Math.abs(a1Deg) < 1e-6 && Math.abs(angDeg - 90) < 1e-6 && Math.abs(Ox) < 1e-6 && Math.abs(Oy) < 1e-6) {
       return { tol: 0.25 };
     }
-    const rad = (angDeg * Math.PI) / 180;
+    const r1 = (a1Deg * Math.PI) / 180;
+    const r2 = ((a1Deg + angDeg) * Math.PI) / 180;
+    const a1 = Math.sin(r1), b1 = -Math.cos(r1);
+    const a2 = Math.sin(r2), b2 = -Math.cos(r2);
     return {
-      L1: { A: 0, B: 1, C: -Oy },
-      L2: { A: Math.sin(rad), B: -Math.cos(rad), C: -(Math.sin(rad) * Ox - Math.cos(rad) * Oy) },
+      L1: { A: a1, B: b1, C: -(a1 * Ox + b1 * Oy) },
+      L2: { A: a2, B: b2, C: -(a2 * Ox + b2 * Oy) },
       tol: 0.25,
     };
   }
@@ -1765,8 +1769,8 @@ const S6 = {
     { id: 's6-diameter', pedagogy: 'P3', label: { zh: '★ 直徑 ∠APB=90° (除 A,B)', en: '★ Diameter ∠APB=90° (excl. A,B)' }, vals: { mode: 'diameter', px: 3, py: 5, locusAx: 0, locusAy: 2, locusBx: 6, locusBy: 2, trail: [], seenDiameter: true } },
     { id: 's6-parallel', pedagogy: 'P4', label: { zh: '到定線距離 d=2 (兩平行線)', en: 'Dist=2 to Line (2 Parallel)' }, vals: { mode: 'parallel', px: 3, py: 4, locusM: 0, locusD: 2, locusRefK: 2, trail: [], seenPar: true } },
     { id: 's6-midline', pedagogy: 'P6', label: { zh: '兩平行線中線 (2018)', en: 'Parallel Midline (2018)' }, vals: { mode: 'midline', px: 2, py: 3, locusM: 0.5, locusC1: 5, locusC2: -1, trail: [], seenMid: true } },
-    { id: 's6-angle', pedagogy: 'P3', label: { zh: '雙角平分線', en: 'Two Bisectors' }, vals: { mode: 'angle', px: 2.5, py: -2.5, locusOx: 0, locusOy: 0, locusAngleDeg: 90, trail: [], seenAngle: true } },
-    { id: 's6-parabola', pedagogy: 'P7', label: { zh: '拋物線 PA = d(P, L)', en: 'Parabola PA = d(P, L)' }, vals: { mode: 'parabola', px: 3, py: 2, locusFocusX: 3, locusFocusY: 4, locusDirK: 0, trail: [], seenParabola: true } },
+    { id: 's6-angle', pedagogy: 'P3', label: { zh: '雙角平分線', en: 'Two Bisectors' }, vals: { mode: 'angle', px: 2.5, py: -2.5, locusOx: 0, locusOy: 0, locusA1Deg: 0, locusAngleDeg: 90, trail: [], seenAngle: true } },
+    { id: 's6-parabola', pedagogy: 'P7', label: { zh: '拋物線 PA = d(P, L)', en: 'Parabola PA = d(P, L)' }, vals: { mode: 'parabola', px: 3, py: 2, locusFocusX: 3, locusFocusY: 4, locusDirK: 0, parabolaWide: false, trail: [], seenParabola: true } },
   ],
   init() {
     return {
@@ -1785,10 +1789,12 @@ const S6 = {
       locusC2: -1,
       locusOx: 0,
       locusOy: 0,
+      locusA1Deg: 0,
       locusAngleDeg: 90,
       locusFocusX: 3,
       locusFocusY: 4,
       locusDirK: 0,
+      parabolaWide: false,
       locusMethod: 'geo',
       showFullLocus: true,
       teacherShowLocus: false,
@@ -1868,6 +1874,10 @@ const S6 = {
         ]));
       }
 
+      const isWideParabola = st.mode === 'parabola' && Boolean(
+        st.parabolaWide || (st.locusFocusX ?? 3) > 6 || (st.locusFocusY ?? 4) > 6 || (st.locusDirK ?? 0) < -2.5
+      );
+
       if (st.mode === 'bisector' || st.mode === 'diameter') {
         const sBx = sliderCtrl({
           label: 'B.x', min: 2, max: 8, step: 0.5, value: st.locusBx ?? 6,
@@ -1913,14 +1923,16 @@ const S6 = {
         refSliders.m = sM; refSliders.c1 = sC1; refSliders.c2 = sC2;
         extraCtrls.push(sM.wrap, sC1.wrap, sC2.wrap);
       } else if (st.mode === 'angle') {
-        extraCtrls.push(sliderCtrl({
-          label: lang === 'en' ? 'Angle (°)' : '兩線夾角', min: 30, max: 150, step: 10, value: st.locusAngleDeg ?? 90,
+        const sAng = sliderCtrl({
+          label: lang === 'en' ? 'Angle (°)' : '兩線夾角', min: 20, max: 160, step: 5, value: st.locusAngleDeg ?? 90,
           fmt: (v) => `${fmtN(v)}°`,
           onInput: (v) => { st.activePreset = null; st.locusAngleDeg = v; st.trail = []; api.explore(); api.check(); },
-        }).wrap);
+        });
+        refSliders.ang = sAng;
+        extraCtrls.push(sAng.wrap);
       } else if (st.mode === 'parabola') {
         const sFy = sliderCtrl({
-          label: 'A.y', min: 1, max: 7, step: 0.5, value: st.locusFocusY ?? 4,
+          label: 'A.y', min: -3, max: 7, step: 0.5, value: st.locusFocusY ?? 4,
           onInput: (v) => {
             const dk = st.locusDirK ?? 0;
             st.activePreset = null;
@@ -1931,7 +1943,7 @@ const S6 = {
           },
         });
         const sDir = sliderCtrl({
-          label: 'L: y=', min: -2, max: 3, step: 0.5, value: st.locusDirK ?? 0,
+          label: 'L: y=', min: -3, max: 6, step: 0.5, value: st.locusDirK ?? 0,
           onInput: (v) => {
             const fy = st.locusFocusY ?? 4;
             st.activePreset = null;
@@ -1945,16 +1957,66 @@ const S6 = {
         extraCtrls.push(sFy.wrap, sDir.wrap);
       }
 
+      const pxMin = isWideParabola ? -2 : -2.5;
+      const pxMax = isWideParabola ? 18 : 9.5;
+      const pyMin = isWideParabola ? -4 : -3.5;
+      const pyMax = isWideParabola ? 16 : 8.5;
       const sPx = sliderCtrl({
-        label: 'P.x', min: -2.5, max: 9.5, step: 0.25, value: st.px,
+        label: 'P.x', min: pxMin, max: pxMax, step: 0.25, value: Math.max(pxMin, Math.min(pxMax, st.px)),
         onInput: (v) => { st.activePreset = null; st.px = v; api.explore(); api.check(); },
       });
       const sPy = sliderCtrl({
-        label: 'P.y', min: -3.5, max: 8.5, step: 0.25, value: st.py,
+        label: 'P.y', min: pyMin, max: pyMax, step: 0.25, value: Math.max(pyMin, Math.min(pyMax, st.py)),
         onInput: (v) => { st.activePreset = null; st.py = v; api.explore(); api.check(); },
       });
       S6._pSliders = { px: sPx, py: sPy };
       S6._refSliders = refSliders;
+
+      const subPresetDefs = {
+        bisector: [
+          { id: 'bis-slash', zh: '斜線 AB', en: 'Slanted AB', vals: { locusAx: -1, locusAy: -1, locusBx: 5, locusBy: 3, px: 0, py: 4, trail: [] } },
+          { id: 'bis-horiz', zh: 'AB 水平', en: 'Horizontal AB', vals: { locusAx: 0, locusAy: 2, locusBx: 6, locusBy: 2, px: 3, py: 6, trail: [] } },
+          { id: 'bis-vert', zh: 'AB 鉛直', en: 'Vertical AB', vals: { locusAx: 3, locusAy: -1, locusBx: 3, locusBy: 5, px: 7, py: 2, trail: [] } },
+        ],
+        parallel: [
+          { id: 'par-slash', zh: '斜線 L', en: 'Slanted L', vals: { locusM: 0.5, locusRefK: 1, locusD: 2, px: 2, py: 4.24, trail: [] } },
+          { id: 'par-flat', zh: '水平 L', en: 'Horizontal L', vals: { locusM: 0, locusRefK: 2, locusD: 2, px: 3, py: 4, trail: [] } },
+          { id: 'par-steep', zh: '較陡 L', en: 'Steep L', vals: { locusM: 1.25, locusRefK: -1, locusD: 1.5, px: 2, py: 3.9, trail: [] } },
+        ],
+        midline: [
+          { id: 'mid-slash', zh: '斜線', en: 'Slanted', vals: { locusM: 0.5, locusC1: 5, locusC2: -1, px: 2, py: 3, trail: [] } },
+          { id: 'mid-flat', zh: '水平線', en: 'Horizontal', vals: { locusM: 0, locusC1: 5, locusC2: 1, px: 3, py: 3, trail: [] } },
+          { id: 'mid-narrow', zh: '較窄', en: 'Narrow', vals: { locusM: 0.5, locusC1: 3, locusC2: 1, px: 2, py: 3, trail: [] } },
+        ],
+        angle: [
+          { id: 'ang-90', zh: '直角 90°', en: 'Right 90°', vals: { locusOx: 0, locusOy: 0, locusA1Deg: 0, locusAngleDeg: 90, px: 3, py: 3, trail: [] } },
+          { id: 'ang-60', zh: '60° 相交', en: '60° Cross', vals: { locusOx: 2, locusOy: 2, locusA1Deg: 10, locusAngleDeg: 60, px: 5.5, py: 4.45, trail: [] } },
+          { id: 'ang-120', zh: '120° 相交', en: '120° Cross', vals: { locusOx: 2, locusOy: 2, locusA1Deg: 10, locusAngleDeg: 120, px: 3.7, py: 5.8, trail: [] } },
+        ],
+        parabola: [
+          { id: 'para-up', zh: '開口向上', en: 'Opens Up', vals: { locusFocusX: 3, locusFocusY: 4, locusDirK: 0, px: 3, py: 2, parabolaWide: false, trail: [] } },
+          { id: 'para-down', zh: '開口向下', en: 'Opens Down', vals: { locusFocusX: 3, locusFocusY: 1, locusDirK: 5, px: 3, py: 3, parabolaWide: false, trail: [] } },
+          { id: 'para-classic', zh: '經典例題 A(8,3), y=−1', en: 'Classic A(8,3), y=−1', vals: { locusFocusX: 8, locusFocusY: 3, locusDirK: -1, px: 12, py: 3, parabolaWide: true, trail: [] } },
+        ],
+      };
+      const modeSubs = subPresetDefs[st.mode || 'bisector'] || [];
+      const subBtns = modeSubs.map((sp) => {
+        const btn = choiceBtn(
+          lang === 'en' ? sp.en : sp.zh,
+          () => {
+            Object.assign(st, sp.vals);
+            st.trail = [];
+            st.activePreset = null;
+            api.explore();
+            api.check();
+            api.refresh();
+          },
+          { cls: 'sub-chip' }
+        );
+        btn.dataset.s6Subpreset = sp.id;
+        return btn;
+      });
+      const subWrap = subBtns.length ? el('div', { cls: 's6-subpresets' }, ...subBtns) : null;
 
       const isTeacher = Boolean(api.teacherMode);
       const locusVisible = isTeacher ? Boolean(st.teacherShowLocus) : (st.showFullLocus !== false);
@@ -1983,10 +2045,11 @@ const S6 = {
       methodBtn.id = 'btn-locus-method';
 
       const snapBtn = choiceBtn(
-        st.snapToLocus ? (lang === 'en' ? 'Snap: ON' : '吸附：開') : (lang === 'en' ? 'Snap: OFF' : '吸附：關'),
+        st.snapToLocus ? (lang === 'en' ? 'Glide Snap: ON' : '吸附滑行：開') : (lang === 'en' ? 'Glide Snap: OFF' : '吸附滑行：關'),
         () => { st.snapToLocus = !st.snapToLocus; api.refresh(); },
         { cls: st.snapToLocus ? 'on' : '', color: 'var(--amber)' }
       );
+      snapBtn.id = 'btn-locus-snap';
 
       const clearBtn = choiceBtn(
         lang === 'en' ? `Clear (${st.trail.length})` : `清點跡 (${st.trail.length})`,
@@ -1994,11 +2057,15 @@ const S6 = {
         { color: 'var(--violet)' }
       );
 
+      const actionItems = subWrap
+        ? [subWrap, methodBtn, revealBtn, snapBtn, clearBtn]
+        : [methodBtn, revealBtn, snapBtn, clearBtn];
+
       return el(
         'div',
         { cls: 'ctrl-stack' },
         el('div', { cls: 'row' }, ...extraCtrls, sPx.wrap, sPy.wrap),
-        el('div', { cls: 'row' }, methodBtn, revealBtn, snapBtn, clearBtn)
+        el('div', { cls: 'row s6-action-row' }, ...actionItems)
       );
     },
   },
@@ -2012,8 +2079,12 @@ const S6 = {
   drag(id, px, py) {
     const p = this._p, st = this._st;
     if (!p || !st) return;
-    let wx = Math.max(-2.5, Math.min(9.5, p.invX(px)));
-    let wy = Math.max(-3.5, Math.min(8.5, p.invY(py)));
+    const minX = p.x0 + 0.3;
+    const maxX = p.x1 - 0.3;
+    const minY = p.y0 + 0.3;
+    const maxY = p.y1 - 0.3;
+    let wx = Math.max(minX, Math.min(maxX, p.invX(px)));
+    let wy = Math.max(minY, Math.min(maxY, p.invY(py)));
     const snap05 = (v) => Math.round(v * 2) / 2;
 
     if (id === 'A') {
@@ -2042,6 +2113,28 @@ const S6 = {
       st.activePreset = null;
       return;
     }
+    if (id === 'H1_ANG' || id === 'H2_ANG') {
+      const Ox = st.locusOx ?? 0;
+      const Oy = st.locusOy ?? 0;
+      const rawDeg = (Math.atan2(wy - Oy, wx - Ox) * 180) / Math.PI;
+      const a1 = st.locusA1Deg ?? 0;
+      const ang = st.locusAngleDeg ?? 90;
+      const a2 = a1 + ang;
+      if (id === 'H1_ANG') {
+        let delta = ((a2 - rawDeg) % 180 + 180) % 180;
+        delta = Math.max(20, Math.min(160, Math.round(delta)));
+        st.locusA1Deg = Math.round(a2 - delta);
+        st.locusAngleDeg = delta;
+      } else {
+        let delta = ((rawDeg - a1) % 180 + 180) % 180;
+        delta = Math.max(20, Math.min(160, Math.round(delta)));
+        st.locusAngleDeg = delta;
+      }
+      st.trail = [];
+      st.activePreset = null;
+      if (S6._refSliders?.ang?.input?.isConnected) S6._refSliders.ang.set(st.locusAngleDeg);
+      return;
+    }
     if (id === 'F') {
       const fx = snap05(wx);
       let fy = snap05(wy);
@@ -2063,7 +2156,7 @@ const S6 = {
         st.activePreset = null;
         if (S6._refSliders?.refK?.input?.isConnected) S6._refSliders.refK.set(rk);
       } else if (st.mode === 'parabola') {
-        let dk = Math.max(-2.5, Math.min(4.5, snap05(wy)));
+        let dk = Math.max(-3, Math.min(6, snap05(wy)));
         const fy = st.locusFocusY ?? 4;
         if (Math.abs(fy - dk) < 1) dk = dk <= fy ? fy - 1 : fy + 1;
         st.locusDirK = dk;
@@ -2099,29 +2192,37 @@ const S6 = {
           const ln = pre.line;
           const normSq = ln.A * ln.A + ln.B * ln.B;
           const sd = ln.A * wx + ln.B * wy + ln.C;
-          if (Math.abs(sd) / Math.sqrt(normSq) < 0.65) {
-            wx -= (ln.A * sd) / normSq;
-            wy -= (ln.B * sd) / normSq;
-          }
+          wx -= (ln.A * sd) / normSq;
+          wy -= (ln.B * sd) / normSq;
         } else if (mode === 'circle' || mode === 'diameter') {
           const ctr = pre.center;
           const a = Math.atan2(wy - ctr.y, wx - ctr.x);
           wx = ctr.x + pre.r * Math.cos(a);
           wy = ctr.y + pre.r * Math.sin(a);
-        } else if ((mode === 'angle' || mode === 'parallel') && pre.lines) {
-          for (const ln of pre.lines) {
-            const normSq = ln.A * ln.A + ln.B * ln.B;
-            const sd = ln.A * wx + ln.B * wy + ln.C;
-            if (Math.abs(sd) / Math.sqrt(normSq) < 0.65) {
-              wx -= (ln.A * sd) / normSq;
-              wy -= (ln.B * sd) / normSq;
-              break;
+        } else if ((mode === 'angle' || mode === 'parallel') && pre.lines && pre.lines.length) {
+          const ln = pre.lines[pre.closerBranch ?? 0] || pre.lines[0];
+          const normSq = ln.A * ln.A + ln.B * ln.B;
+          const sd = ln.A * wx + ln.B * wy + ln.C;
+          wx -= (ln.A * sd) / normSq;
+          wy -= (ln.B * sd) / normSq;
+        } else if (mode === 'parabola') {
+          let pyCurve = pre.a * wx * wx + pre.b * wx + pre.c;
+          if (pyCurve < minY || pyCurve > maxY) {
+            const targetY = Math.max(minY, Math.min(maxY, pyCurve));
+            const maxDxSq = 2 * pre.p * (targetY - pre.vertex.y);
+            if (maxDxSq >= 0) {
+              const sgn = wx >= pre.vertex.x ? 1 : -1;
+              wx = pre.vertex.x + sgn * Math.sqrt(maxDxSq);
+              pyCurve = targetY;
+            } else {
+              wx = pre.vertex.x;
+              pyCurve = pre.vertex.y;
             }
           }
-        } else if (mode === 'parabola') {
-          const pyCurve = pre.a * wx * wx + pre.b * wx + pre.c;
-          if (Math.abs(wy - pyCurve) < 0.75) wy = pyCurve;
+          wy = pyCurve;
         }
+        wx = Math.max(p.x0 + 0.1, Math.min(p.x1 - 0.1, wx));
+        wy = Math.max(p.y0 + 0.1, Math.min(p.y1 - 0.1, wy));
       }
     }
 
@@ -2160,6 +2261,8 @@ const S6 = {
     };
 
     if (mode === 'bisector') {
+      const mAB = ev.slopeABFrac === null ? 'undefined' : ev.slopeABFrac;
+      const mG = ev.perpSlopeFrac === null ? 'undefined' : ev.perpSlopeFrac;
       const eqStr = !ev.valid
         ? (lang === 'en' ? 'A = B coincident (whole plane)' : 'A、B 重合（整平面）')
         : useDist
@@ -2167,13 +2270,16 @@ const S6 = {
           : `${ev.line.label} (${ev.line.slopeLabel})`;
       return [
         { t: `P(${fmtN(P.x)}, ${fmtN(P.y)}) | PA=${fmtN(ev.PA)}, PB=${fmtN(ev.PB)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
+        ev.valid
+          ? { t: `M(${fmtN(ev.midpoint.x)},${fmtN(ev.midpoint.y)}) · m_AB=${mAB} · m_Γ=${mG}`, color: PAL.amber, size: 12.2, bold: true, mono: true }
+          : { t: lang === 'en' ? 'A = B' : 'A、B 重合', color: PAL.amber, size: 12.5, bold: true },
         {
           t: ev.onLocus
-            ? (lang === 'en' ? `PA ≈ PB ✓ (On Bisector)` : `PA ≈ PB ✓（位於垂直平分線）`)
+            ? (lang === 'en' ? 'PA ≈ PB ✓ (On Bisector)' : 'PA ≈ PB ✓（位於垂直平分線）')
             : (lang === 'en' ? `|PA − PB| = ${fmtN(ev.diff)} (Keep dragging!)` : `|PA − PB| = ${fmtN(ev.diff)}（繼續拖動點 P！）`),
-          color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true,
+          color: ev.onLocus ? PAL.green : PAL.amber, size: 12.5, bold: true,
         },
-        maskEq ? hiddenLine : { t: lang === 'en' ? `Locus: ${eqStr}` : `軌跡方程：${eqStr}`, color: PAL.pink, size: 13.5, bold: true, mono: true },
+        maskEq ? hiddenLine : { t: lang === 'en' ? `Locus: ${eqStr}` : `軌跡方程：${eqStr}`, color: PAL.pink, size: 13, bold: true, mono: true },
       ];
     }
 
@@ -2181,21 +2287,23 @@ const S6 = {
       const r = cfg.r;
       const eqStr = useDist
         ? `√((x−${fmtN(cfg.A.x)})²+(y−${fmtN(cfg.A.y)})²)=${fmtN(r)} ⇒ ${ev.stdEq}`
-        : `${ev.stdEq} (${ev.generalEq})`;
+        : `${ev.stdEq}`;
       return [
         { t: `P(${fmtN(P.x)}, ${fmtN(P.y)}) | PA = ${fmtN(ev.PA)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
         {
           t: ev.onLocus ? (lang === 'en' ? `PA ≈ ${fmtN(r)} ✓ (On Circle)` : `PA ≈ ${fmtN(r)} ✓（位於圓上）`) : `|PA − ${fmtN(r)}| = ${fmtN(ev.diff)}`,
           color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true,
         },
-        maskEq ? hiddenLine : { t: eqStr, color: PAL.pink, size: 13, bold: true, mono: true },
+        maskEq ? hiddenLine : { t: eqStr, color: PAL.pink, size: 12.8, bold: true, mono: true },
+        maskEq ? hiddenLine : { t: ev.generalEq, color: PAL.dim, size: 11.8, mono: true },
       ];
     }
 
     if (mode === 'diameter') {
       const angTxt = ev.angleDeg != null ? `${fmtN(ev.angleDeg)}°` : '—';
+      const dpTxt = ev.isExcludedEndpoint ? '—' : fmtN(ev.dotProduct);
       const statusTxt = ev.isExcludedEndpoint
-        ? (lang === 'en' ? 'Excluded endpoint A / B (not in locus!)' : '剔除端點 A、B（不在軌跡上！）')
+        ? (lang === 'en' ? '⚠ Excluded endpoint A / B (∠APB undefined!)' : '⚠ 剔除端點 A、B（∠APB 無定義！）')
         : ev.onLocus
           ? (lang === 'en' ? '∠APB ≈ 90° ✓ (Circle, excl. A & B)' : '∠APB ≈ 90° ✓（以 AB 為直徑，除 A, B）')
           : (lang === 'en' ? `∠APB = ${angTxt} (target 90°)` : `∠APB = ${angTxt}（目標 90°）`);
@@ -2204,25 +2312,27 @@ const S6 = {
         : `${ev.stdEq} (C(${fmtN(ev.center.x)},${fmtN(ev.center.y)}), excl. A,B)`;
       return [
         { t: `P(${fmtN(P.x)}, ${fmtN(P.y)}) | ∠APB = ${angTxt}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
-        { t: statusTxt, color: ev.isExcludedEndpoint ? PAL.pink : (ev.onLocus ? PAL.green : PAL.amber), size: 13, bold: true },
-        maskEq ? hiddenLine : { t: eqStr, color: PAL.pink, size: 12.5, bold: true, mono: true },
+        { t: `(A−P)·(B−P) = ${dpTxt} | AB = ${fmtN(ev.diameterLen)}`, color: ev.isExcludedEndpoint ? PAL.pink : PAL.amber, size: 12.2, bold: true, mono: true },
+        { t: statusTxt, color: ev.isExcludedEndpoint ? PAL.pink : (ev.onLocus ? PAL.green : PAL.amber), size: 12.5, bold: true },
+        maskEq ? hiddenLine : { t: eqStr, color: PAL.pink, size: 12.2, bold: true, mono: true },
       ];
     }
 
     if (mode === 'parallel') {
       const d = cfg.d;
       const m = st.locusM ?? 0;
-      const refK = st.locusRefK ?? 2;
       const labels = ev.lines ? ev.lines.map((l) => l.label).join(' & ') : '';
+      const brName = ev.closerBranch === 0 ? 'Γ₁' : 'Γ₂';
       return [
         { t: `P(${fmtN(P.x)}, ${fmtN(P.y)}) | d(P, L) = ${fmtN(ev.dist)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
+        { t: lang === 'en' ? `Near ${brName} | 2d = ${fmtN(ev.lineSeparation)}` : `靠近 ${brName}｜兩軌跡間距 2d = ${fmtN(ev.lineSeparation)}`, color: PAL.amber, size: 12.2, bold: true, mono: true },
         maskEq ? hiddenLine : {
           t: `${labels} (${useDist ? 'd=±' + fmtN(d) : (m === 0 ? '2 parallel lines!' : `Δc=±${fmtN(ev.verticalOffset)}`)})`,
-          color: PAL.pink, size: 13, bold: true, mono: true,
+          color: PAL.pink, size: 12.5, bold: true, mono: true,
         },
         {
           t: ev.onLocus ? (lang === 'en' ? `d ≈ ${fmtN(d)} ✓ (On Parallel Locus)` : `距離 d ≈ ${fmtN(d)} ✓（位於兩平行軌跡上）`) : `|d − ${fmtN(d)}| = ${fmtN(ev.diff)}`,
-          color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true,
+          color: ev.onLocus ? PAL.green : PAL.amber, size: 12.5, bold: true,
         },
       ];
     }
@@ -2234,7 +2344,7 @@ const S6 = {
           ? `d₁=d₂ (×${fmtN(ev.alignScale)}) ⇒ ${ev.line.label}`
           : `${ev.line.label} (${ev.line.slopeLabel})`;
       return [
-        { t: `P(${fmtN(P.x)}, ${fmtN(P.y)}) | d₁=${fmtN(ev.d1)}, d₂=${fmtN(ev.d2)}`, color: PAL.cyan, size: 13, bold: true, mono: true },
+        { t: `P(${fmtN(P.x)}, ${fmtN(P.y)}) | d₁=${fmtN(ev.d1)}, d₂=${fmtN(ev.d2)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
         {
           t: ev.onLocus ? (lang === 'en' ? 'd₁ ≈ d₂ ✓ (Midline between L₁ & L₂)' : 'd₁ ≈ d₂ ✓（兩平行線正中線）') : `|d₁ − d₂| = ${fmtN(ev.diff)}`,
           color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true,
@@ -2244,26 +2354,34 @@ const S6 = {
     }
 
     if (mode === 'parabola') {
+      const dirLabel = ev.opens === 'up'
+        ? (lang === 'en' ? 'Opens Up' : '開口向上')
+        : (lang === 'en' ? 'Opens Down' : '開口向下');
       const eqStr = !ev.valid
         ? '—'
         : useDist
-          ? `√((x−${fmtN(ev.focus.x)})²+(y−${fmtN(ev.focus.y)})²)=|y−${fmtN(ev.dirK)}| ⇒ ${ev.vertexEq}`
+          ? `√((x−${fmtN(ev.focus.x)})²+(y−${fmtN(ev.focus.y)})²)=|y−${fmtN(ev.dirK)}|`
           : `${ev.vertexEq} · V(${fmtN(ev.vertex.x)},${fmtN(ev.vertex.y)})`;
       return [
-        { t: `P(${fmtN(P.x)}, ${fmtN(P.y)}) | PA=${fmtN(ev.PA)}, dL=${fmtN(ev.dL)}`, color: PAL.cyan, size: 13, bold: true, mono: true },
+        { t: `P(${fmtN(P.x)}, ${fmtN(P.y)}) | PA=${fmtN(ev.PA)}, PN=${fmtN(ev.dL)}`, color: PAL.cyan, size: 13.5, bold: true, mono: true },
         {
-          t: ev.onLocus ? (lang === 'en' ? 'PA ≈ d(P, L) ✓ (On Parabola)' : 'PA ≈ d(P, L) ✓（位於拋物線上）') : `|PA − d(P,L)| = ${fmtN(ev.diff)}`,
-          color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true,
+          t: ev.onLocus
+            ? (lang === 'en' ? `PA ≈ PN ✓ (${dirLabel})` : `PA ≈ PN ✓（${dirLabel}）`)
+            : `|PA − PN| = ${fmtN(ev.diff)} · ${dirLabel}`,
+          color: ev.onLocus ? PAL.green : PAL.amber, size: 12.5, bold: true,
         },
-        maskEq ? hiddenLine : { t: eqStr, color: PAL.pink, size: 12.5, bold: true, mono: true },
+        maskEq ? hiddenLine : { t: eqStr, color: PAL.pink, size: 12.2, bold: true, mono: true },
+        maskEq ? hiddenLine : { t: ev.standardEq || '', color: PAL.dim, size: 11.8, mono: true },
       ];
     }
 
     const labels = ev.lines ? ev.lines.map((l) => l.label).join('  &  ') : 'y = x & y = −x';
+    const brTxt = ev.closerBranch === 0 ? 'Γ₁' : 'Γ₂';
+    const acuteTxt = ev.acuteAngleDeg != null ? `${fmtN(ev.acuteAngleDeg)}°` : '—';
     return [
-      { t: lang === 'en' ? `d(P, L₁)=${fmtN(ev.d1)}, d(P, L₂)=${fmtN(ev.d2)}` : `到兩線距離：d₁=${fmtN(ev.d1)}，d₂=${fmtN(ev.d2)}`, color: PAL.cyan, size: 13, bold: true, mono: true },
-      maskEq ? hiddenLine : { t: `${labels} (2 ⊥ lines!)`, color: PAL.pink, size: 13, bold: true, mono: true },
-      { t: ev.onLocus ? (lang === 'en' ? 'Equidistant to both lines ✓' : '與兩相交線等距 ✓') : (lang === 'en' ? 'Drag onto either bisector' : '拖至任一角平分線體驗等距'), color: ev.onLocus ? PAL.green : PAL.amber, size: 13, bold: true },
+      { t: lang === 'en' ? `d₁=${fmtN(ev.d1)}, d₂=${fmtN(ev.d2)} | ∠=${acuteTxt} (${brTxt})` : `d₁=${fmtN(ev.d1)}，d₂=${fmtN(ev.d2)}｜夾角 ${acuteTxt}（${brTxt}）`, color: PAL.cyan, size: 13, bold: true, mono: true },
+      maskEq ? hiddenLine : { t: `${labels} (2 ⊥ lines!)`, color: PAL.pink, size: 12.5, bold: true, mono: true },
+      { t: ev.onLocus ? (lang === 'en' ? 'Equidistant to both lines ✓' : '與兩相交線等距 ✓') : (lang === 'en' ? 'Drag onto either bisector' : '拖至任一角平分線體驗等距'), color: ev.onLocus ? PAL.green : PAL.amber, size: 12.5, bold: true },
     ];
   },
   render(c, W, H, st, _time, lang, opts = {}) {
@@ -2273,10 +2391,15 @@ const S6 = {
     const hideInfo = opts.showInfo === false;
     const loopT = opts.loopFrac ?? 0;
     const revealLocus = opts.teacherMode ? Boolean(st.teacherShowLocus) : (st.showFullLocus !== false);
-    const p = (this._p = new Plot(c, W, H, -3, 10, -4, 9, { square: true, reserveRight: (compact || hideInfo) ? 0 : 290 }));
-    p.grid(13, 13).axes({ stepX: 2, stepY: 2 });
-
     const mode = st.mode || 'bisector';
+    const isWideParabola = mode === 'parabola' && Boolean(
+      st.parabolaWide || (st.locusFocusX ?? 3) > 6 || (st.locusFocusY ?? 4) > 6 || (st.locusDirK ?? 0) < -2.5
+    );
+    const p = (this._p = isWideParabola
+      ? new Plot(c, W, H, -2, 18, -4, 16, { square: true, reserveRight: (compact || hideInfo) ? 0 : 290 })
+      : new Plot(c, W, H, -3, 10, -4, 9, { square: true, reserveRight: (compact || hideInfo) ? 0 : 290 }));
+    p.grid(isWideParabola ? 10 : 13, isWideParabola ? 10 : 13).axes({ stepX: isWideParabola ? 4 : 2, stepY: isWideParabola ? 4 : 2 });
+
     const P = { x: st.px, y: st.py };
     const cfg = resolveS6Config(st);
     const ev = M.evaluateLocus(mode, P, cfg);
@@ -2284,21 +2407,29 @@ const S6 = {
 
     if (mode === 'bisector') {
       const A = cfg.A, B = cfg.B;
+      p.seg(A.x, A.y, B.x, B.y, 'rgba(226,232,240,.42)', { w: 2 });
       p.dot(A.x, A.y, PAL.cyan, 6, { label: `A(${fmtN(A.x)},${fmtN(A.y)})`, dx: -12, dy: 14 });
       p.dot(B.x, B.y, PAL.cyan, 6, { label: `B(${fmtN(B.x)},${fmtN(B.y)})`, dx: 8, dy: 14 });
       extraHandles.push({ id: 'A', x: p.X(A.x), y: p.Y(A.y) }, { id: 'B', x: p.X(B.x), y: p.Y(B.y) });
       if (revealLocus && ev.valid && ev.line) {
-        p.generalLine(ev.line.A, ev.line.B, ev.line.C, 'rgba(244,114,182,.65)', { dash: [6, 6], w: 2 });
+        p.generalLine(ev.line.A, ev.line.B, ev.line.C, 'rgba(244,114,182,.72)', { dash: [6, 6], w: 2.2 });
         const len = Math.hypot(-ev.line.B, ev.line.A) || 1;
         const ux = -ev.line.B / len, uy = ev.line.A / len;
         const mid = ev.midpoint;
+        const abLen = ev.ABLen || Math.hypot(B.x - A.x, B.y - A.y) || 1;
+        p.rightAngle(mid.x, mid.y, { x: (B.x - A.x) / abLen, y: (B.y - A.y) / abLen }, { x: ux, y: uy }, PAL.amber, 0.45);
+        p.dot(mid.x, mid.y, PAL.white, 4, { label: `M(${fmtN(mid.x)},${fmtN(mid.y)})`, dx: -10, dy: -14, align: 'right', size: 11 });
         const s = -4 + loopT * 8;
         dot(c, p.X(mid.x + s * ux), p.Y(mid.y + s * uy), 'rgba(244,114,182,.85)', 4.5, 12);
       }
       p.seg(P.x, P.y, A.x, A.y, 'rgba(148,180,220,.55)', { dash: [4, 5], w: 1.4 });
       p.seg(P.x, P.y, B.x, B.y, 'rgba(148,180,220,.55)', { dash: [4, 5], w: 1.4 });
-      txt(c, `PA=${fmtN(ev.PA)}`, (p.X(P.x) + p.X(A.x)) / 2 - 8, (p.Y(P.y) + p.Y(A.y)) / 2 - 10, { size: 12, color: PAL.cyan, align: 'right', pill: true });
-      txt(c, `PB=${fmtN(ev.PB)}`, (p.X(P.x) + p.X(B.x)) / 2 + 8, (p.Y(P.y) + p.Y(B.y)) / 2 - 10, { size: 12, color: PAL.cyan, pill: true });
+      if (ev.onLocus && ev.valid) {
+        p.tick(P.x, P.y, A.x, A.y, 1, PAL.amber);
+        p.tick(P.x, P.y, B.x, B.y, 1, PAL.amber);
+      }
+      p.label(`PA=${fmtN(ev.PA)}`, (P.x + A.x) / 2, (P.y + A.y) / 2, { dx: -8, dy: -10, size: 12, color: PAL.cyan, align: 'right' });
+      p.label(`PB=${fmtN(ev.PB)}`, (P.x + B.x) / 2, (P.y + B.y) / 2, { dx: 8, dy: -10, size: 12, color: PAL.cyan });
     } else if (mode === 'circle') {
       const A = cfg.A, r = cfg.r;
       p.dot(A.x, A.y, PAL.cyan, 6, { label: `A(${fmtN(A.x)},${fmtN(A.y)})`, dx: -12, dy: 14 });
@@ -2309,12 +2440,13 @@ const S6 = {
         dot(c, p.X(A.x + r * Math.cos(theta)), p.Y(A.y + r * Math.sin(theta)), 'rgba(244,114,182,.85)', 4.5, 12);
       }
       p.seg(P.x, P.y, A.x, A.y, 'rgba(148,180,220,.55)', { dash: [4, 5], w: 1.4 });
-      txt(c, `PA=${fmtN(ev.PA)}`, (p.X(P.x) + p.X(A.x)) / 2 + 8, (p.Y(P.y) + p.Y(A.y)) / 2, { size: 12, color: PAL.cyan, pill: true });
+      p.label(`PA=${fmtN(ev.PA)}`, (P.x + A.x) / 2, (P.y + A.y) / 2, { dx: 8, dy: 0, size: 12, color: PAL.cyan });
     } else if (mode === 'diameter') {
       const A = cfg.A, B = cfg.B;
-      p.seg(A.x, A.y, B.x, B.y, 'rgba(148,180,220,.45)', { dash: [4, 4], w: 1.3 });
+      p.seg(A.x, A.y, B.x, B.y, 'rgba(226,232,240,.5)', { w: 2 });
       if (revealLocus && ev.valid) {
         p.arc(ev.center.x, ev.center.y, ev.r, PAL.pink, { w: 2.2 });
+        p.dot(ev.center.x, ev.center.y, PAL.white, 3.8, { label: `M(${fmtN(ev.center.x)},${fmtN(ev.center.y)})`, dx: 0, dy: 16, align: 'center', size: 11 });
         const theta = loopT * Math.PI * 2;
         dot(c, p.X(ev.center.x + ev.r * Math.cos(theta)), p.Y(ev.center.y + ev.r * Math.sin(theta)), 'rgba(244,114,182,.85)', 4.5, 12);
       }
@@ -2328,7 +2460,6 @@ const S6 = {
           PAL.green, 0.55
         );
       }
-      // Hollow open-circle rings highlight excluded endpoints A & B
       for (const [lbl, pt] of [[`A(${fmtN(A.x)},${fmtN(A.y)})`, A], [`B(${fmtN(B.x)},${fmtN(B.y)})`, B]]) {
         c.save();
         c.beginPath();
@@ -2339,90 +2470,177 @@ const S6 = {
         c.strokeStyle = PAL.pink;
         c.stroke();
         c.restore();
-        txt(c, lbl, p.X(pt.x) + (pt === A ? -8 : 8), p.Y(pt.y) + 15, { size: 11.5, color: PAL.pink, align: pt === A ? 'right' : 'left', pill: true });
+        p.label(lbl, pt.x, pt.y, { dx: pt === A ? -8 : 8, dy: 15, size: 11.5, color: PAL.pink, align: pt === A ? 'right' : 'left' });
+      }
+      if (ev.isExcludedEndpoint) {
+        txt(
+          c,
+          lang === 'en' ? '⚠ P coincides with A or B: ∠APB undefined' : '⚠ P 與 A 或 B 重合：∠APB 無定義',
+          p.a.x + p.a.w / 2,
+          p.a.y + p.a.h - 20,
+          { size: 12, color: PAL.pink, align: 'center', pill: true, pillBorder: 'rgba(244,114,182,.55)', clampRect: p.a }
+        );
       }
       extraHandles.push({ id: 'A', x: p.X(A.x), y: p.Y(A.y) }, { id: 'B', x: p.X(B.x), y: p.Y(B.y) });
     } else if (mode === 'parallel') {
       const m = st.locusM ?? 0;
       const refK = st.locusRefK ?? 2;
-      const d = cfg.d;
       const L = cfg.L;
       const refLbl = M.formatSlopeIntercept(m, refK);
-      p.generalLine(L.A, L.B, L.C, 'rgba(34,211,238,.72)', { w: 2.2, label: refLbl, labelX: 6.2 });
+      p.generalLine(L.A, L.B, L.C, 'rgba(34,211,238,.78)', { w: 2.2, label: refLbl, labelX: 6.2 });
       const lxRef = 1.5;
       extraHandles.push({ id: 'L', x: p.X(lxRef), y: p.Y(m * lxRef + refK) });
       p.dot(lxRef, m * lxRef + refK, PAL.cyan, 4.5);
       if (revealLocus && ev.valid && ev.lines) {
-        for (const ln of ev.lines) {
-          p.generalLine(ln.A, ln.B, ln.C, PAL.pink, { dash: [6, 6], w: 2.2, label: ln.label, labelX: 6.2 });
+        ev.lines.forEach((ln, idx) => {
+          const active = idx === (ev.closerBranch ?? 0);
+          const col = active ? PAL.pink : 'rgba(244,114,182,.52)';
+          p.generalLine(ln.A, ln.B, ln.C, col, { dash: [6, 6], w: active ? 2.8 : 1.8, label: `Γ${idx === 0 ? '₁' : '₂'}: ${ln.label}`, labelX: idx === 0 ? 5.6 : 1.4 });
           const len = Math.hypot(-ln.B, ln.A) || 1;
           const ux = -ln.B / len, uy = ln.A / len;
           const lx = 3 + (-2 + loopT * 7) * ux;
           const rx = ln.B !== 0 ? (-ln.C - ln.A * lx) / ln.B : -ln.C / ln.A;
-          dot(c, p.X(lx), p.Y(rx), 'rgba(244,114,182,.82)', 4, 10);
-        }
+          dot(c, p.X(lx), p.Y(rx), active ? 'rgba(244,114,182,.9)' : 'rgba(244,114,182,.5)', active ? 4.4 : 3.4, 10);
+        });
       }
       if (ev.foot) {
-        p.seg(P.x, P.y, ev.foot.x, ev.foot.y, 'rgba(148,180,220,.55)', { dash: [3, 4], w: 1.4 });
-        txt(c, `d=${fmtN(ev.dist)}`, p.X(P.x) + 8, (p.Y(P.y) + p.Y(ev.foot.y)) / 2, { size: 12, color: PAL.cyan, pill: true });
+        p.seg(P.x, P.y, ev.foot.x, ev.foot.y, PAL.amber, { dash: [4, 4], w: 1.6 });
+        p.dot(ev.foot.x, ev.foot.y, PAL.amber, 3.8);
+        const normL = Math.hypot(L.A, L.B) || 1;
+        const distPF = Math.hypot(P.x - ev.foot.x, P.y - ev.foot.y);
+        if (distPF > 0.25) {
+          p.rightAngle(
+            ev.foot.x, ev.foot.y,
+            { x: -L.B / normL, y: L.A / normL },
+            { x: (P.x - ev.foot.x) / distPF, y: (P.y - ev.foot.y) / distPF },
+            PAL.amber, 0.42
+          );
+        }
+        p.label(`d=${fmtN(ev.dist)}`, (P.x + ev.foot.x) / 2, (P.y + ev.foot.y) / 2, { dx: 8, dy: 0, size: 12, color: PAL.amber });
       }
     } else if (mode === 'midline') {
       const m = st.locusM ?? 0.5;
       const c1 = st.locusC1 ?? 5;
       const c2 = st.locusC2 ?? -1;
       const L1 = cfg.L1, L2 = cfg.L2;
-      p.generalLine(L1.A, L1.B, L1.C, 'rgba(34,211,238,.72)', { w: 2.2, label: `L₁: ${M.formatSlopeIntercept(m, c1)}`, labelX: 5.2 });
-      p.generalLine(L2.A, L2.B, L2.C, 'rgba(34,211,238,.72)', { w: 2.2, label: `L₂: ${M.formatSlopeIntercept(m, c2)}`, labelX: 5.2 });
+      p.generalLine(L1.A, L1.B, L1.C, 'rgba(34,211,238,.78)', { w: 2.2, label: `L₁: ${M.formatSlopeIntercept(m, c1)}`, labelX: 5.2 });
+      p.generalLine(L2.A, L2.B, L2.C, 'rgba(34,211,238,.78)', { w: 2.2, label: `L₂: ${M.formatSlopeIntercept(m, c2)}`, labelX: 5.2 });
       extraHandles.push({ id: 'H1', x: p.X(0), y: p.Y(c1) }, { id: 'H2', x: p.X(0), y: p.Y(c2) });
       p.dot(0, c1, PAL.cyan, 4.5);
       p.dot(0, c2, PAL.cyan, 4.5);
       if (revealLocus && ev.valid && ev.line) {
-        p.generalLine(ev.line.A, ev.line.B, ev.line.C, PAL.pink, { dash: [6, 6], w: 2.3, label: ev.line.label, labelX: 5.2 });
+        p.generalLine(ev.line.A, ev.line.B, ev.line.C, PAL.pink, { dash: [6, 6], w: 2.5, label: `Γ: ${ev.line.label}`, labelX: 5.2 });
         const sx = -1 + loopT * 9;
         const sy = m * sx + (c1 + c2) / 2;
         dot(c, p.X(sx), p.Y(sy), 'rgba(244,114,182,.85)', 4.5, 12);
       }
-      if (ev.foot1) p.seg(P.x, P.y, ev.foot1.x, ev.foot1.y, 'rgba(148,180,220,.55)', { dash: [3, 4], w: 1.3 });
-      if (ev.foot2) p.seg(P.x, P.y, ev.foot2.x, ev.foot2.y, 'rgba(148,180,220,.55)', { dash: [3, 4], w: 1.3 });
+      const n1 = Math.hypot(L1.A, L1.B) || 1;
+      if (ev.foot1) {
+        p.seg(P.x, P.y, ev.foot1.x, ev.foot1.y, PAL.amber, { dash: [4, 4], w: 1.5 });
+        p.dot(ev.foot1.x, ev.foot1.y, PAL.amber, 3.5);
+        const l1d = Math.hypot(P.x - ev.foot1.x, P.y - ev.foot1.y);
+        if (l1d > 0.25) {
+          p.rightAngle(ev.foot1.x, ev.foot1.y, { x: -L1.B / n1, y: L1.A / n1 }, { x: (P.x - ev.foot1.x) / l1d, y: (P.y - ev.foot1.y) / l1d }, PAL.amber, 0.38);
+        }
+        if (ev.onLocus) p.tick(P.x, P.y, ev.foot1.x, ev.foot1.y, 2, PAL.amber);
+      }
+      if (ev.foot2) {
+        p.seg(P.x, P.y, ev.foot2.x, ev.foot2.y, PAL.amber, { dash: [4, 4], w: 1.5 });
+        p.dot(ev.foot2.x, ev.foot2.y, PAL.amber, 3.5);
+        const l2d = Math.hypot(P.x - ev.foot2.x, P.y - ev.foot2.y);
+        if (l2d > 0.25) {
+          p.rightAngle(ev.foot2.x, ev.foot2.y, { x: -L2.B / n1, y: L2.A / n1 }, { x: (P.x - ev.foot2.x) / l2d, y: (P.y - ev.foot2.y) / l2d }, PAL.amber, 0.38);
+        }
+        if (ev.onLocus) p.tick(P.x, P.y, ev.foot2.x, ev.foot2.y, 2, PAL.amber);
+      }
     } else if (mode === 'parabola') {
       const fx = cfg.focus.x, fy = cfg.focus.y, dk = cfg.dirK;
-      p.generalLine(0, 1, -dk, 'rgba(34,211,238,.75)', { w: 2.2, label: `L: y = ${fmtN(dk)}`, labelX: 6.5 });
-      p.dot(fx, fy, PAL.cyan, 6.5, { label: `A(${fmtN(fx)},${fmtN(fy)})`, dx: 8, dy: -12 });
-      p.dot(1, dk, PAL.cyan, 4.5);
-      extraHandles.push({ id: 'F', x: p.X(fx), y: p.Y(fy) }, { id: 'L', x: p.X(1), y: p.Y(dk) });
+      // Dashed vertical axis of symmetry x = fx
+      p.seg(fx, p.y0, fx, p.y1, 'rgba(148,163,184,.36)', { dash: [5, 6], w: 1.3 });
+      p.generalLine(0, 1, -dk, 'rgba(34,211,238,.82)', { w: 2.2, label: `L: y = ${fmtN(dk)}`, labelX: isWideParabola ? 2.6 : -0.4 });
+      p.dot(fx, fy, PAL.amber, 6.5, { label: `A(${fmtN(fx)},${fmtN(fy)})`, dx: P.x >= fx ? -9 : 9, dy: -12, align: P.x >= fx ? 'right' : 'left' });
+      const lxHandle = isWideParabola ? Math.max(p.x0 + 2, fx - 5) : 1;
+      p.dot(lxHandle, dk, PAL.cyan, 4.8);
+      extraHandles.push({ id: 'F', x: p.X(fx), y: p.Y(fy) }, { id: 'L', x: p.X(lxHandle), y: p.Y(dk) });
       if (revealLocus && ev.valid) {
-        p.curve((x) => ev.a * x * x + ev.b * x + ev.c, PAL.pink, { xMin: -3, xMax: 10, dash: [6, 5], w: 2.2 });
-        const sx = fx - 4 + loopT * 8;
+        p.curve((x) => ev.a * x * x + ev.b * x + ev.c, PAL.pink, { xMin: p.x0, xMax: p.x1, dash: [6, 5], w: 2.4 });
+        p.dot(ev.vertex.x, ev.vertex.y, PAL.white, 4.2, { label: `V(${fmtN(ev.vertex.x)},${fmtN(ev.vertex.y)})`, dx: -8, dy: ev.opens === 'up' ? 14 : -14, align: 'right', size: 11 });
+        const sx = fx - (isWideParabola ? 7 : 4) + loopT * (isWideParabola ? 14 : 8);
         const sy = ev.a * sx * sx + ev.b * sx + ev.c;
-        dot(c, p.X(sx), p.Y(sy), 'rgba(244,114,182,.85)', 4.5, 12);
+        if (sy >= p.y0 && sy <= p.y1) dot(c, p.X(sx), p.Y(sy), 'rgba(244,114,182,.85)', 4.5, 12);
       }
-      p.seg(P.x, P.y, fx, fy, 'rgba(148,180,220,.55)', { dash: [4, 5], w: 1.4 });
-      p.seg(P.x, P.y, P.x, dk, 'rgba(148,180,220,.55)', { dash: [3, 4], w: 1.4 });
-      txt(c, `PA=${fmtN(ev.PA)}`, (p.X(P.x) + p.X(fx)) / 2 - 6, (p.Y(P.y) + p.Y(fy)) / 2 - 8, { size: 11.5, color: PAL.cyan, align: 'right', pill: true });
-      txt(c, `d=${fmtN(ev.dL)}`, p.X(P.x) + 8, (p.Y(P.y) + p.Y(dk)) / 2, { size: 11.5, color: PAL.cyan, pill: true });
+      const N = { x: P.x, y: dk };
+      p.seg(P.x, P.y, fx, fy, PAL.amber, { dash: [4, 5], w: 1.5 });
+      p.seg(P.x, P.y, N.x, N.y, 'rgba(56,189,248,.82)', { dash: [4, 4], w: 1.5 });
+      p.dot(N.x, N.y, PAL.cyan, 3.8);
+      if (Math.abs(P.y - dk) > 0.3) {
+        p.rightAngle(N.x, N.y, { x: 1, y: 0 }, { x: 0, y: P.y >= dk ? 1 : -1 }, PAL.cyan, isWideParabola ? 0.6 : 0.4);
+      }
+      if (ev.onLocus && ev.valid) {
+        p.tick(P.x, P.y, fx, fy, 1, PAL.amber);
+        p.tick(P.x, P.y, N.x, N.y, 1, PAL.amber);
+      }
+      p.label(`PA=${fmtN(ev.PA)}`, (P.x + fx) / 2, (P.y + fy) / 2, { dx: 0, dy: ev.opens === 'up' ? -15 : 15, size: 11.5, color: PAL.amber, align: 'center' });
+      p.label(`PN=${fmtN(ev.dL)}`, P.x, (P.y + dk) / 2, { dx: 9, dy: 0, size: 11.5, color: PAL.cyan });
+      const openBadge = ev.opens === 'up'
+        ? (lang === 'en' ? 'Focus above L → Opens Up' : 'A 在 L 上方 → 開口向上')
+        : (lang === 'en' ? 'Focus below L → Opens Down' : 'A 在 L 下方 → 開口向下');
+      txt(c, openBadge, p.a.x + 10, p.a.y + 18, { size: 11.5, color: PAL.pink, align: 'left', bold: true, pill: true, pillBorder: 'rgba(244,114,182,.45)', clampRect: p.a });
     } else {
       const Ox = st.locusOx ?? 0, Oy = st.locusOy ?? 0;
-      const angDeg = st.locusAngleDeg ?? 90;
+      const a1Rad = ((st.locusA1Deg ?? 0) * Math.PI) / 180;
+      const a2Rad = (((st.locusA1Deg ?? 0) + (st.locusAngleDeg ?? 90)) * Math.PI) / 180;
       const L1 = cfg.L1 || { A: 0, B: 1, C: 0 };
       const L2 = cfg.L2 || { A: 1, B: 0, C: 0 };
-      p.generalLine(L1.A, L1.B, L1.C, 'rgba(34,211,238,.6)', { w: 2 });
-      p.generalLine(L2.A, L2.B, L2.C, 'rgba(34,211,238,.6)', { w: 2, label: angDeg === 90 ? '' : `${angDeg}°`, labelX: 4 });
-      p.dot(Ox, Oy, PAL.cyan, 4.5);
-      extraHandles.push({ id: 'O', x: p.X(Ox), y: p.Y(Oy) });
+      p.generalLine(L1.A, L1.B, L1.C, 'rgba(34,211,238,.72)', { w: 2.1, label: 'L₁', labelX: Ox + 3.2 });
+      p.generalLine(L2.A, L2.B, L2.C, 'rgba(34,211,238,.72)', { w: 2.1, label: 'L₂' });
+      const hRadius = 3.8;
+      const h1 = { x: Math.max(p.x0 + 0.6, Math.min(p.x1 - 0.6, Ox + hRadius * Math.cos(a1Rad))), y: Math.max(p.y0 + 0.6, Math.min(p.y1 - 0.6, Oy + hRadius * Math.sin(a1Rad))) };
+      const h2 = { x: Math.max(p.x0 + 0.6, Math.min(p.x1 - 0.6, Ox + hRadius * Math.cos(a2Rad))), y: Math.max(p.y0 + 0.6, Math.min(p.y1 - 0.6, Oy + hRadius * Math.sin(a2Rad))) };
+      p.dot(Ox, Oy, PAL.white, 5);
+      p.dot(h1.x, h1.y, PAL.cyan, 6.2, { glow: 10 });
+      p.dot(h2.x, h2.y, PAL.cyan, 6.2, { glow: 10 });
+      extraHandles.push(
+        { id: 'O', x: p.X(Ox), y: p.Y(Oy) },
+        { id: 'H1_ANG', x: p.X(h1.x), y: p.Y(h1.y) },
+        { id: 'H2_ANG', x: p.X(h2.x), y: p.Y(h2.y) },
+      );
       if (revealLocus && ev.valid && ev.lines) {
         const inter = ev.intersection || { x: Ox, y: Oy };
-        for (let idx = 0; idx < ev.lines.length; idx++) {
-          const bis = ev.lines[idx];
+        ev.lines.forEach((bis, idx) => {
+          const active = idx === (ev.closerBranch ?? 0);
+          const col = active ? PAL.pink : 'rgba(244,114,182,.52)';
           const isNeg = bis.label.includes('−') || bis.label.includes('-');
-          p.generalLine(bis.A, bis.B, bis.C, PAL.pink, { dash: [6, 6], w: 2, label: bis.label, labelX: isNeg ? -1.6 : 6.2 });
+          p.generalLine(bis.A, bis.B, bis.C, col, { dash: [6, 6], w: active ? 2.8 : 1.8, label: `Γ${idx === 0 ? '₁' : '₂'}: ${bis.label}`, labelX: isNeg ? -1.4 : 6.0 });
           const len = Math.hypot(-bis.B, bis.A) || 1;
           const ux = -bis.B / len, uy = bis.A / len;
           const s = -3 + loopT * 8;
-          dot(c, p.X(inter.x + s * ux), p.Y(inter.y + s * uy), 'rgba(244,114,182,.8)', 4, 10);
+          dot(c, p.X(inter.x + s * ux), p.Y(inter.y + s * uy), active ? 'rgba(244,114,182,.9)' : 'rgba(244,114,182,.5)', active ? 4.3 : 3.2, 10);
+        });
+        if (ev.lines.length === 2 && ev.lines[0].dir && ev.lines[1].dir) {
+          p.rightAngle(inter.x, inter.y, ev.lines[0].dir, ev.lines[1].dir, PAL.pink, 0.42);
         }
       }
-      if (ev.foot1) p.seg(P.x, P.y, ev.foot1.x, ev.foot1.y, 'rgba(148,180,220,.5)', { dash: [3, 4], w: 1.3 });
-      if (ev.foot2) p.seg(P.x, P.y, ev.foot2.x, ev.foot2.y, 'rgba(148,180,220,.5)', { dash: [3, 4], w: 1.3 });
+      const n1 = Math.hypot(L1.A, L1.B) || 1;
+      const n2 = Math.hypot(L2.A, L2.B) || 1;
+      if (ev.foot1) {
+        p.seg(P.x, P.y, ev.foot1.x, ev.foot1.y, PAL.amber, { dash: [4, 4], w: 1.5 });
+        p.dot(ev.foot1.x, ev.foot1.y, PAL.amber, 3.5);
+        const f1d = Math.hypot(P.x - ev.foot1.x, P.y - ev.foot1.y);
+        if (f1d > 0.25) {
+          p.rightAngle(ev.foot1.x, ev.foot1.y, { x: -L1.B / n1, y: L1.A / n1 }, { x: (P.x - ev.foot1.x) / f1d, y: (P.y - ev.foot1.y) / f1d }, PAL.amber, 0.36);
+        }
+        if (ev.onLocus) p.tick(P.x, P.y, ev.foot1.x, ev.foot1.y, 2, PAL.amber);
+      }
+      if (ev.foot2) {
+        p.seg(P.x, P.y, ev.foot2.x, ev.foot2.y, PAL.amber, { dash: [4, 4], w: 1.5 });
+        p.dot(ev.foot2.x, ev.foot2.y, PAL.amber, 3.5);
+        const f2d = Math.hypot(P.x - ev.foot2.x, P.y - ev.foot2.y);
+        if (f2d > 0.25) {
+          p.rightAngle(ev.foot2.x, ev.foot2.y, { x: -L2.B / n2, y: L2.A / n2 }, { x: (P.x - ev.foot2.x) / f2d, y: (P.y - ev.foot2.y) / f2d }, PAL.amber, 0.36);
+        }
+        if (ev.onLocus) p.tick(P.x, P.y, ev.foot2.x, ev.foot2.y, 2, PAL.amber);
+      }
     }
 
     for (const pt of st.trail) {
@@ -2773,6 +2991,8 @@ const S7 = {
           };
           p.rightAngle(tan.V.x, tan.V.y, uVec(G.h - tan.V.x, G.k - tan.V.y), uVec(U.x - tan.V.x, U.y - tan.V.y), PAL.amber, 0.9);
           p.rightAngle(tan.W.x, tan.W.y, uVec(G.h - tan.W.x, G.k - tan.W.y), uVec(U.x - tan.W.x, U.y - tan.W.y), PAL.amber, 0.9);
+          p.tick(U.x, U.y, tan.V.x, tan.V.y, 2, PAL.amber);
+          p.tick(U.x, U.y, tan.W.x, tan.W.y, 2, PAL.amber);
           p.dot(tan.V.x, tan.V.y, PAL.cyan, 5.5, { label: 'V', dx: -12, dy: -10 });
           p.dot(tan.W.x, tan.W.y, PAL.cyan, 5.5, { label: 'W', dx: 10, dy: 12 });
         } else {
@@ -2795,6 +3015,8 @@ const S7 = {
       const ev = M.evaluateLocus('bisector', G, { A, B });
       p.arc(G.x, G.y, r, PAL.cyan, { w: 2.8 });
       p.seg(A.x, A.y, B.x, B.y, PAL.amber, { w: 2.4 });
+      p.tick(A.x, A.y, mid.x, mid.y, 1, PAL.amber);
+      p.tick(B.x, B.y, mid.x, mid.y, 1, PAL.amber);
       if (ev.valid && ev.line) {
         p.generalLine(ev.line.A, ev.line.B, ev.line.C, PAL.pink, { w: 2.4, dash: [6, 5] });
         const lenAB = Math.hypot(B.x - A.x, B.y - A.y) || 1;
@@ -3544,7 +3766,7 @@ const S9 = {
   beats: [
     { say: { zh: '由一個點出發，串連起聯立、直線、二次、對數、軌跡、圓同四心！', en: 'From one point, every HKDSE topic connects into one unified constraint journey!' }, dur: 4.0 },
     { say: { zh: '揀選 R1–R5 溫習路線卡，睇清楚公開試跨課題點樣串連出題！', en: 'Select R1–R5 study routes to see how HKDSE questions connect topics!' }, dur: 999, ctrl: 'routes', wait: 'allRoutes', mood: 'think' },
-    { say: { zh: '你而家可以打開右上角「DSE 小測 (19)」實戰驗證，或者任意點擊星圖節點重訪各站！', en: 'Try the synced 19-question DSE Quiz or click any constellation node to revisit a station!' }, dur: 4.2, set: { mood: 'happy' } },
+    { say: { zh: '你而家可以打開右上角「DSE 小測」實戰選擇題與長題目，或者任意點擊星圖節點重訪各站！', en: 'Try the synced DSE Quiz (MC & long questions) or click any constellation node to revisit a station!' }, dur: 4.2, set: { mood: 'happy' } },
   ],
   ints: {
     allRoutes: {

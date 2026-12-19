@@ -139,7 +139,7 @@ const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection', 'showPerp',
 
 export const STORAGE_KEY = 'uniplus_point_journey_v2_progress';
 
-export function loadProgress(sceneIds = [], quizLen = 19) {
+export function loadProgress(sceneIds = [], quizLen = 24) {
   try {
     if (typeof localStorage === 'undefined') return null;
     const raw = localStorage.getItem(STORAGE_KEY);

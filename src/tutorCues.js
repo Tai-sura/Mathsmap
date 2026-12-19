@@ -58,14 +58,18 @@ function resolveS6CueCfg(st = {}) {
   if (mode === 'angle') {
     const Ox = st.locusOx ?? 0;
     const Oy = st.locusOy ?? 0;
+    const a1Deg = st.locusA1Deg ?? 0;
     const angDeg = st.locusAngleDeg ?? 90;
-    if (Math.abs(angDeg - 90) < 1e-6 && Math.abs(Ox) < 1e-6 && Math.abs(Oy) < 1e-6) {
+    if (Math.abs(a1Deg) < 1e-6 && Math.abs(angDeg - 90) < 1e-6 && Math.abs(Ox) < 1e-6 && Math.abs(Oy) < 1e-6) {
       return { tol: 0.25 };
     }
-    const rad = (angDeg * Math.PI) / 180;
+    const r1 = (a1Deg * Math.PI) / 180;
+    const r2 = ((a1Deg + angDeg) * Math.PI) / 180;
+    const a1 = Math.sin(r1), b1 = -Math.cos(r1);
+    const a2 = Math.sin(r2), b2 = -Math.cos(r2);
     return {
-      L1: { A: 0, B: 1, C: -Oy },
-      L2: { A: Math.sin(rad), B: -Math.cos(rad), C: -(Math.sin(rad) * Ox - Math.cos(rad) * Oy) },
+      L1: { A: a1, B: b1, C: -(a1 * Ox + b1 * Oy) },
+      L2: { A: a2, B: b2, C: -(a2 * Ox + b2 * Oy) },
       tol: 0.25,
     };
   }
@@ -814,7 +818,7 @@ export function resolveTutorCue(sceneId, st = {}, lang = 'zh', plot = null, opts
       title: { zh: `${r.id} 跨課題溫習路線`, en: `${r.id} Cross-Topic Route` },
       hints: [
         { zh: `呢條路線串連「${r.descZh}」，公開試長題最鍾意將前後兩站夾埋出題。`, en: `This route links "${r.descEn}" — a classic HKDSE multi-part exam pairing.` },
-        { zh: '點擊星圖任何節點可以直接飛返去重溫；或按右上角「DSE 小測 (19)」實戰全部題目！', en: 'Click any star node to revisit its station, or open DSE Quiz (19) to test yourself!' },
+        { zh: '點擊星圖任何節點可以直接飛返去重溫；或按右上角「DSE 小測」實戰選擇題與長題目！', en: 'Click any star node to revisit its station, or open DSE Quiz to test MC and long questions!' },
       ],
       teacherQuestion: { zh: '課堂提問：由一條路線圖出發，邊一個條件（聯立、垂直、判別式、軌跡）係跨站拆題鑰匙？', en: 'Class prompt: Across this route, which core condition links Part (a) algebra to Part (b) geometry?' },
     };
@@ -921,9 +925,12 @@ export function resolveLabSubtitle(sceneId, st = {}, lang = 'zh', { teacherMode 
         : `平行線中線（2018 題型）：先對齊 L₁, L₂ 係數再取常數平均 ⇒ 唯一中線 ${ev.line ? ev.line.label : '—'}！`;
     }
     if (mode === 'parabola') {
+      const dirTxt = ev.valid
+        ? (ev.opens === 'up' ? (l === 'en' ? 'opens up' : '開口向上') : (l === 'en' ? 'opens down' : '開口向下'))
+        : '—';
       return l === 'en'
-        ? `Parabola locus: focus A(${M.fmtNum(cfg.focus.x)},${M.fmtNum(cfg.focus.y)}) = dist to directrix y = ${M.fmtNum(cfg.dirK)} ⇒ ${ev.valid ? ev.vertexEq : '—'}.`
-        : `拋物線軌跡：到焦點 A(${M.fmtNum(cfg.focus.x)},${M.fmtNum(cfg.focus.y)}) 等於到準線 y = ${M.fmtNum(cfg.dirK)} 距離 ⇒ ${ev.valid ? ev.vertexEq : '—'}。`;
+        ? `Parabola locus (${dirTxt}): focus A(${M.fmtNum(cfg.focus.x)},${M.fmtNum(cfg.focus.y)}) = dist to directrix y = ${M.fmtNum(cfg.dirK)} ⇒ ${ev.valid ? ev.vertexEq : '—'}.`
+        : `拋物線軌跡（${dirTxt}）：到焦點 A(${M.fmtNum(cfg.focus.x)},${M.fmtNum(cfg.focus.y)}) 等於到準線 y = ${M.fmtNum(cfg.dirK)} 距離 ⇒ ${ev.valid ? ev.vertexEq : '—'}。`;
     }
     if (mode === 'angle') {
       return l === 'en'

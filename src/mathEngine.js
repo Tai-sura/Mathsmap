@@ -201,6 +201,37 @@ export function fmtNum(v, opts = {}) {
   return s;
 }
 
+/**
+ * Format slope Δy / Δx as an exact reduced fraction string (e.g. `−3/4`, `2`, `0`),
+ * returning `null` for vertical lines (`|dx| < EPS`) or non-finite inputs.
+ */
+export function formatFractionSlope(dy, dx, opts = {}) {
+  const unicodeMinus = typeof opts === 'object' ? opts.unicodeMinus !== false : true;
+  if (!Number.isFinite(dy) || !Number.isFinite(dx) || Math.abs(dx) < EPS) return null;
+  if (Math.abs(dy) < EPS) return '0';
+
+  const scales = [1, 2, 4, 10, 100];
+  for (const sc of scales) {
+    const sn = dy * sc;
+    const sd = dx * sc;
+    if (Math.abs(sn - Math.round(sn)) < 1e-7 && Math.abs(sd - Math.round(sd)) < 1e-7) {
+      let n = Math.round(sn);
+      let d = Math.round(sd);
+      const g = gcdInt(n, d);
+      n /= g;
+      d /= g;
+      if (d < 0) {
+        n = -n;
+        d = -d;
+      }
+      if (n === 0) return '0';
+      const absStr = d === 1 ? String(Math.abs(n)) : `${Math.abs(n)}/${d}`;
+      return formatSignVal(absStr, n < 0, unicodeMinus);
+    }
+  }
+  return fmtFraction(dy / dx, 1000, 1e-9, { unicodeMinus });
+}
+
 function fmtCoefTerm(coef, varName, isFirst, opts = {}) {
   const absC = Math.abs(coef);
   const minus = opts.ascii ? '-' : MINUS;
@@ -1045,17 +1076,22 @@ export function evaluateLocus(mode, P, cfg = {}) {
       ? formatSlopeIntercept(null, null, { x0: rawLine.xIntercept })
       : formatSlopeIntercept(rawLine.slope, rawLine.yIntercept);
     const diff = Math.abs(PA - PB);
+    const slopeABFrac = formatFractionSlope(dy, dx);
+    const perpSlopeFrac = formatFractionSlope(-dx, dy);
     return {
       valid: true,
       mode: 'bisector',
       wholePlane: false,
       PA,
       PB,
+      ABLen: Math.hypot(dx, dy),
       diff,
       onLocus: diff <= tol,
       midpoint: { x: cleanZero(mx), y: cleanZero(my) },
       slopeAB,
+      slopeABFrac,
       perpSlope: rawLine.slope,
+      perpSlopeFrac,
       line: {
         A: rawLine.A,
         B: rawLine.B,
@@ -1118,9 +1154,10 @@ export function evaluateLocus(mode, P, cfg = {}) {
     const distToCenter = Math.hypot(P.x - center.x, P.y - center.y);
     const diff = Math.abs(distToCenter - r);
     const isExcludedEndpoint = PA < 0.18 || PB < 0.18;
+    const dotProduct = cleanZero((A.x - P.x) * (B.x - P.x) + (A.y - P.y) * (B.y - P.y));
     let angleDeg = null;
     if (PA > EPS && PB > EPS) {
-      const cosA = ((A.x - P.x) * (B.x - P.x) + (A.y - P.y) * (B.y - P.y)) / (PA * PB);
+      const cosA = dotProduct / (PA * PB);
       angleDeg = Math.acos(Math.max(-1, Math.min(1, cosA))) * (180 / Math.PI);
     }
     return {
@@ -1130,8 +1167,10 @@ export function evaluateLocus(mode, P, cfg = {}) {
       B: { x: cleanZero(B.x), y: cleanZero(B.y) },
       center,
       r,
+      diameterLen: chord,
       PA,
       PB,
+      dotProduct,
       angleDeg,
       distToCenter,
       diff,
@@ -1254,14 +1293,18 @@ export function evaluateLocus(mode, P, cfg = {}) {
       !cfg?.L2;
 
     if (isStdAxes) {
+      const dist0 = Math.abs(P.x - P.y) / Math.SQRT2;
+      const dist1 = Math.abs(P.x + P.y) / Math.SQRT2;
       return {
         valid: true,
         mode: 'angle',
         parallelReference: false,
         intersection: { x: 0, y: 0 },
+        acuteAngleDeg: 90,
+        closerBranch: dist0 <= dist1 ? 0 : 1,
         lines: [
-          { A: 1, B: -1, C: 0, label: 'y = x' },
-          { A: 1, B: 1, C: 0, label: 'y = -x' },
+          { A: 1, B: -1, C: 0, label: 'y = x', dir: { x: Math.SQRT1_2, y: Math.SQRT1_2 } },
+          { A: 1, B: 1, C: 0, label: 'y = -x', dir: { x: Math.SQRT1_2, y: -Math.SQRT1_2 } },
         ],
         d1,
         d2,
@@ -1274,14 +1317,22 @@ export function evaluateLocus(mode, P, cfg = {}) {
 
     const b1 = buildLineObject(L1.A / n1 - L2.A / n2, L1.B / n1 - L2.B / n2, L1.C / n1 - L2.C / n2);
     const b2 = buildLineObject(L1.A / n1 + L2.A / n2, L1.B / n1 + L2.B / n2, L1.C / n1 + L2.C / n2);
+    const b1Norm = Math.hypot(b1.A, b1.B) || 1;
+    const b2Norm = Math.hypot(b2.A, b2.B) || 1;
+    const dB1 = Math.abs(b1.A * P.x + b1.B * P.y + b1.C) / b1Norm;
+    const dB2 = Math.abs(b2.A * P.x + b2.B * P.y + b2.C) / b2Norm;
+    const cosAcute = Math.min(1, Math.max(0, Math.abs((L1.A * L2.A + L1.B * L2.B) / (n1 * n2))));
+    const acuteAngleDeg = Math.acos(cosAcute) * (180 / Math.PI);
     return {
       valid: true,
       mode: 'angle',
       parallelReference: false,
       intersection,
+      acuteAngleDeg,
+      closerBranch: dB1 <= dB2 ? 0 : 1,
       lines: [
-        { A: b1.A, B: b1.B, C: b1.C, label: formatLinearGeneral(b1.A, b1.B, b1.C) },
-        { A: b2.A, B: b2.B, C: b2.C, label: formatLinearGeneral(b2.A, b2.B, b2.C) },
+        { A: b1.A, B: b1.B, C: b1.C, label: formatLinearGeneral(b1.A, b1.B, b1.C), dir: { x: -b1.B / b1Norm, y: b1.A / b1Norm } },
+        { A: b2.A, B: b2.B, C: b2.C, label: formatLinearGeneral(b2.A, b2.B, b2.C), dir: { x: -b2.B / b2Norm, y: b2.A / b2Norm } },
       ],
       d1,
       d2,
@@ -1314,6 +1365,8 @@ export function evaluateLocus(mode, P, cfg = {}) {
     const diff = Math.abs(dist - d);
     const L1 = buildLineObject(refLine.A, refLine.B, refLine.C - d * norm);
     const L2 = buildLineObject(refLine.A, refLine.B, refLine.C + d * norm);
+    const dist0 = Math.abs(L1.A * P.x + L1.B * P.y + L1.C) / (Math.hypot(L1.A, L1.B) || 1);
+    const dist1 = Math.abs(L2.A * P.x + L2.B * P.y + L2.C) / (Math.hypot(L2.A, L2.B) || 1);
     const verticalOffset = Math.abs(refLine.B) < EPS ? d : d * Math.hypot(1, -refLine.A / refLine.B);
     const fmtLineLabel = (L) =>
       L.isVertical ? formatSlopeIntercept(null, null, { x0: L.xIntercept }) : formatSlopeIntercept(L.slope, L.yIntercept);
@@ -1322,6 +1375,8 @@ export function evaluateLocus(mode, P, cfg = {}) {
       valid: true,
       mode: 'parallel',
       d,
+      lineSeparation: cleanZero(2 * d),
+      closerBranch: dist0 <= dist1 ? 0 : 1,
       dist,
       diff,
       onLocus: diff <= tol,
@@ -1354,6 +1409,17 @@ export function evaluateLocus(mode, P, cfg = {}) {
     const dL = Math.abs(P.y - dirK);
     const diff = Math.abs(PA - dL);
     const yAtPx = a * P.x * P.x + b * P.x + c;
+    const fmtQuadTerm = (coef, suffix, first) => {
+      const absC = Math.abs(coef);
+      if (absC < 1e-9) return '';
+      const mag = suffix ? (Math.abs(absC - 1) < 1e-9 ? suffix : `${fmtNum(absC, { dp: 3 })}${suffix}`) : fmtNum(absC, { dp: 3 });
+      if (first) return coef < 0 ? `${MINUS}${mag}` : mag;
+      return coef < 0 ? ` ${MINUS} ${mag}` : ` + ${mag}`;
+    };
+    let stdBody = fmtQuadTerm(a, 'x²', true);
+    stdBody += fmtQuadTerm(b, 'x', !stdBody);
+    stdBody += fmtQuadTerm(c, '', !stdBody);
+    const standardEq = `y = ${stdBody || '0'}`;
     return {
       valid: true,
       mode: 'parabola',
@@ -1361,6 +1427,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
       dirK: cleanZero(dirK),
       p: cleanZero(p),
       opens,
+      axisOfSymmetry: cleanZero(focus.x),
       vertex,
       a,
       b,
@@ -1372,6 +1439,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
       foot: { x: P.x, y: cleanZero(dirK) },
       yAtPx,
       vertexEq: formatQuadraticVertex(a, vertex.x, vertex.y),
+      standardEq,
     };
   }
 

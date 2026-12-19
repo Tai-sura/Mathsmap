@@ -25,6 +25,8 @@ const SCAN_FILES = [
   'src/plotEngine.js',
   'src/stateManager.js',
   'src/mathmapBridge.js',
+  'src/stationNotes.js',
+  'src/locusMiniCanvas.js',
   'src/tourAudioEngine.js',
   'src/tutorEngine.js',
   'src/tutorCues.js',
@@ -63,14 +65,15 @@ for (const rel of SCAN_FILES) {
 
 // Verify UI_TEXT & QUIZ_BANK bilingual parity
 const bridgeMod = await import(path.join(ROOT, 'src', 'mathmapBridge.js'));
+const notesMod = await import(path.join(ROOT, 'src', 'stationNotes.js'));
 const zhKeys = Object.keys(bridgeMod.UI_TEXT.zh).sort();
 const enKeys = Object.keys(bridgeMod.UI_TEXT.en).sort();
 if (JSON.stringify(zhKeys) !== JSON.stringify(enKeys)) {
   console.error('FAIL [mathmapBridge.js]: UI_TEXT zh and en keys differ!');
   failures++;
 }
-if (bridgeMod.QUIZ_BANK.length !== 19) {
-  console.error(`FAIL [mathmapBridge.js]: expected 19 quiz items, got ${bridgeMod.QUIZ_BANK.length}`);
+if (bridgeMod.QUIZ_BANK.length !== 24) {
+  console.error(`FAIL [mathmapBridge.js]: expected 24 quiz items, got ${bridgeMod.QUIZ_BANK.length}`);
   failures++;
 }
 for (const q of bridgeMod.QUIZ_BANK) {
@@ -92,6 +95,10 @@ for (const q of bridgeMod.QUIZ_BANK) {
   }
   if (!Array.isArray(q.markingPoints?.zh) || q.markingPoints.zh.length < 1 || !Array.isArray(q.markingPoints?.en) || q.markingPoints.en.length < 1) {
     console.error(`FAIL [mathmapBridge.js]: quiz item ${q.id} missing bilingual markingPoints`);
+    failures++;
+  }
+  if (q.figureId && !notesMod.QUESTION_FIGURE_IDS.includes(q.figureId)) {
+    console.error(`FAIL [mathmapBridge.js]: quiz item ${q.id} references unknown figureId ${q.figureId}`);
     failures++;
   }
 }
@@ -117,6 +124,67 @@ for (const g of bridgeMod.GLOSSARY) {
   if (!g.zh || !g.en) {
     console.error('FAIL [mathmapBridge.js]: incomplete glossary entry');
     failures++;
+  }
+}
+
+// Verify STATION_NOTES (s0-s9 + 6 s6 subTypes), LONG_QUESTIONS (5), and QUESTION_FIGURE_IDS (6)
+for (let i = 0; i < 10; i++) {
+  const sid = `s${i}`;
+  const note = notesMod.STATION_NOTES[sid];
+  if (!note || !note.title?.zh || !note.title?.en) {
+    console.error(`FAIL [stationNotes.js]: missing bilingual STATION_NOTES.${sid}`);
+    failures++;
+    continue;
+  }
+  if (sid === 's6') {
+    if (!Array.isArray(note.subTypes) || note.subTypes.length !== 6) {
+      console.error(`FAIL [stationNotes.js]: s6.subTypes expected 6 entries, got ${note.subTypes?.length}`);
+      failures++;
+    } else {
+      for (const st of note.subTypes) {
+        const stepsOk = Array.isArray(st.steps) && st.steps.length >= 1
+          && st.steps.every((s) => s.h?.zh && s.h?.en && s.body?.zh && s.body?.en);
+        if (!st.condition?.zh || !st.condition?.en || !st.result?.zh || !st.result?.en
+          || !stepsOk
+          || !Array.isArray(st.examTips?.zh) || st.examTips.zh.length < 1 || !Array.isArray(st.examTips?.en) || st.examTips.en.length < 1
+          || !Array.isArray(st.traps?.zh) || st.traps.zh.length < 1 || !Array.isArray(st.traps?.en) || st.traps.en.length < 1) {
+          console.error(`FAIL [stationNotes.js]: incomplete bilingual s6 subType ${st.typeNo}`);
+          failures++;
+        }
+      }
+    }
+  }
+}
+if (!Array.isArray(notesMod.LONG_QUESTIONS) || notesMod.LONG_QUESTIONS.length !== 5) {
+  console.error(`FAIL [stationNotes.js]: expected 5 LONG_QUESTIONS, got ${notesMod.LONG_QUESTIONS?.length}`);
+  failures++;
+} else {
+  for (const lq of notesMod.LONG_QUESTIONS) {
+    if (!lq.label?.zh || !lq.label?.en || !lq.stem?.zh || !lq.stem?.en
+      || !Array.isArray(lq.parts) || lq.parts.length < 1
+      || !lq.hint?.zh || !lq.hint?.en || !lq.answerSummary?.zh || !lq.answerSummary?.en
+      || !Array.isArray(lq.steps?.zh) || lq.steps.zh.length < 1 || !Array.isArray(lq.steps?.en) || lq.steps.en.length < 1) {
+      console.error(`FAIL [stationNotes.js]: incomplete bilingual long question ${lq.id}`);
+      failures++;
+    }
+    if (!notesMod.QUESTION_FIGURE_IDS.includes(lq.figureId)) {
+      console.error(`FAIL [stationNotes.js]: long question ${lq.id} missing valid figureId ${lq.figureId}`);
+      failures++;
+    }
+  }
+}
+if (!Array.isArray(notesMod.QUESTION_FIGURE_IDS) || notesMod.QUESTION_FIGURE_IDS.length !== 6) {
+  console.error(`FAIL [stationNotes.js]: expected 6 QUESTION_FIGURE_IDS, got ${notesMod.QUESTION_FIGURE_IDS?.length}`);
+  failures++;
+} else {
+  for (const fid of notesMod.QUESTION_FIGURE_IDS) {
+    for (const lang of ['zh', 'en']) {
+      const fig = notesMod.renderQuestionFigure(fid, lang);
+      if (!fig?.svg || !fig.svg.includes('<svg') || !fig.svg.includes('role="img"') || !fig.svg.includes('aria-label="')) {
+        console.error(`FAIL [stationNotes.js]: figure ${fid} (${lang}) missing accessible SVG markup`);
+        failures++;
+      }
+    }
   }
 }
 
@@ -176,7 +244,7 @@ try {
   failures++;
 }
 
-// Public-runtime leakage guard: zero share/embed UI or GitHub/repo/baseline references in shipped files
+// Public-runtime leakage guard: zero share/embed UI or GitHub/repo/baseline/private-worksheet references in shipped files
 const PUBLIC_BANNED_CI = [
   'tai-sura',
   'github.io',
@@ -188,6 +256,10 @@ const PUBLIC_BANNED_CI = [
   '一個點嘅旅程.html',
   '分享／嵌入',
   'share / embed',
+  'sm16 locus (intensive)',
+  'sm16 ans',
+  'rev set – sm16',
+  'ans (1).pdf',
 ];
 const PUBLIC_FILES = [
   'index.html',
@@ -206,5 +278,5 @@ for (const rel of PUBLIC_FILES) {
 }
 
 const ok = failures === 0;
-console.log(JSON.stringify({ ok, filesChecked, quizItems: bridgeMod.QUIZ_BANK.length, glossaryTerms: bridgeMod.GLOSSARY.length, audioTracks: audioTracksCount, failures }, null, 2));
+console.log(JSON.stringify({ ok, filesChecked, quizItems: bridgeMod.QUIZ_BANK.length, longQuestions: notesMod.LONG_QUESTIONS.length, glossaryTerms: bridgeMod.GLOSSARY.length, audioTracks: audioTracksCount, failures }, null, 2));
 process.exit(ok ? 0 : 1);

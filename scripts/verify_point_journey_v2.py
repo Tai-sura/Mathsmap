@@ -275,13 +275,13 @@ def main():
                 page.locator("#glossary-modal .paper-list .p-row button.seg").first.click()
                 assert page.locator("#glossary-modal.open").count() == 0, "Glossary jump did not close modal!"
 
-                # 9. Verify SessionStateStack on Quiz open -> 19 dots -> Escape restore & Quiz Jump -> q3, q5, q9
+                # 9. Verify SessionStateStack on Quiz open -> 24 dots -> Escape restore & Quiz Jump -> q3, q5, q9
                 page.evaluate("() => window.__sim.goTo(8, 0)")
                 page.evaluate("() => window.__sim.applyPreset('s8-obtuse')")
                 before_quiz = page.evaluate("() => window.__sim.getState()")
                 page.click("#btn-quiz")
                 assert page.locator("#quiz-modal.open").count() == 1
-                assert page.locator("#quiz-modal .q-dot").count() == 19, f"Expected 19 quiz dots, got {page.locator('#quiz-modal .q-dot').count()}"
+                assert page.locator("#quiz-modal .q-dot").count() == 24, f"Expected 24 quiz dots, got {page.locator('#quiz-modal .q-dot').count()}"
                 assert page.locator("#quiz-modal .q-explain").count() == 0, "AUD-014 empty q-explain box visible!"
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "05_desktop_quiz_modal.png"))
@@ -438,11 +438,21 @@ def main():
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.click("#btn-quiz")
                 page.click("#btn-quiz-reset-progress")
-                page.locator("#quiz-modal .q-opts .q-opt").nth(1).click()  # q1 correct
+                page.locator("#quiz-modal .q-opts .q-opt").nth(1).click()  # q1 pick only
+                assert page.locator("#quiz-modal .q-explain").count() == 0, "Two-step MC revealed answer before clicking Check!"
+                page.click("#btn-quiz-check")
                 assert page.locator("#quiz-modal .q-explain").count() == 1
                 assert page.locator("#quiz-modal .q-marking li").count() >= 1, "Marking points missing after answering q1!"
+                page.click("#btn-quiz-retry-one")
+                assert page.locator("#quiz-modal .q-explain").count() == 0, "#btn-quiz-retry-one did not hide explanation!"
+                assert page.evaluate("() => window.__sim.getState().quizAnswers[0]") is None, "#btn-quiz-retry-one did not clear q1!"
+                page.locator("#quiz-modal .q-opts .q-opt").nth(1).click()  # q1 correct again
+                page.click("#btn-quiz-check")
+                assert page.locator("#quiz-modal .q-explain").count() == 1
                 page.locator("#quiz-modal .q-nav button", has_text=re.compile(r"^→$")).click()
-                page.locator("#quiz-modal .q-opts .q-opt").nth(0).click()  # q2 wrong
+                page.locator("#quiz-modal .q-opts .q-opt").nth(0).click()  # q2 wrong pick
+                assert page.locator("#quiz-modal .q-explain").count() == 0
+                page.click("#btn-quiz-check")
                 assert page.locator("#quiz-modal .q-dot.ok").count() == 1 and page.locator("#quiz-modal .q-dot.bad").count() == 1
                 page.locator("#quiz-modal [data-quiz-filter='wrong']").click()
                 assert page.locator("#quiz-modal .q-dot").count() == 1, "Mistakes filter should show 1 dot!"
@@ -459,6 +469,8 @@ def main():
                 assert after_retry["quizAnswers"][0] == 1 and after_retry["quizAnswers"][1] is None, f"Retry Mistakes partial clear fail: {after_retry['quizAnswers']}"
                 # AUD-V23-001: Answering retried Q2 inside todo filter keeps feedback & markingPoints visible
                 page.locator("#quiz-modal .q-opts .q-opt").nth(1).click()
+                assert page.locator("#quiz-modal .q-explain").count() == 0
+                page.click("#btn-quiz-check")
                 assert page.locator("#quiz-modal .q-dot.cur").text_content().strip() == "2", "AUD-V23-001 jumped away after answering retried Q2!"
                 assert page.locator("#quiz-modal .q-explain").count() == 1 and page.locator("#quiz-modal .q-marking li").count() >= 1
                 page.click("#btn-quiz-close")
@@ -919,7 +931,7 @@ def main():
 
                 page.click("#btn-quiz")
                 page.wait_for_timeout(100)
-                assert page.locator("#quiz-modal .q-dot").count() == 19
+                assert page.locator("#quiz-modal .q-dot").count() == 24
                 page.locator("#quiz-modal .q-dot", has_text=re.compile(r"^16$")).click()
                 page.wait_for_timeout(60)
                 assert page.locator("#quiz-modal .q-hint").count() == 0
@@ -1138,6 +1150,161 @@ def main():
                 page.wait_for_timeout(80)
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "40_mobile_390_v30_uniplus.png"))
+                page.set_viewport_size({"width": 1280, "height": 800})
+
+                # 11j. V3.1 Full Fusion Verification (SM16 S6 5-point, Notes Modal, Quiz 24+5+SVGs, Glossary Mini-Canvases, Mobile Drawer)
+                page.goto(f"{base_url}?lang=zh&s=6&preset=s6-bisector&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(300)
+
+                # Sub-preset bis-vert (vertical AB -> undefined slope)
+                page.locator("#controls button[data-s6-subpreset='bis-vert']").click()
+                page.wait_for_timeout(120)
+                tele_bv = " | ".join(x.get("t", "") for x in page.evaluate("() => window.__sim.getTelemetry()"))
+                assert ("undefined" in tele_bv.lower() or "未定義" in tele_bv), f"[{browser_name}] V3.1 bis-vert slope missing undefined: {tele_bv}"
+
+                # Sub-presets para-down & para-classic (dynamic equal-aspect wide viewport)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-parabola']").click()
+                page.wait_for_timeout(120)
+                page.locator("#controls button[data-s6-subpreset='para-down']").click()
+                page.wait_for_timeout(120)
+                sub_pd = page.inner_text("#subtitle")
+                tele_pd = " | ".join(x.get("t", "") for x in page.evaluate("() => window.__sim.getTelemetry()"))
+                assert ("向下" in sub_pd or "向下" in tele_pd), f"[{browser_name}] V3.1 para-down missing opens-down text: {sub_pd} | {tele_pd}"
+
+                page.locator("#controls button[data-s6-subpreset='para-classic']").click()
+                page.wait_for_timeout(200)
+                pm_pc = page.evaluate("() => window.__sim.getPlotMetrics()")
+                st_pc = page.evaluate("() => window.__sim.getState().st")
+                assert pm_pc["equalAspect"] is True, f"[{browser_name}] V3.1 para-classic lost equal aspect: {pm_pc}"
+                assert st_pc["parabolaWide"] is True and st_pc["locusFocusX"] == 8 and st_pc["locusFocusY"] == 3 and st_pc["locusDirK"] == -1, f"[{browser_name}] V3.1 para-classic state mismatch: {st_pc}"
+                for fw, fh in [(1280, 800), (1180, 740)]:
+                    page.set_viewport_size({"width": fw, "height": fh})
+                    page.wait_for_timeout(120)
+                    fold = page.evaluate("() => ({ b: document.getElementById('console-deck').getBoundingClientRect().bottom, h: window.innerHeight })")
+                    assert fold["b"] <= fold["h"] + 2, f"[{browser_name}] V3.1 S6 fold overflow at {fw}x{fh}: {fold}"
+                    assert_layout_clean(page, f"{browser_name}-v31-{fw}-s6-classic")
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.wait_for_timeout(150)
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "42_desktop_v31_s6_classic_parabola.png"))
+
+                # Sub-preset ang-60 + H2_ANG drag + glide-snap from far away
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-angle']").click()
+                page.wait_for_timeout(120)
+                page.locator("#controls button[data-s6-subpreset='ang-60']").click()
+                page.wait_for_timeout(120)
+                st_a0 = page.evaluate("() => window.__sim.getState().st")
+                assert st_a0["locusA1Deg"] == 10 and st_a0["locusAngleDeg"] == 60, f"[{browser_name}] V3.1 ang-60 mismatch: {st_a0}"
+                page.evaluate("() => window.__sim.dragPointWorld('H2_ANG', -1.0, 5.0)")
+                page.wait_for_timeout(80)
+                st_a1 = page.evaluate("() => window.__sim.getState().st")
+                assert abs(st_a1["locusAngleDeg"] - 60) > 1.0, f"[{browser_name}] V3.1 H2_ANG drag did not rotate angle: {st_a1}"
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-circle']").click()
+                page.wait_for_timeout(120)
+                page.click("#btn-locus-snap")
+                page.wait_for_timeout(80)
+                page.evaluate("() => window.__sim.dragPointWorld('P', 7.5, 5.5)")
+                page.wait_for_timeout(80)
+                st_sn = page.evaluate("() => window.__sim.getState().st")
+                dist_err = abs(((st_sn["px"] - st_sn["locusAx"]) ** 2 + (st_sn["py"] - st_sn["locusAy"]) ** 2) ** 0.5 - st_sn["locusR"])
+                assert dist_err <= 0.015, f"[{browser_name}] V3.1 glide-snap failed to snap onto circle: err={dist_err}, st={st_sn}"
+
+                # Notes modal open (SessionStateStack), 6 S6 sub-tabs, live zh/en toggle, Escape restore
+                page.click("#btn-notes")
+                page.wait_for_timeout(120)
+                assert page.locator("#notes-modal.open").count() == 1
+                assert page.evaluate("() => window.__sim.getState().stackDepth") >= 1
+                assert page.locator("#notes-modal .notes-subtabs button[data-notes-type]").count() == 6
+                page.locator("#notes-modal .notes-subtabs button[data-notes-type='6']").click()
+                page.wait_for_timeout(100)
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "43_desktop_v31_notes_s6.png"))
+                page.evaluate("() => window.__sim.setLanguage('en')")
+                page.wait_for_timeout(100)
+                assert page.locator("#notes-modal.open").count() == 1
+                notes_en = page.inner_text("#notes-body")
+                assert "Parabola" in notes_en, f"[{browser_name}] V3.1 Notes modal did not live-switch to EN: {notes_en[:120]}"
+                page.evaluate("() => window.__sim.setLanguage('zh')")
+                page.wait_for_timeout(80)
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(100)
+                assert page.locator("#notes-modal.open").count() == 0
+                assert page.evaluate("() => window.__sim.getState().stackDepth") == 0
+
+                # Quiz modal q17 SVG + Paper 1 long tab (5 cards, 5 SVGs, hint + reveal steps + jump to lq5)
+                page.click("#btn-quiz")
+                page.wait_for_timeout(120)
+                assert page.locator("#quiz-modal .q-dot").count() == 24
+                page.locator("#quiz-modal .q-dot", has_text=re.compile(r"^17$")).click()
+                page.wait_for_timeout(80)
+                assert page.locator("#quiz-modal .q-figure svg").count() == 1, f"[{browser_name}] V3.1 q17 SVG figure missing!"
+
+                page.locator("#quiz-modal button[data-quiz-tab='long']").click()
+                page.wait_for_timeout(120)
+                assert page.locator("#quiz-modal .lq-card").count() == 5, f"[{browser_name}] V3.1 expected 5 long questions!"
+                assert page.locator("#quiz-modal .lq-card .q-figure svg").count() == 5, f"[{browser_name}] V3.1 expected 5 long-question SVG figures!"
+                lq5 = page.locator("#quiz-modal .lq-card[data-lq-id='lq5_parabola_classic']")
+                page.click("#lq-hint-lq5_parabola_classic")
+                page.wait_for_timeout(80)
+                assert lq5.locator(".q-hint").count() == 1 and lq5.locator(".lq-ans").count() == 0, f"[{browser_name}] V3.1 lq5 hint spoiled answer!"
+                page.click("#lq-ans-lq5_parabola_classic")
+                page.wait_for_timeout(80)
+                assert lq5.locator(".lq-ans").count() == 1 and lq5.locator(".lq-steps li").count() >= 1, f"[{browser_name}] V3.1 lq5 reveal steps missing!"
+                if browser_name == "chromium":
+                    lq5.scroll_into_view_if_needed()
+                    page.wait_for_timeout(80)
+                    page.screenshot(path=str(SHOTS_DIR / "44_desktop_v31_quiz_long_svg.png"))
+                lq5.locator("button[data-lq-act='jump']").click()
+                page.wait_for_timeout(180)
+                assert page.locator("#quiz-modal.open").count() == 0
+                st_lj = page.evaluate("() => window.__sim.getState()")
+                assert st_lj["sceneIdx"] == 6 and st_lj["st"]["parabolaWide"] is True and st_lj["st"]["locusFocusX"] == 8, f"[{browser_name}] V3.1 lq5 jump failed: {st_lj}"
+
+                # Glossary 6 animated mini-locus canvases + data-mini-preset jump
+                page.click("#btn-glossary")
+                page.wait_for_timeout(200)
+                assert page.locator("#glossary-modal .locus-mini-canvas").count() == 6, f"[{browser_name}] V3.1 expected 6 mini-locus canvases!"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "45_desktop_v31_glossary_mini.png"))
+                page.locator("#glossary-modal button[data-mini-preset='s6-parabola']").click()
+                page.wait_for_timeout(120)
+                assert page.locator("#glossary-modal.open").count() == 0
+                st_mj = page.evaluate("() => window.__sim.getState()")
+                assert st_mj["sceneIdx"] == 6 and st_mj["st"]["mode"] == "parabola"
+
+                # Mobile 390x844 S6 classic parabola + drawer #btn-mobile-open-notes + Theatre clearRatio
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-parabola']").click()
+                page.wait_for_timeout(120)
+                page.locator("#controls button[data-s6-subpreset='para-classic']").click()
+                page.wait_for_timeout(220)
+                mob_v31 = page.evaluate("""() => {
+                    const deck = document.getElementById('console-deck');
+                    return { deckScrollW: deck.scrollWidth, deckClientW: deck.clientWidth, deckScrollLeft: deck.scrollLeft };
+                }""")
+                assert mob_v31["deckScrollW"] <= mob_v31["deckClientW"] + 1 and mob_v31["deckScrollLeft"] == 0, f"[{browser_name}] V3.1 mobile horizontal overflow: {mob_v31}"
+                assert_layout_clean(page, f"{browser_name}-v31-390-s6")
+                page.evaluate("() => window.scrollTo(0, 0)")
+                page.wait_for_timeout(80)
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "46_mobile_390_v31_s6.png"))
+                page.click("#btn-telemetry-toggle")
+                page.wait_for_timeout(120)
+                page.click("#btn-mobile-open-notes")
+                page.wait_for_timeout(120)
+                assert page.locator("#notes-modal.open").count() == 1, f"[{browser_name}] V3.1 mobile drawer notes button failed!"
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(100)
+                page.click("#btn-telemetry-toggle")
+                page.wait_for_timeout(100)
+                page.click("#btn-theatre")
+                page.wait_for_timeout(150)
+                v31_th = check_theatre_metrics(page, browser_name, "v31-390-s6")
+                assert v31_th["clearRatio"] >= 0.68, f"[{browser_name}] V3.1 mobile theatre clearRatio < 0.68: {v31_th}"
+                page.click("#btn-theatre-exit")
                 page.set_viewport_size({"width": 1280, "height": 800})
 
                 # 12. Verify reduced motion context

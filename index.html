@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>HKDSE 數學 · 一個點嘅旅程 V3.0</title>
+<title>HKDSE 數學 · 一個點嘅旅程 V3.1</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%23ebc04d'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -229,7 +229,7 @@ body {
   border: 1px solid var(--line);
   box-shadow: 0 16px 44px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .04);
 }
-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .hud { position: absolute; left: 16px; top: 11px; pointer-events: none; max-width: 66%; z-index: 2; }
 .kicker { font-size: 10.5px; letter-spacing: 1.4px; color: var(--gold); font-weight: 700; text-transform: uppercase; }
 .stitle { font-size: 14.5px; font-weight: 700; color: #e2e8f0; margin-top: 1px; text-shadow: 0 1px 10px rgba(0, 0, 0, .85); }
@@ -680,6 +680,145 @@ input[type=range]::-moz-range-track {
   .locus-ref-act { justify-content: flex-start; }
 }
 
+/* V3.1 S6 Sub-preset compact chips */
+.s6-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.s6-subpresets {
+  display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center;
+  padding-right: 6px; margin-right: 2px; border-right: 1px solid rgba(148, 163, 184, .2);
+}
+.sub-chip {
+  padding: 3px 8px !important; font-size: 11px !important; min-height: 26px !important;
+  border-color: rgba(235, 192, 77, .3) !important; color: #fde68a !important;
+  background: rgba(235, 192, 77, .07) !important;
+}
+.sub-chip:hover { background: rgba(235, 192, 77, .16) !important; }
+@media (max-width: 859px) {
+  .s6-subpresets { border-right: 0; padding-right: 0; margin-right: 0; width: 100%; }
+  .sub-chip { min-height: 32px !important; padding: 4px 10px !important; }
+}
+
+/* V3.1 Quiz Tabs, Two-Step MC, SVG Figures & Paper 1 Long Questions */
+.quiz-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.quiz-tab {
+  background: #101525; border: 1px solid var(--line); color: var(--dim);
+  border-radius: 999px; padding: 6px 14px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.quiz-tab.on {
+  background: var(--gold-bg); border-color: var(--gold-line); color: #fef3c7;
+  box-shadow: 0 0 10px rgba(235, 192, 77, .2);
+}
+.q-opt.q-picked {
+  border-color: var(--gold) !important; background: rgba(235, 192, 77, .18) !important; color: #fef3c7;
+}
+.q-attempt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.q-attempt-msg { font-size: 12px; color: var(--dim); line-height: 1.4; }
+.q-attempt-msg.picked { color: var(--gold); font-weight: 600; }
+.q-attempt-msg.ok { color: var(--green); font-weight: 700; }
+.q-attempt-msg.bad { color: var(--pink); font-weight: 700; }
+.q-figure {
+  margin: 10px 0 6px; padding: 10px; background: #070b16;
+  border: 1px solid rgba(148, 163, 184, .18); border-radius: 12px; text-align: center;
+}
+.q-figure svg { width: 100%; max-width: 390px; height: auto; display: block; margin: 0 auto; }
+.q-figure figcaption { margin-top: 6px; font-size: 11px; color: var(--dim); }
+.lq-guide {
+  font-size: 12.5px; color: #cbd5e1; padding: 8px 11px; margin-bottom: 10px;
+  border-radius: 10px; background: rgba(235, 192, 77, .07); border: 1px solid rgba(235, 192, 77, .24);
+}
+.lq-list { display: flex; flex-direction: column; gap: 12px; }
+.lq-card {
+  background: #0b1020; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.lq-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; justify-content: space-between; }
+.lq-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+.lq-badges { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.lq-badge-dse {
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  background: rgba(52, 211, 153, .14); border: 1px solid rgba(52, 211, 153, .38); color: #6ee7b7;
+}
+.lq-badge-sys {
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  background: rgba(251, 146, 60, .14); border: 1px solid rgba(251, 146, 60, .4); color: #fdba74;
+}
+.lq-stem { font-size: 13px; color: #e2e8f0; line-height: 1.5; margin: 0; }
+.lq-parts { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #e2e8f0; padding-left: 4px; }
+.lq-part-row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; line-height: 1.45; }
+.lq-marks { font-size: 11.5px; color: var(--gold); white-space: nowrap; font-weight: 600; }
+.lq-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lq-ans {
+  background: #0f1629; border: 1px solid rgba(235, 192, 77, .3); border-radius: 10px;
+  padding: 10px 12px; font-size: 12.5px; color: #e2e8f0; line-height: 1.55;
+}
+.lq-ans-sum { white-space: pre-line; font-weight: 700; color: #fde68a; margin-bottom: 6px; }
+.lq-steps { margin: 4px 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+
+/* V3.1 Animated Mini-Locus Cards Grid inside Glossary */
+.locus-mini-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 8px 0 14px;
+}
+@media (max-width: 820px) { .locus-mini-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .locus-mini-grid { grid-template-columns: 1fr; } }
+.locus-mini-card {
+  background: #0a0f1d; border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  display: flex; flex-direction: column; transition: border-color .15s;
+}
+.locus-mini-card:hover { border-color: rgba(235, 192, 77, .55); }
+.locus-mini-canvas { position: relative; inset: auto; width: 100%; height: 108px; display: block; touch-action: auto; }
+.locus-mini-meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; }
+.locus-mini-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.locus-mini-no { font: 700 11px ui-monospace, Consolas, monospace; color: var(--gold); }
+.locus-mini-title { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.locus-mini-eq { font: 600 11px ui-monospace, Consolas, monospace; color: #a5f3fc; word-break: break-word; }
+.locus-mini-go { margin-top: auto; padding: 4px 8px; font-size: 11px; align-self: flex-start; }
+
+/* V3.1 Station Derivation Notes & Traps Modal */
+.notes-subtabs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.notes-subtab {
+  background: #101525; border: 1px solid var(--line); color: var(--dim);
+  border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+}
+.notes-subtab.on { background: var(--gold-bg); border-color: var(--gold-line); color: #fef3c7; }
+.notes-cl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 10px; }
+@media (max-width: 640px) { .notes-cl-grid { grid-template-columns: 1fr; } }
+.notes-cl-card {
+  background: #0c1222; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+}
+.notes-cl-card.result { border-color: rgba(235, 192, 77, .42); background: rgba(235, 192, 77, .06); }
+.notes-cl-k { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; color: var(--gold); margin-bottom: 4px; }
+.notes-cl-card p { margin: 0; font-size: 13px; color: var(--ink); line-height: 1.48; }
+.notes-eq-strip {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;
+  padding: 8px 10px; border: 1px dashed rgba(235, 192, 77, .35); border-radius: 10px; background: #090e1c;
+}
+.notes-eq-item { display: flex; flex-direction: column; gap: 2px; flex: 1 1 200px; }
+.notes-eq-lbl { font-size: 10.5px; color: var(--dim); font-weight: 600; }
+.notes-eq-val { font: 700 12.5px ui-monospace, Consolas, monospace; color: #a5f3fc; word-break: break-word; }
+.notes-step-card {
+  background: #0c1222; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin-bottom: 7px;
+}
+.notes-step-card h4 { margin: 0 0 4px; font-size: 13px; color: #fde68a; }
+.notes-step-card p { margin: 0; font-size: 12.5px; color: #e2e8f0; line-height: 1.5; }
+.notes-formula {
+  margin-top: 6px; padding: 5px 8px; border-radius: 7px;
+  background: #070b15; font: 600 12px ui-monospace, Consolas, monospace; color: #a5f3fc;
+}
+.notes-warn {
+  margin-top: 6px; padding: 5px 8px; border-radius: 7px; font-size: 12px;
+  background: rgba(244, 114, 182, .11); border: 1px solid rgba(244, 114, 182, .35); color: #fbcfe8;
+}
+.notes-side-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 10px; }
+@media (max-width: 640px) { .notes-side-grid { grid-template-columns: 1fr; } }
+.notes-exam-card, .notes-trap-card {
+  border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5;
+}
+.notes-exam-card { background: rgba(56, 189, 248, .06); border: 1px solid rgba(56, 189, 248, .28); }
+.notes-trap-card { background: rgba(244, 114, 182, .07); border: 1px solid rgba(244, 114, 182, .32); }
+.notes-exam-card h4 { margin: 0 0 5px; font-size: 12.5px; color: #7dd3fc; }
+.notes-trap-card h4 { margin: 0 0 5px; font-size: 12.5px; color: #f9a8d4; }
+.notes-exam-card ul, .notes-trap-card ul { margin: 0 0 0 16px; padding: 0; color: #e2e8f0; }
+.notes-mobile-btn { margin-top: 6px; width: 100%; font-size: 12px; }
+
 /* Desktop (>= 860px): header + spec strip + stage + unified deck above the fold */
 @media (min-width: 860px) {
   body:not(.theatre-mode) .stage {
@@ -819,7 +958,7 @@ body.theatre-mode .sceneinfo { min-width: 0; max-width: 100%; overflow: hidden; 
   <header class="top">
     <div class="brand">
       <span class="brand-dot" aria-hidden="true"></span>
-      <h1 id="brand-title">HKDSE 數學 · 一個點嘅旅程 V3.0</h1>
+      <h1 id="brand-title">HKDSE 數學 · 一個點嘅旅程 V3.1</h1>
     </div>
     <div class="top-mid">
       <div class="seg-group view-filter" id="perspective-group" role="group" aria-label="Curriculum Perspective Filter">
@@ -831,7 +970,7 @@ body.theatre-mode .sceneinfo { min-width: 0; max-width: 100%; overflow: hidden; 
     <div class="top-actions">
       <button class="btn tour-cta" id="btn-tour" aria-pressed="false" aria-label="Voice Guided Tour Toggle">🎧 導覽講解</button>
       <button class="btn top-ghost" id="btn-lang" aria-label="Switch Language">EN</button>
-      <button class="btn quiz-cta" id="btn-quiz" aria-label="DSE Quiz">🎯 DSE 小測 (19)</button>
+      <button class="btn quiz-cta" id="btn-quiz" aria-label="DSE Quiz">🎯 DSE 小測 (24+5)</button>
     </div>
   </header>
 
@@ -839,6 +978,7 @@ body.theatre-mode .sceneinfo { min-width: 0; max-width: 100%; overflow: hidden; 
     <p class="spec-copy" id="brand-sub">HKDSE 必修＋初中四心銜接 · 1:1 等比例坐標 (sx = sy) · 雙語互動實驗室</p>
     <span class="sr-only" id="top-hint">圖上拖點 · 固定三列控制台與滑桿卡 · 空格＝播放／暫停 · 🎧＝導覽講解 · H＝小老師 · T/L/R/0–9＝快捷鍵</span>
     <div class="util-actions" aria-label="Secondary Tools">
+      <button class="util-chip" id="btn-notes" aria-label="Station Derivation Notes and Traps">原理筆記／易錯位</button>
       <button class="util-chip" id="btn-glossary" aria-label="Glossary and Exam Index">雙語詞彙／考點</button>
       <button class="util-chip" id="btn-teacher" aria-label="Teacher Mode">教師模式</button>
       <button class="util-chip" id="btn-theatre" aria-label="Theatre Mode">劇院模式</button>
@@ -910,7 +1050,7 @@ body.theatre-mode .sceneinfo { min-width: 0; max-width: 100%; overflow: hidden; 
       </div>
     </div>
 
-    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V3.0 互動數學實驗室 · 版權所有</p>
+    <p class="foot" id="footer-text">Uni+ Education 薈進教育 · 《一個點嘅旅程》V3.1 互動數學實驗室 · 版權所有</p>
   </main>
 </div>
 
@@ -935,6 +1075,17 @@ body.theatre-mode .sceneinfo { min-width: 0; max-width: 100%; overflow: hidden; 
       <button class="btn" id="btn-glossary-close">關閉 / Close</button>
     </div>
     <div id="glossary-body"></div>
+  </div>
+</div>
+
+<!-- Station Derivation Notes & Traps Modal -->
+<div class="modal" id="notes-modal" role="dialog" aria-modal="true" aria-hidden="true">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="notes-title">本站原理推導、DSE 出法與易錯位</h2>
+      <button class="btn" id="btn-notes-close">關閉筆記</button>
+    </div>
+    <div id="notes-body"></div>
   </div>
 </div>
 
