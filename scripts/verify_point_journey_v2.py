@@ -133,8 +133,8 @@ def main():
                 assert pm_2pt["equalAspect"] is True, f"[{browser_name}] S2 twopoint equalAspect fail: {pm_2pt}"
                 page.evaluate("() => window.__sim.dragPointWorld('P1', -2, -1)")
                 s2_2pt_st = page.evaluate("() => window.__sim.getState().st")
-                assert s2_2pt_st["x1"] == -2 and s2_2pt_st["y1"] == -1 and s2_2pt_st["activePreset"] is None, f"S2 P1 drag fail: {s2_2pt_st}"
-                assert page.locator("#dock-row-3 .dock-pill.on").count() == 0, "AUD-V22-003 stale preset .dock-pill.on remained after P1 drag!"
+                assert s2_2pt_st["x1"] == -2 and s2_2pt_st["y1"] == -1 and s2_2pt_st["activePreset"] == "s2-twopoint", f"S2 P1 drag fail (expected activePreset kept): {s2_2pt_st}"
+                assert page.locator("#dock-row-3 .dock-pill[data-preset-id='s2-twopoint'].on").count() == 1, "Row 3 preset .dock-pill.on turned off after S2 P1 drag!"
                 assert "P₁(-2,-1)" in page.text_content("#controls"), f"AUD-V22-003 S2 readout did not update: {page.text_content('#controls')}"
                 s2_2pt_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
                 assert "⊥ (P₁):" in s2_2pt_tele and "m =" in s2_2pt_tele, f"S2 twopoint telemetry missing perp/slope: {s2_2pt_tele}"
@@ -161,9 +161,9 @@ def main():
                 page.evaluate("() => window.__sim.dragPointWorld('P', -2, 0)")
                 s4_drag_st = page.evaluate("() => window.__sim.getState().st")
                 s4_drag_tele = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t).join(' | ')")
-                assert abs(s4_drag_st["refX"] + 2) < 1e-6 and s4_drag_st["activePreset"] is None, f"S4 drag P fail: {s4_drag_st}"
+                assert abs(s4_drag_st["refX"] + 2) < 1e-6 and s4_drag_st["activePreset"] == "s4-cubic", f"S4 drag P fail (expected activePreset kept): {s4_drag_st}"
                 assert "P(-2, -2)" in s4_drag_tele, f"AUD-V22-001 s4 drag telemetry P(-2, -2) missing: {s4_drag_tele}"
-                assert page.locator("#dock-row-3 .dock-pill.on").count() == 0, "AUD-V22-003 stale preset .dock-pill.on remained after S4 P drag!"
+                assert page.locator("#dock-row-3 .dock-pill[data-preset-id='s4-cubic'].on").count() == 1, "Row 3 preset .dock-pill.on turned off after S4 P drag!"
 
                 # 4b. Verify V2.2 S5 Exponential Semilog (s5-exp-semilog), panelR clearance (AUD-V22-002) & x=0 Domain Guard
                 page.evaluate("() => window.__sim.goTo(5, 0)")
@@ -1371,6 +1371,71 @@ def main():
                     p02 = page.evaluate("() => ({ ap: window.__sim.getState().st.activePreset, onCnt: document.querySelectorAll('#dock-pills-3 .pill-preset.on').length })")
                     assert p02["ap"] is None and p02["onCnt"] == 0, f"[{browser_name}] V3.2 P0#2 stale preset on S{si}->{mode_id}: {p02}"
 
+                # Row 3 persistence: adjusting sliders/sub-presets keeps the active Row 3 preset pill lit
+                def set_range(selector, val):
+                    ok = page.evaluate(
+                        """([sel, v]) => {
+                            const inp = document.querySelector(sel);
+                            if (!inp) return false;
+                            inp.value = String(v);
+                            inp.dispatchEvent(new Event('input', { bubbles: true }));
+                            return true;
+                        }""",
+                        [selector, val],
+                    )
+                    assert ok, f"[{browser_name}] Slider not found: {selector}"
+
+                # S7: s7-tangent-2024 -> adjust U.x = 3.5, U.y = 2
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.wait_for_timeout(80)
+                page.locator("#dock-pills-3 .pill-preset[data-preset-id='s7-tangent-2024']").click()
+                page.wait_for_timeout(100)
+                set_range("#controls input[aria-label='U.x']", 3.5)
+                set_range("#controls input[aria-label='U.y']", 2)
+                page.wait_for_timeout(100)
+                s7_keep = page.evaluate("() => ({ ux: window.__sim.getState().st.extUx, uy: window.__sim.getState().st.extUy, ap: window.__sim.getState().st.activePreset, onCnt: document.querySelectorAll(\"#dock-pills-3 .pill-preset[data-preset-id='s7-tangent-2024'].on\").length })")
+                assert s7_keep == {"ux": 3.5, "uy": 2, "ap": "s7-tangent-2024", "onCnt": 1}, f"[{browser_name}] S7 preset turned off after slider: {s7_keep}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "52_desktop_s7_preset_stays_lit_after_slider.png"))
+
+                # S0: s0-default -> adjust usage x slider
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='0']").click()
+                page.wait_for_timeout(80)
+                page.locator("#dock-pills-3 .pill-preset[data-preset-id='s0-default']").click()
+                page.wait_for_timeout(80)
+                set_range("#controls input[aria-label='用量 x (GB)'], #controls input[aria-label='Usage x (GB)']", 6)
+                page.wait_for_timeout(80)
+                s0_keep = page.evaluate("() => ({ x: window.__sim.getState().st.x, ap: window.__sim.getState().st.activePreset, onCnt: document.querySelectorAll(\"#dock-pills-3 .pill-preset[data-preset-id='s0-default'].on\").length })")
+                assert s0_keep == {"x": 6, "ap": "s0-default", "onCnt": 1}, f"[{browser_name}] S0 preset turned off after slider: {s0_keep}"
+
+                # S6: s6-parabola -> para-classic sub-preset -> adjust P.x slider
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(80)
+                page.locator("#dock-pills-3 .pill-preset[data-preset-id='s6-parabola']").click()
+                page.wait_for_timeout(80)
+                page.locator("#controls [data-s6-subpreset='para-classic']").click()
+                page.wait_for_timeout(80)
+                set_range("#controls input[aria-label='P.x']", 10)
+                page.wait_for_timeout(80)
+                s6_keep = page.evaluate("() => ({ px: window.__sim.getState().st.px, ap: window.__sim.getState().st.activePreset, onCnt: document.querySelectorAll(\"#dock-pills-3 .pill-preset[data-preset-id='s6-parabola'].on\").length })")
+                assert s6_keep == {"px": 10, "ap": "s6-parabola", "onCnt": 1}, f"[{browser_name}] S6 preset turned off after sub-preset + slider: {s6_keep}"
+
+                # S8: s8-obtuse -> adjust C.x slider
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='8']").click()
+                page.wait_for_timeout(80)
+                page.locator("#dock-pills-3 .pill-preset[data-preset-id='s8-obtuse']").click()
+                page.wait_for_timeout(80)
+                set_range("#controls input[aria-label='C.x']", -1)
+                page.wait_for_timeout(80)
+                s8_keep = page.evaluate("() => ({ cx: window.__sim.getState().st.cx, ap: window.__sim.getState().st.activePreset, onCnt: document.querySelectorAll(\"#dock-pills-3 .pill-preset[data-preset-id='s8-obtuse'].on\").length })")
+                assert s8_keep == {"cx": -1, "ap": "s8-obtuse", "onCnt": 1}, f"[{browser_name}] S8 preset turned off after slider: {s8_keep}"
+
+                # Verify Row 2 Mode click STILL clears Row 3 after slider kept it lit
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='B']").click()
+                page.wait_for_timeout(80)
+                s8_clr = page.evaluate("() => ({ ap: window.__sim.getState().st.activePreset, onCnt: document.querySelectorAll('#dock-pills-3 .pill-preset.on').length })")
+                assert s8_clr == {"ap": None, "onCnt": 0}, f"[{browser_name}] Row 2 Mode click failed to clear Row 3 on S8: {s8_clr}"
+
                 # P0 #3 (Option 3A): strict F/NF prev/next skipping
                 page.locator("#dock-pills-1 .dock-pill[data-scene-idx='0']").click()
                 page.wait_for_timeout(60)
@@ -1457,6 +1522,7 @@ def main():
                 # P1 #4/#6 + impeccable: Mobile 390x844 (zh & en) first-screen play bar & 44px touch targets
                 page.set_viewport_size({"width": 390, "height": 844})
                 page.evaluate("() => { window.__sim.goTo(0, 0); window.scrollTo(0, 0); }")
+                page.wait_for_function("() => Array.from(document.querySelectorAll('.util-chip')).filter(el => el.offsetParent !== null).every(el => parseFloat(getComputedStyle(el).minHeight) >= 44)", timeout=5000)
                 page.wait_for_timeout(150)
                 mob_v32 = page.evaluate("""() => {
                     const bar = document.getElementById('transport-bar').getBoundingClientRect();
