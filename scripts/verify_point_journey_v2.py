@@ -1047,6 +1047,103 @@ def main():
                 page.wait_for_timeout(120)
                 page.set_viewport_size({"width": 1280, "height": 800})
 
+                # 11i. V3.0 Uni+ Flagship Design System, Console Order, 2-Row Slider Cards & Bottom-Left Scale Badge
+                page.goto(f"{base_url}?lang=zh&s=7&preset=s7-lead2&paused=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(550)
+                v30_m = page.evaluate("""() => {
+                    const st = document.getElementById('stage').getBoundingClientRect();
+                    const dk = document.getElementById('lab-dock').getBoundingClientRect();
+                    const ct = document.getElementById('controls').getBoundingClientRect();
+                    const tb = document.getElementById('transport-bar').getBoundingClientRect();
+                    const deck = document.getElementById('console-deck').getBoundingClientRect();
+                    const sc = document.getElementById('stage-scale').getBoundingClientRect();
+                    const sub = document.getElementById('subtitle').getBoundingClientRect();
+                    const sl = document.querySelector('#controls label.slider');
+                    const sh = sl ? sl.querySelector('.slider-head').getBoundingClientRect() : null;
+                    const inp = sl ? sl.querySelector('input[type=range]').getBoundingClientRect() : null;
+                    const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+                    return {
+                        orderOk: st.bottom <= dk.top + 2 && dk.bottom <= ct.top + 2 && ct.bottom <= tb.top + 2,
+                        deckBottom: deck.bottom, winH: window.innerHeight,
+                        topicOn: document.querySelectorAll('#dock-pills-1 .pill-topic.on').length,
+                        modeOn: document.querySelectorAll('#dock-pills-2 .pill-mode.on').length,
+                        layerOn: document.querySelectorAll('#dock-pills-2 .pill-layer.on').length,
+                        presetOn: document.querySelectorAll('#dock-pills-3 .pill-preset.on').length,
+                        sliderTwoRow: Boolean(sh && inp && sh.top < inp.top - 2),
+                        scaleText: document.getElementById('stage-scale').textContent.trim(),
+                        scaleSubOverlap: overlap(sc, sub),
+                    };
+                }""")
+                assert v30_m["orderOk"], f"[{browser_name}] V3.0 console order wrong: {v30_m}"
+                assert v30_m["topicOn"] == 1 and v30_m["modeOn"] >= 1 and v30_m["layerOn"] >= 1 and v30_m["presetOn"] == 1, f"[{browser_name}] V3.0 semantic pill classes missing: {v30_m}"
+                assert v30_m["sliderTwoRow"], f"[{browser_name}] V3.0 slider not two-row card: {v30_m}"
+                assert "1:1 等比例" in v30_m["scaleText"], f"[{browser_name}] V3.0 S7 missing 1:1 badge: {v30_m}"
+                assert v30_m["scaleSubOverlap"] < 1, f"[{browser_name}] V3.0 #stage-scale overlapped #subtitle: {v30_m}"
+                assert v30_m["deckBottom"] <= v30_m["winH"] + 2, f"[{browser_name}] V3.0 #console-deck below 800px fold: {v30_m}"
+                assert_layout_clean(page, f"{browser_name}-v30-1280-s7")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "38_desktop_v30_s7_uniplus.png"))
+
+                # S0 dual-scale, S5 log axes, S9 star map
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='0']").click()
+                page.wait_for_timeout(450)
+                s0_sc = page.inner_text("#stage-scale")
+                assert "雙軸尺度" in s0_sc, f"[{browser_name}] V3.0 S0 scale badge wrong: {s0_sc}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "39_desktop_v30_s0_dualscale.png"))
+
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='5']").click()
+                page.wait_for_timeout(200)
+                s5_sc = page.inner_text("#stage-scale")
+                assert "對數坐標" in s5_sc, f"[{browser_name}] V3.0 S5 scale badge wrong: {s5_sc}"
+
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='9']").click()
+                page.wait_for_timeout(200)
+                s9_sc = page.inner_text("#stage-scale")
+                assert "知識星圖" in s9_sc, f"[{browser_name}] V3.0 S9 scale badge wrong: {s9_sc}"
+
+                # Narrow embed 1180x740 S7
+                page.set_viewport_size({"width": 1180, "height": 740})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-lead2']").click()
+                page.wait_for_timeout(550)
+                emb_ov = page.evaluate("""() => {
+                    const sc = document.getElementById('stage-scale').getBoundingClientRect();
+                    const sub = document.getElementById('subtitle').getBoundingClientRect();
+                    return Math.max(0, Math.min(sc.right, sub.right) - Math.max(sc.left, sub.left)) * Math.max(0, Math.min(sc.bottom, sub.bottom) - Math.max(sc.top, sub.top));
+                }""")
+                assert emb_ov < 1, f"[{browser_name}] 1180x740 #stage-scale overlapped #subtitle: {emb_ov}"
+                assert_layout_clean(page, f"{browser_name}-v30-1180-s7")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "41_embed_1180_v30_uniplus.png"))
+
+                # Mobile 390x844 S6
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-circle']").click()
+                page.wait_for_timeout(550)
+                mob_v30 = page.evaluate("""() => {
+                    const sc = document.getElementById('stage-scale').getBoundingClientRect();
+                    const sub = document.getElementById('subtitle').getBoundingClientRect();
+                    const deck = document.getElementById('console-deck');
+                    return {
+                        vis: sc.width > 0 && sc.height > 0,
+                        ov: Math.max(0, Math.min(sc.right, sub.right) - Math.max(sc.left, sub.left)) * Math.max(0, Math.min(sc.bottom, sub.bottom) - Math.max(sc.top, sub.top)),
+                        deckScrollW: deck.scrollWidth,
+                        deckClientW: deck.clientWidth,
+                        deckScrollLeft: deck.scrollLeft,
+                    };
+                }""")
+                assert mob_v30["vis"] and mob_v30["ov"] < 1, f"[{browser_name}] Mobile V3.0 scale badge issue: {mob_v30}"
+                assert mob_v30["deckScrollW"] <= mob_v30["deckClientW"] + 1 and mob_v30["deckScrollLeft"] == 0, f"[{browser_name}] Mobile V3.0 #console-deck horizontal overflow: {mob_v30}"
+                assert_layout_clean(page, f"{browser_name}-v30-390-s6")
+                page.evaluate("() => window.scrollTo(0, 0)")
+                page.wait_for_timeout(80)
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "40_mobile_390_v30_uniplus.png"))
+                page.set_viewport_size({"width": 1280, "height": 800})
+
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")
                 rm_page = rm_ctx.new_page()

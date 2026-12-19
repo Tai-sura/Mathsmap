@@ -37,7 +37,9 @@ function el(tag, attrs, ...kids) {
 
 function sliderCtrl(o) {
   const fmt = o.fmt || ((v) => M.fmtNum(v, { dp: 2 }));
+  const lbl = el('span', { cls: 'slabel', text: o.label });
   const out = el('span', { cls: 'sval' });
+  const head = el('div', { cls: 'slider-head' }, lbl, out);
   const input = el('input', {
     type: 'range',
     min: o.min,
@@ -46,13 +48,21 @@ function sliderCtrl(o) {
     value: o.value,
     'aria-label': o.ariaLabel || o.label,
   });
+  const syncPct = (v) => {
+    const span = Math.max(1e-9, Number(o.max) - Number(o.min));
+    const pct = Math.max(0, Math.min(100, ((Number(v) - Number(o.min)) / span) * 100));
+    input.style.setProperty('--pct', `${pct}%`);
+  };
   input.addEventListener('input', () => {
     const v = parseFloat(input.value);
     out.textContent = fmt(v);
+    syncPct(v);
     o.onInput(v);
   });
-  out.textContent = fmt(parseFloat(input.value));
-  const wrap = el('label', { cls: 'slider' }, el('span', { cls: 'slabel', text: o.label }), input, out);
+  const initV = parseFloat(input.value);
+  out.textContent = fmt(initV);
+  syncPct(initV);
+  const wrap = el('label', { cls: 'slider' }, head, input);
   return {
     wrap,
     input,
@@ -60,6 +70,7 @@ function sliderCtrl(o) {
     set(v) {
       input.value = v;
       out.textContent = fmt(v);
+      syncPct(v);
     },
   };
 }

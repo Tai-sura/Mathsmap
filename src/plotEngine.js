@@ -35,12 +35,12 @@ export function niceStep(span, target = 8) {
 export function bg(c, W, H) {
   c.save();
   const g = c.createRadialGradient(W * 0.5, H * 0.42, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.8);
-  g.addColorStop(0, '#0a1220');
-  g.addColorStop(0.55, '#060a13');
-  g.addColorStop(1, '#03050a');
+  g.addColorStop(0, '#0a0f1f');
+  g.addColorStop(0.55, '#060914');
+  g.addColorStop(1, '#04060e');
   c.fillStyle = g;
   c.fillRect(0, 0, W, H);
-  c.strokeStyle = 'rgba(90,140,200,.045)';
+  c.strokeStyle = 'rgba(120,155,220,.042)';
   c.lineWidth = 1;
   const step = 48;
   for (let x = 0; x < W; x += step) {
@@ -116,11 +116,17 @@ export function panel(c, x, y, lines, opt = {}) {
   const bw = Math.min(w + pad * 2, opt.maxW || 420);
   c.save();
   rr(c, x, y, bw, h, 12);
-  c.fillStyle = opt.bg || 'rgba(7,13,26,.9)';
+  c.fillStyle = opt.bg || 'rgba(11, 14, 29, .92)';
   c.fill();
-  c.strokeStyle = opt.border || 'rgba(125,211,252,.28)';
-  c.lineWidth = 1.2;
+  c.strokeStyle = opt.border || 'rgba(148, 163, 184, .24)';
+  c.lineWidth = 1;
   c.stroke();
+  c.save();
+  rr(c, x, y, bw, h, 12);
+  c.clip();
+  c.fillStyle = opt.accent || 'rgba(235, 192, 77, .55)';
+  c.fillRect(x, y, bw, 2);
+  c.restore();
   lines.forEach((l, i) => {
     txt(c, l.t, x + pad, y + pad + lh * (i + 0.5), {
       size: l.size || 14,
@@ -190,6 +196,11 @@ export class Plot {
     this.x1 = x1;
     this.y0 = y0;
     this.y1 = y1;
+    this.isSquare = Boolean(opt.square || opt.equalAspect);
+    this.gridCellX = null;
+    this.gridCellY = null;
+    this.tickStepX = null;
+    this.tickStepY = null;
     const compact = W < 860;
     const leftPad = compact ? 44 : 74;
     const topPad = compact ? 64 : 70;
@@ -250,6 +261,8 @@ export class Plot {
   }
 
   grid(nx = 10, ny = 8) {
+    this.gridCellX = Math.abs(this.x1 - this.x0) / Math.max(1, nx);
+    this.gridCellY = Math.abs(this.y1 - this.y0) / Math.max(1, ny);
     const c = this.c;
     const a = this.a;
     c.save();
@@ -282,6 +295,8 @@ export class Plot {
 
     const sX = o.stepX || niceStep(this.x1 - this.x0, 7);
     const sY = o.stepY || niceStep(this.y1 - this.y0, 6);
+    this.tickStepX = sX;
+    this.tickStepY = sY;
     c.fillStyle = PAL.dim;
     setFont(c, 11, { mono: true });
 

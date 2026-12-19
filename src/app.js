@@ -5,7 +5,7 @@
  * Mobile Theatre Mode, and Teacher Mode.
  */
 import * as M from './mathEngine.js';
-import { PAL } from './plotEngine.js';
+import { PAL, fmtN } from './plotEngine.js';
 import { SCENES } from './scenes.js';
 import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from './mathmapBridge.js';
 import { MASTERY_RANK, SessionStateStack, buildDeepLink, clearProgress, loadProgress, parseDeepLink, saveProgress, upgradeMastery } from './stateManager.js';
@@ -19,6 +19,7 @@ export function initApp() {
   const canvas = $('screen');
   const ctx = canvas.getContext('2d');
   const stageEl = $('stage');
+  const stageScaleEl = $('stage-scale');
   const subEl = $('subtitle');
   const kickEl = $('kicker');
   const titleEl = $('stitle');
@@ -105,6 +106,7 @@ export function initApp() {
     curFill: null,
     tutorPointer: null,
     lastTutorTapAt: 0,
+    _lastScaleText: '',
   };
   SCENES.forEach((sc) => { E.mastery[sc.id] = 'unvisited'; });
 
@@ -323,6 +325,11 @@ export function initApp() {
     }
     if (loopScrub) loopScrub.setAttribute('aria-label', tUi('loopScrubLabel'));
     syncLoopUI();
+    updatePlayBtn();
+    const replayEl = $('btn-replay');
+    if (replayEl) {
+      replayEl.innerHTML = `<span class="pbtn-ico">↻</span><span class="pbtn-txt"> ${tUi('replayShort')}</span>`;
+    }
     [
       ['btn-prev-scene', 'prevScene'],
       ['btn-replay', 'replayScene'],
@@ -341,7 +348,7 @@ export function initApp() {
     if (resetProgBtn) resetProgBtn.textContent = tUi('resetProgressBtn');
     const footEl = $('footer-text');
     if (footEl) {
-      footEl.innerHTML = `${tUi('footerHtmlPrefix')}<a href="./一個點嘅旅程.html" style="color:var(--cyan)">${tUi('footerBaselineLink')}</a>${tUi('footerSuffix')}`;
+      footEl.innerHTML = `${tUi('footerHtmlPrefix')}<a href="./一個點嘅旅程.html" style="color:var(--gold)">${tUi('footerBaselineLink')}</a>${tUi('footerSuffix')}`;
     }
     if (telemetryToggleBtn) {
       telemetryToggleBtn.textContent = E.mobileDrawerOpen ? tUi('mobileDrawerClose') : tUi('mobileDrawerOpen');
@@ -705,9 +712,30 @@ export function initApp() {
 
   function updatePlayBtn() {
     if (playBtn) {
-      playBtn.textContent = E.playing ? '⏸' : '▶';
+      const ico = E.playing ? '⏸' : '▶';
+      const lbl = E.playing ? tUi('pauseShort') : tUi('playShort');
+      playBtn.innerHTML = `<span class="pbtn-ico">${ico}</span><span class="pbtn-txt"> ${lbl}</span>`;
       playBtn.setAttribute('aria-label', tUi('playPause'));
       playBtn.title = tUi('playPause');
+    }
+  }
+
+  function updateScaleBadge() {
+    if (!stageScaleEl || !E.sc || !E.st) return;
+    const p = E.sc._p;
+    let text = '';
+    if (!p || E.sc.id === 's9') {
+      text = `△ ${tUi('scaleMapLabel')}`;
+    } else if (Math.abs(p.sx - p.sy) / Math.max(Math.abs(p.sx), Math.abs(p.sy), 1e-9) < 1e-3) {
+      text = `△ ${tUi('scaleEqualPrefix')} ${fmtN(p.gridCellX || p.tickStepX || 1)}`;
+    } else if (E.sc.id === 's5') {
+      text = `△ ${tUi('scaleLogPrefix')} · ${E.st.sx === 'log' ? 'log x' : 'x'} vs ${E.st.sy === 'log' ? 'log y' : 'y'}`;
+    } else {
+      text = `△ ${tUi('scaleDualPrefix')} · Δx=${fmtN(p.gridCellX || p.tickStepX || 1)} · Δy=${fmtN(p.gridCellY || p.tickStepY || 1)}`;
+    }
+    if (text !== E._lastScaleText) {
+      E._lastScaleText = text;
+      stageScaleEl.textContent = text;
     }
   }
 
@@ -731,7 +759,7 @@ export function initApp() {
         const dimmed = (E.viewFilter === 'F' && sc.level === 'NF')
           || (E.viewFilter === 'NF' && sc.level === 'F');
         const b = document.createElement('button');
-        b.className = 'dock-pill'
+        b.className = 'dock-pill pill-topic'
           + (isCurrent ? ' on' : '')
           + (MASTERY_RANK[rankKey] >= 3 ? ' done' : '')
           + (dimmed ? ' dimmed' : '');
@@ -760,7 +788,7 @@ export function initApp() {
       modes.forEach((m) => {
         const active = Boolean(E.st && m.isActive(E.st));
         const b = document.createElement('button');
-        b.className = 'dock-pill' + (active ? ' on' : '');
+        b.className = 'dock-pill pill-mode' + (active ? ' on' : '');
         b.dataset.modeId = m.id;
         b.onclick = () => {
           if (!E.st) return;
@@ -792,21 +820,21 @@ export function initApp() {
 
       const infoBtn = document.createElement('button');
       infoBtn.id = 'btn-layer-info';
-      infoBtn.className = 'dock-pill' + (E.showInfo ? ' on' : '');
+      infoBtn.className = 'dock-pill pill-layer' + (E.showInfo ? ' on' : '');
       infoBtn.setAttribute('aria-pressed', E.showInfo ? 'true' : 'false');
       infoBtn.textContent = E.showInfo ? tUi('layerInfoOn') : tUi('layerInfoOff');
       infoBtn.onclick = () => toggleInfo();
 
       const tBtn = document.createElement('button');
       tBtn.id = 'btn-tutor';
-      tBtn.className = 'dock-pill' + (E.tutorEnabled ? ' on' : '');
+      tBtn.className = 'dock-pill pill-layer' + (E.tutorEnabled ? ' on' : '');
       tBtn.setAttribute('aria-pressed', E.tutorEnabled ? 'true' : 'false');
       tBtn.textContent = E.tutorEnabled ? tUi('tutorOn') : tUi('tutorOff');
       tBtn.onclick = () => toggleTutor();
 
       const rBtn = document.createElement('button');
       rBtn.id = 'btn-reset';
-      rBtn.className = 'dock-pill';
+      rBtn.className = 'dock-pill pill-util';
       rBtn.textContent = tUi('resetBtn');
       rBtn.onclick = () => startScene(E.sceneIdx);
 
@@ -819,7 +847,7 @@ export function initApp() {
       presets.forEach((pr, idx) => {
         const active = Boolean(E.st && E.st.activePreset === pr.id);
         const b = document.createElement('button');
-        b.className = 'dock-pill' + (active ? ' on' : '');
+        b.className = 'dock-pill pill-preset' + (active ? ' on' : '');
         b.dataset.presetId = pr.id;
         b.onclick = () => simApi.applyPreset(pr.id);
         const num = document.createElement('span');
@@ -977,7 +1005,10 @@ export function initApp() {
 
   function syncLoopUI() {
     const pct = Math.round(Math.max(0, Math.min(1, E.loopFrac)) * 100);
-    if (loopScrub) loopScrub.value = String(pct);
+    if (loopScrub) {
+      loopScrub.value = String(pct);
+      loopScrub.style.setProperty('--pct', `${pct}%`);
+    }
     if (loopBadge) {
       loopBadge.textContent = E.lang === 'en'
         ? `${tUi('loopPrefix')} · #${E.loopCount + 1} · ${pct}%`
@@ -1974,6 +2005,7 @@ export function initApp() {
       const n = Math.min(full.length, Math.floor(E.subT * 36) + 1);
       if (subEl) subEl.textContent = full.slice(0, n);
     }
+    updateScaleBadge();
     updateProgressBar();
   }
 
