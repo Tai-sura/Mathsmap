@@ -9,6 +9,7 @@
  * Strictly zero-DOM helpers exported cleanly for Layer-1 Node tests.
  */
 import { PAL } from './plotEngine.js';
+import { parseMathRuns } from './mathEngine.js';
 
 function smoothstep(u) {
   const x = Math.max(0, Math.min(1, u));
@@ -563,28 +564,71 @@ function roundRectPath(c, x, y, w, h, r) {
   c.closePath();
 }
 
-function wrapText(c, text, maxW) {
+function _hasRichMath(s) {
+  return typeof s === 'string' && (s.includes('^{') || s.includes('_{'));
+}
+
+function _measureBubbleRich(c, s, weight, fs) {
+  const str = String(s || '');
+  const baseFont = `${weight} ${fs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
+  if (!_hasRichMath(str)) {
+    c.font = baseFont;
+    return c.measureText(str).width;
+  }
+  const runs = parseMathRuns(str);
+  let w = 0;
+  for (const r of runs) {
+    const rs = r.script ? Math.max(8, Math.round(fs * 0.68 * 10) / 10) : fs;
+    c.font = `${weight} ${rs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
+    w += c.measureText(r.text).width + (r.script ? 0.5 : 0);
+  }
+  c.font = baseFont;
+  return w;
+}
+
+function _drawBubbleRich(c, s, x, y, weight, fs) {
+  const str = String(s || '');
+  if (!_hasRichMath(str)) {
+    c.font = `${weight} ${fs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
+    c.fillText(str, x, y);
+    return;
+  }
+  const runs = parseMathRuns(str);
+  let curX = x;
+  for (const r of runs) {
+    const rs = r.script ? Math.max(8, Math.round(fs * 0.68 * 10) / 10) : fs;
+    const dy = r.script === 'sup' ? -fs * 0.34 : r.script === 'sub' ? fs * 0.24 : 0;
+    c.font = `${weight} ${rs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
+    c.fillText(r.text, curX, y + dy);
+    curX += c.measureText(r.text).width + (r.script ? 0.5 : 0);
+  }
+  c.font = `${weight} ${fs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
+}
+
+function wrapText(c, text, maxW, weight = 600, fs = 13) {
   const str = String(text || '');
   if (!str) return [];
   const tokens =
     str.match(
-      /[^\s\u3400-\u9fff\u3000-\u303f\uff00-\uffef—…·]+[，。！？：；、）」》]?\s*|[\u3400-\u9fff\u3000-\u303f\uff00-\uffef—…·][，。！？：；、）」》]?|\s+/g
+      /(?:[\^_]\{[^}]+\}|[^\s\u3400-\u9fff\u3000-\u303f\uff00-\uffef—…·])+[，。！？：；、）」》]?\s*|[\u3400-\u9fff\u3000-\u303f\uff00-\uffef—…·][，。！？：；、）」》]?|\s+/g
     ) || [str];
+  const measure = (t) => _measureBubbleRich(c, t, weight, fs);
   const lines = [];
   let cur = '';
   for (const tk of tokens) {
     if (!cur && /^\s+$/.test(tk)) continue;
-    if (c.measureText(cur + tk).width <= maxW) {
+    if (measure(cur + tk) <= maxW) {
       cur += tk;
     } else {
       if (cur.trim()) lines.push(cur.trimEnd());
       const trimmed = tk.trimStart();
       if (!trimmed) {
         cur = '';
-      } else if (c.measureText(trimmed).width > maxW) {
+      } else if (measure(trimmed) > maxW) {
+        const units = trimmed.match(/[\^_]\{[^}]+\}|./gu) || Array.from(trimmed);
         let sub = '';
-        for (const ch of Array.from(trimmed)) {
-          if (c.measureText(sub + ch).width > maxW && sub) {
+        for (const ch of units) {
+          if (measure(sub + ch) > maxW && sub) {
             lines.push(sub);
             sub = ch;
           } else {
@@ -817,7 +861,7 @@ export class TutorController {
     }
     if (this.unpinBox) {
       const ub = this.unpinBox;
-      if (px >= ub.x - 6 && px <= ub.x + ub.w + 6 && py >= ub.y - 6 && py <= ub.y + ub.h + 6) {
+      if (px >= ub.x - 4 && px <= ub.x + ub.w + 4 && py >= ub.y - 3 && py <= ub.y + ub.h + 3) {
         return 'unpin';
       }
     }
@@ -1143,31 +1187,59 @@ export class TutorController {
       };
     }
 
-    // Store generous >= 48x68 touch hitbox for pointer interaction
+    // Store generous >= 64x72 touch hitbox centered on Darwin Bird
+    const birdSize = Math.round(86 * s);
     this.hitBox = {
-      x: sx - Math.max(24, 24 * s),
-      y: sy - Math.max(68, 90 * s),
-      w: Math.max(48, 48 * s),
-      h: Math.max(68, 94 * s),
+      x: sx - Math.max(32, birdSize * 0.5),
+      y: sy - Math.max(68, birdSize),
+      w: Math.max(64, birdSize),
+      h: Math.max(72, birdSize + 6),
     };
 
-    // Draw fly-in neon trail ghosts (if active)
+    // Lazy-preload Uni+ Darwin Bird sprite sheets (zero-DOM safe)
+    if (!this._darwinSprites && typeof Image !== 'undefined') {
+      const keys = ['idle', 'fly', 'happy', 'think', 'victory', 'warn'];
+      this._darwinSprites = {};
+      for (const k of keys) {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = `./assets/mascot/darwin_${k}.webp`;
+        this._darwinSprites[k] = img;
+      }
+    }
+
+    const isAirborne = motion.airborne > 0.08;
+    const spriteKey = isAirborne
+      ? 'fly'
+      : effMood === 'warn'
+        ? 'warn'
+        : effMood === 'eureka'
+          ? 'victory'
+          : effMood === 'happy'
+            ? 'happy'
+            : effMood === 'think'
+              ? 'think'
+              : 'idle';
+    const spriteImg = this._darwinSprites && this._darwinSprites[spriteKey];
+    const spriteReady = Boolean(spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0);
+    const drawBob = (!reducedMotion && !this.dragging && !isAirborne)
+      ? Math.sin(time * ((Math.PI * 2) / 3.4)) * 5 * s
+      : 0;
+    const byAnchor = sy + drawBob;
+
+    // Warm-gold motion trail ghosts (if fly-in/hop active)
     if (motion.ghosts && motion.ghosts.length) {
       for (const g of motion.ghosts) {
-        if (g.alpha <= 0.01) continue;
+        if (g.alpha <= 0.02) continue;
         c.save();
-        c.globalAlpha = g.alpha;
-        c.strokeStyle = accentCol;
-        c.lineWidth = 2.4 * s;
-        c.lineCap = 'round';
+        c.globalAlpha = g.alpha * 0.42;
+        const grad = c.createRadialGradient(g.x, g.y - birdSize * 0.48, 2, g.x, g.y - birdSize * 0.48, birdSize * 0.42);
+        grad.addColorStop(0, 'rgba(255, 213, 138, 0.72)');
+        grad.addColorStop(1, 'rgba(255, 213, 138, 0)');
+        c.fillStyle = grad;
         c.beginPath();
-        c.moveTo(g.x, g.y - 24 * s); c.lineTo(g.x, g.y - 51 * s);
-        c.moveTo(g.x, g.y - 24 * s); c.lineTo(g.x - 9 * s, g.y - 3 * s);
-        c.moveTo(g.x, g.y - 24 * s); c.lineTo(g.x + 9 * s, g.y - 3 * s);
-        c.stroke();
-        c.beginPath();
-        c.arc(g.x, g.y - 64 * s, 9.5 * s, 0, Math.PI * 2);
-        c.stroke();
+        c.arc(g.x, g.y - birdSize * 0.48, birdSize * 0.42, 0, Math.PI * 2);
+        c.fill();
         c.restore();
       }
     }
@@ -1176,51 +1248,53 @@ export class TutorController {
     if (motion.ringProgress >= 0 && motion.ringProgress <= 1) {
       const rp = motion.ringProgress;
       c.save();
-      c.globalAlpha = (1 - rp) * 0.72;
-      c.strokeStyle = accentCol;
+      c.globalAlpha = (1 - rp) * 0.68;
+      c.strokeStyle = effMood === 'warn' ? PAL.pink : PAL.gold;
       c.lineWidth = 2 * (1 - rp * 0.5);
       c.beginPath();
-      c.ellipse(tx, ty - 2 * s, (10 + 36 * rp) * s, (4 + 13 * rp) * s, 0, 0, Math.PI * 2);
+      c.ellipse(sx, sy - 2 * s, (14 + 38 * rp) * s, (5 + 13 * rp) * s, 0, 0, Math.PI * 2);
       c.stroke();
       c.restore();
     }
 
-    // Subtle dashed grab halo while manually dragging the stickman
+    // Subtle dashed grab halo while manually dragging Darwin Bird
     if (this.dragging) {
       c.save();
-      c.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+      c.strokeStyle = 'rgba(255, 213, 138, 0.80)';
       c.lineWidth = 1.6;
       c.setLineDash([4, 4]);
       c.beginPath();
-      c.arc(tx, ty - 38 * s, 32 * s + 6, 0, Math.PI * 2);
+      c.arc(sx, byAnchor - birdSize * 0.48, birdSize * 0.54, 0, Math.PI * 2);
       c.stroke();
       c.setLineDash([]);
       c.restore();
     }
 
-    // Target halo & subtle desktop pointer beam (in unflipped screen space)
+    // Target halo & subtle dashed pointer beam in unflipped screen space
     if (screenTarget && activePointing && env.weight > 0.25 && !theatreMode) {
       const pulseR = reducedMotion ? 13 : 12 + Math.sin(time * 4.5) * 2.5;
+      const pointerCol = effMood === 'warn' ? PAL.pink : PAL.gold;
       c.save();
-      c.globalAlpha = totalAlpha;
-      if (!compact && wandTipWorld) {
-        const grad = c.createLinearGradient(wandTipWorld.x, wandTipWorld.y, screenTarget.x, screenTarget.y);
-        grad.addColorStop(0, accentCol);
-        grad.addColorStop(1, 'rgba(34,211,238,0.12)');
+      if (!compact) {
+        const originX = sx + facing * birdSize * 0.26;
+        const originY = byAnchor - birdSize * 0.46;
+        const grad = c.createLinearGradient(originX, originY, screenTarget.x, screenTarget.y);
+        grad.addColorStop(0, effMood === 'warn' ? 'rgba(255,156,134,.55)' : 'rgba(255,213,138,.52)');
+        grad.addColorStop(1, 'rgba(255,213,138,.08)');
         c.strokeStyle = grad;
-        c.lineWidth = 1.6;
-        c.globalAlpha = 0.42 * totalAlpha * env.weight;
+        c.lineWidth = 1.5;
+        c.globalAlpha = 0.46 * totalAlpha * env.weight;
         c.setLineDash([5, 6]);
         c.beginPath();
-        c.moveTo(wandTipWorld.x, wandTipWorld.y);
+        c.moveTo(originX, originY);
         c.lineTo(screenTarget.x, screenTarget.y);
         c.stroke();
         c.setLineDash([]);
       }
       c.globalAlpha = 0.72 * totalAlpha * env.weight;
-      c.strokeStyle = accentCol;
+      c.strokeStyle = pointerCol;
       c.lineWidth = 2;
-      c.shadowColor = accentCol;
+      c.shadowColor = pointerCol;
       c.shadowBlur = 10;
       c.beginPath();
       c.arc(screenTarget.x, screenTarget.y, pulseR, 0, Math.PI * 2);
@@ -1228,192 +1302,93 @@ export class TutorController {
       c.restore();
     }
 
-    // Draw stickman body & limbs in local anchor space (auto-mirrored by facing)
+    // Single-instance Uni+ Darwin Bird sprite (all 6 source sprites face LEFT -> mirror when facing > 0)
     c.save();
     c.globalAlpha = totalAlpha;
-    c.translate(tx, ty);
-    if (motion.tiltDeg) c.rotate((motion.tiltDeg * Math.PI) / 180);
-    c.scale(motion.scaleX * facing, motion.scaleY);
+    c.translate(sx, byAnchor);
 
-    c.strokeStyle = bodyCol;
-    c.lineWidth = 3 * s;
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    c.shadowColor = effMood === 'warn' ? PAL.pink : '#38bdf8';
-    c.shadowBlur = 9;
-
-    // Legs (gentle dangle swing while dragging) & torso
-    const legSwing = this.dragging && !reducedMotion ? Math.sin(time * 12) * 5 * s : 0;
-    const legLift = this.dragging ? 3 * s : 0;
-    c.beginPath();
-    c.moveTo(0, -24 * s); c.lineTo(-11 * s + legSwing, -2 * s - legLift);
-    c.moveTo(0, -24 * s); c.lineTo(11 * s - legSwing, -2 * s - legLift);
-    c.moveTo(0, -24 * s); c.lineTo(0, -51 * s);
-    c.stroke();
-
-    // Left 2-bone arm
-    c.beginPath();
-    c.moveTo(leftIK.shoulder.x, leftIK.shoulder.y);
-    c.lineTo(leftIK.elbow.x, leftIK.elbow.y);
-    c.lineTo(leftIK.hand.x, leftIK.hand.y);
-    c.stroke();
-
-    // Right (forward) 2-bone arm
-    c.beginPath();
-    c.moveTo(rightIK.shoulder.x, rightIK.shoulder.y);
-    c.lineTo(rightIK.elbow.x, rightIK.elbow.y);
-    c.lineTo(rightIK.hand.x, rightIK.hand.y);
-    c.stroke();
-
-    // Neon teaching pointer wand
-    if (wandTip) {
-      c.save();
-      c.strokeStyle = accentCol;
-      c.lineWidth = 2.4 * s;
-      c.shadowColor = accentCol;
-      c.shadowBlur = 12;
-      c.beginPath();
-      c.moveTo(rightIK.hand.x, rightIK.hand.y);
-      c.lineTo(wandTip.x, wandTip.y);
-      c.stroke();
-      c.fillStyle = '#fff';
-      c.beginPath();
-      c.arc(wandTip.x, wandTip.y, 2.4 * s, 0, Math.PI * 2);
-      c.fill();
-      c.restore();
-    }
-
-    // Head with rigid rotation around neck anchor & decoupled facial acting
-    c.save();
-    c.translate(0, -52 * s);
-    c.rotate((this.headAngleDeg * Math.PI) / 180);
-    c.translate(0, -12 * s);
-
-    c.beginPath();
-    c.arc(0, 0, 11 * s, 0, Math.PI * 2);
-    c.fillStyle = 'rgba(10,20,40,.92)';
-    c.fill();
-    c.strokeStyle = bodyCol;
-    c.stroke();
-    c.shadowBlur = 0;
-
-    // Gaze tracking in local facing space + blink
-    let gazeX = 0;
-    let gazeY = 0;
-    if (screenTarget) {
-      const gx = (screenTarget.x - sx) * facing;
-      const gy = screenTarget.y - (sy - 64 * s);
-      const gl = Math.hypot(gx, gy) || 1;
-      gazeX = (gx / gl) * 1.9 * s;
-      gazeY = (gy / gl) * 1.5 * s;
-    }
-    const blinkCycle = time % 3.7;
-    const isBlinking = !reducedMotion && blinkCycle > 3.56;
-
-    c.fillStyle = bodyCol;
-    c.strokeStyle = bodyCol;
-    c.lineWidth = 1.6 * s;
-    if (isBlinking) {
-      c.beginPath();
-      c.moveTo(-5.8 * s, -2 * s); c.lineTo(-2.2 * s, -2 * s);
-      c.moveTo(2.2 * s, -2 * s); c.lineTo(5.8 * s, -2 * s);
-      c.stroke();
-    } else {
-      c.beginPath();
-      c.arc(-4 * s + gazeX, -2 * s + gazeY, 1.8 * s, 0, Math.PI * 2);
-      c.arc(4 * s + gazeX, -2 * s + gazeY, 1.8 * s, 0, Math.PI * 2);
-      c.fill();
-    }
-
+    // Ambient warm-gold aura (or warm-coral rim aura so dark warn bird pops crisply on #050403)
+    const auraR = birdSize * 0.62;
+    const aura = c.createRadialGradient(0, -birdSize * 0.48, birdSize * 0.08, 0, -birdSize * 0.48, auraR);
     if (effMood === 'warn') {
-      c.strokeStyle = PAL.pink;
-      c.lineWidth = 1.8 * s;
-      c.beginPath();
-      c.moveTo(-6.2 * s, -5.8 * s); c.lineTo(-1.8 * s, -4.4 * s);
-      c.moveTo(6.2 * s, -5.8 * s); c.lineTo(1.8 * s, -4.4 * s);
-      c.stroke();
-    } else if (effMood === 'think') {
-      c.lineWidth = 1.5 * s;
-      c.beginPath();
-      c.moveTo(-6 * s, -5.5 * s); c.lineTo(-2 * s, -5.5 * s);
-      c.moveTo(2 * s, -6.5 * s); c.lineTo(6 * s, -5.2 * s);
-      c.stroke();
-    }
-
-    c.strokeStyle = effMood === 'warn' ? PAL.pink : bodyCol;
-    c.lineWidth = 2 * s;
-    c.beginPath();
-    if (this.speaking && effMood !== 'happy' && effMood !== 'eureka') {
-      const openR = reducedMotion ? 2.0 * s : (1.5 + Math.abs(Math.sin(time * 14)) * 1.8) * s;
-      c.ellipse(0, 4.4 * s, 2.7 * s, openR, 0, 0, Math.PI * 2);
-    } else if (effMood === 'happy' || effMood === 'eureka') {
-      c.arc(0, 3 * s, 4 * s, 0.15 * Math.PI, 0.85 * Math.PI);
-    } else if (effMood === 'warn') {
-      c.arc(0, 6.2 * s, 3.2 * s, 1.15 * Math.PI, 1.85 * Math.PI);
-    } else if (effMood === 'think') {
-      c.moveTo(-3 * s, 4.5 * s); c.lineTo(3 * s, 4.5 * s);
+      aura.addColorStop(0, 'rgba(255, 156, 134, 0.34)');
+      aura.addColorStop(0.6, 'rgba(255, 156, 134, 0.14)');
+      aura.addColorStop(1, 'rgba(255, 156, 134, 0)');
+    } else if (effMood === 'eureka') {
+      aura.addColorStop(0, 'rgba(255, 213, 138, 0.36)');
+      aura.addColorStop(0.6, 'rgba(255, 200, 120, 0.12)');
+      aura.addColorStop(1, 'rgba(255, 200, 120, 0)');
     } else {
-      c.arc(0, 3.6 * s, 2.6 * s, 0.12 * Math.PI, 0.88 * Math.PI);
+      aura.addColorStop(0, 'rgba(255, 213, 138, 0.22)');
+      aura.addColorStop(1, 'rgba(255, 205, 120, 0)');
     }
-    c.stroke();
+    c.fillStyle = aura;
+    c.beginPath();
+    c.arc(0, -birdSize * 0.48, auraR, 0, Math.PI * 2);
+    c.fill();
 
-    if (this.speaking) {
-      c.strokeStyle = PAL.cyan;
+    if (motion.tiltDeg) c.rotate((motion.tiltDeg * Math.PI) / 180);
+    // Flip horizontally when facing RIGHT (+1) because source art faces LEFT (-1)
+    const flipX = facing > 0 ? -1 : 1;
+    c.scale(motion.scaleX * flipX, motion.scaleY);
+
+    if (spriteReady) {
+      c.shadowColor = effMood === 'warn' ? 'rgba(255, 156, 134, 0.55)' : 'rgba(255, 205, 120, 0.38)';
+      c.shadowBlur = effMood === 'warn' ? 14 : 10;
+      c.drawImage(spriteImg, -birdSize * 0.5, -birdSize, birdSize, birdSize);
+    } else {
+      // Lightweight warm-gold vector fallback bird while WebP decodes
+      c.strokeStyle = effMood === 'warn' ? PAL.pink : '#ffe7bd';
+      c.fillStyle = 'rgba(255, 213, 138, 0.12)';
+      c.lineWidth = 2.6 * s;
+      c.beginPath();
+      c.arc(0, -birdSize * 0.46, birdSize * 0.30, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      c.fillStyle = '#ffe7bd';
+      c.beginPath();
+      c.arc(-7 * s, -birdSize * 0.50, 2.5 * s, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    // Sparkles on eureka moment
+    if (effMood === 'eureka' && !reducedMotion) {
+      c.shadowBlur = 0;
+      c.fillStyle = '#ffd58a';
+      for (let i = 0; i < 4; i++) {
+        const ang = time * 2.2 + (i * Math.PI) / 2;
+        const rx = Math.cos(ang) * birdSize * 0.52;
+        const ry = -birdSize * 0.56 + Math.sin(ang) * birdSize * 0.28;
+        const r = (1.6 + 0.9 * Math.sin(time * 6 + i)) * s;
+        c.beginPath();
+        c.arc(rx, ry, r, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.restore();
+
+    // Small warm status badge when speaking audio
+    if (this.speaking && !reducedMotion) {
+      c.save();
+      c.strokeStyle = PAL.gold;
       c.lineWidth = 1.4 * s;
-      const waveOff = reducedMotion ? 0 : Math.sin(time * 10) * 1.2 * s;
+      const waveOff = Math.sin(time * 10) * 1.4 * s;
+      const wx = sx + facing * birdSize * 0.42;
+      const wy = byAnchor - birdSize * 0.56;
       c.beginPath();
-      c.arc(13 * s, 2 * s, 4 * s + waveOff * 0.4, -0.45, 0.45);
+      c.arc(wx, wy, 5 * s + waveOff * 0.3, facing > 0 ? -0.55 : Math.PI - 0.55, facing > 0 ? 0.55 : Math.PI + 0.55);
       c.stroke();
       c.beginPath();
-      c.arc(14 * s, 2 * s, 7.5 * s + waveOff * 0.6, -0.5, 0.5);
-      c.stroke();
-    }
-
-    if (effMood === 'eureka') {
-      c.save();
-      c.strokeStyle = PAL.amber;
-      c.fillStyle = 'rgba(251, 191, 36, 0.25)';
-      c.lineWidth = 1.7 * s;
-      c.shadowColor = PAL.amber;
-      c.shadowBlur = 12;
-      c.beginPath();
-      c.arc(0, -18 * s, 5 * s, 0, Math.PI * 2);
-      c.fill();
-      c.stroke();
-      c.beginPath();
-      c.moveTo(-2.5 * s, -13 * s); c.lineTo(2.5 * s, -13 * s);
-      c.moveTo(0, -25.5 * s); c.lineTo(0, -28.5 * s);
-      c.moveTo(-6.5 * s, -22 * s); c.lineTo(-9 * s, -24 * s);
-      c.moveTo(6.5 * s, -22 * s); c.lineTo(9 * s, -24 * s);
+      c.arc(wx, wy, 9.5 * s + waveOff * 0.6, facing > 0 ? -0.55 : Math.PI - 0.55, facing > 0 ? 0.55 : Math.PI + 0.55);
       c.stroke();
       c.restore();
-    } else if (effMood === 'warn') {
-      c.save();
-      c.strokeStyle = PAL.pink;
-      c.fillStyle = 'rgba(244, 114, 182, 0.24)';
-      c.lineWidth = 1.7 * s;
-      c.shadowColor = PAL.pink;
-      c.shadowBlur = 10;
-      c.beginPath();
-      c.moveTo(0, -24 * s);
-      c.lineTo(-6.2 * s, -14 * s);
-      c.lineTo(6.2 * s, -14 * s);
-      c.closePath();
-      c.fill();
-      c.stroke();
-      c.fillStyle = PAL.amber;
-      c.fillRect(-0.9 * s, -21 * s, 1.8 * s, 4 * s);
-      c.fillRect(-0.9 * s, -16.2 * s, 1.8 * s, 1.5 * s);
-      c.restore();
     }
-
-    c.restore(); // end head
-    c.restore(); // end stickman
 
     // Record snapshot before bubble branch
     this.lastSnapshot = {
       bubbleLevel: this.bubbleLevel,
       mood: effMood,
+      mascot: `darwin_${spriteKey}`,
       trap: Boolean(cue.trap),
       hasTarget: Boolean(screenTarget),
       cueId: cue.cueId || 'idle',
@@ -1445,7 +1420,8 @@ export class TutorController {
       const shortTrap = lang === 'en' ? 'Trap H' : '易錯 H';
       const shortTip = lang === 'en' ? 'Tip H' : '提示 H';
       const badgeTxt = cue.trap ? shortTrap : effMood === 'eureka' ? shortTip : '';
-      let pillBottom = sy - (compact ? 92 : 108);
+      const topEdge = this.hitBox ? this.hitBox.y : (sy - Math.max(68, birdSize));
+      let pillBottom = topEdge - 4;
 
       if (badgeTxt && H >= 280) {
         c.save();
@@ -1453,16 +1429,16 @@ export class TutorController {
         const tw = c.measureText(badgeTxt).width + 12;
         const th = compact ? 19 : 21;
         const bx = Math.max(4, Math.min(W - tw - 4, sx - tw / 2));
-        const by = Math.max(54, Math.min(H - th - 60, sy - (compact ? 92 : 108)));
+        const by = Math.max(52, topEdge - th - 4);
         this.pillBox = { x: bx, y: by, w: tw, h: th };
         pillBottom = by - 4;
         roundRectPath(c, bx, by, tw, th, 999);
-        c.fillStyle = cue.trap ? 'rgba(62, 12, 34, 0.92)' : 'rgba(10, 22, 44, 0.92)';
+        c.fillStyle = cue.trap ? 'rgba(54, 18, 14, 0.94)' : 'rgba(26, 20, 12, 0.94)';
         c.fill();
-        c.strokeStyle = cue.trap ? PAL.pink : PAL.amber;
+        c.strokeStyle = cue.trap ? PAL.pink : PAL.gold;
         c.lineWidth = 1.2;
         c.stroke();
-        c.fillStyle = cue.trap ? '#fbcfe8' : '#fef3c7';
+        c.fillStyle = cue.trap ? '#ffd4c8' : '#fff0d0';
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         c.fillText(badgeTxt, bx + tw / 2, by + th / 2 + 0.5);
@@ -1478,15 +1454,15 @@ export class TutorController {
         const uw = c.measureText(autoTxt).width + 12;
         const uh = compact ? 18 : 20;
         const ux = Math.max(4, Math.min(W - uw - 4, sx - uw / 2));
-        const uy = Math.max(52, Math.min(H - uh - 60, badgeTxt ? pillBottom - uh : sy - (compact ? 90 : 106)));
+        const uy = Math.max(46, badgeTxt ? pillBottom - uh : topEdge - uh - 6);
         this.unpinBox = { x: ux, y: uy, w: uw, h: uh };
         roundRectPath(c, ux, uy, uw, uh, 999);
-        c.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        c.fillStyle = 'rgba(20, 16, 11, 0.94)';
         c.fill();
-        c.strokeStyle = 'rgba(34, 211, 238, 0.65)';
+        c.strokeStyle = 'rgba(255, 213, 138, 0.62)';
         c.lineWidth = 1.1;
         c.stroke();
-        c.fillStyle = PAL.cyan;
+        c.fillStyle = PAL.gold;
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         c.fillText(autoTxt, ux + uw / 2, uy + uh / 2 + 0.5);
@@ -1501,11 +1477,11 @@ export class TutorController {
     this.pillBox = null;
     this.unpinBox = null;
 
-    // Progressive Coaching Bubble (Level 1 or 2, or Teacher Prompt Card)
+    // Progressive Coaching Bubble (Warm Black-Gold Cinema card)
     const lKey = lang === 'en' ? 'en' : 'zh';
     const headerTitle = teacherMode
       ? (ui.tutorTeacherTitle || (lKey === 'en' ? 'Teacher Question' : '教師提問卡'))
-      : `${(cue.title && (cue.title[lKey] || cue.title.zh)) || 'Tutor'} (${this.bubbleLevel}/2)`;
+      : `${(cue.title && (cue.title[lKey] || cue.title.zh)) || 'Uni+ Tutor'} (${this.bubbleLevel}/2)`;
     const rawBodyText = teacherMode
       ? ((cue.teacherQuestion && (cue.teacherQuestion[lKey] || cue.teacherQuestion.zh)) || '')
       : ((cue.hints && cue.hints[this.bubbleLevel - 1] && (cue.hints[this.bubbleLevel - 1][lKey] || cue.hints[this.bubbleLevel - 1].zh)) || '');
@@ -1522,23 +1498,17 @@ export class TutorController {
     const footFs = compact ? 10 : 11;
     const padX = compact ? 10 : 12;
     const padY = compact ? 8 : 10;
-    const maxW = compact ? Math.min(246, W - 70) : Math.min(242, Math.max(184, W - 465));
+    const maxW = compact ? Math.min(246, W - 70) : Math.min(248, Math.max(186, W - 465));
     const innerW = Math.max(120, maxW - padX * 2);
 
-    c.font = `700 ${titleFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
-    const titleLines = wrapText(c, headerTitle, innerW - 22);
-    c.font = `600 ${bodyFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
-    const bodyLines = wrapText(c, bodyText, innerW);
-    c.font = `400 ${footFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
-    const footLines = footText ? wrapText(c, footText, innerW) : [];
+    const titleLines = wrapText(c, headerTitle, innerW - 22, 700, titleFs);
+    const bodyLines = wrapText(c, bodyText, innerW, 600, bodyFs);
+    const footLines = footText ? wrapText(c, footText, innerW, 400, footFs) : [];
 
     let contentW = 140;
-    c.font = `700 ${titleFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
-    for (const ln of titleLines) contentW = Math.max(contentW, c.measureText(ln).width + 24);
-    c.font = `600 ${bodyFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
-    for (const ln of bodyLines) contentW = Math.max(contentW, c.measureText(ln).width);
-    c.font = `400 ${footFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
-    for (const ln of footLines) contentW = Math.max(contentW, c.measureText(ln).width);
+    for (const ln of titleLines) contentW = Math.max(contentW, _measureBubbleRich(c, ln, 700, titleFs) + 24);
+    for (const ln of bodyLines) contentW = Math.max(contentW, _measureBubbleRich(c, ln, 600, bodyFs));
+    for (const ln of footLines) contentW = Math.max(contentW, _measureBubbleRich(c, ln, 400, footFs));
 
     const bw = Math.min(maxW, Math.ceil(contentW) + padX * 2);
     const lhTitle = titleFs + 5;
@@ -1559,12 +1529,13 @@ export class TutorController {
     this.bubbleBox = { x: bx, y: by, w: bw, h: bh };
     this.lastSnapshot.bubbleBox = { ...this.bubbleBox };
 
+    const bStroke = teacherMode ? PAL.gold : (effMood === 'warn' ? PAL.pink : PAL.gold);
     roundRectPath(c, bx, by, bw, bh, 12);
-    c.fillStyle = 'rgba(7, 13, 26, 0.94)';
+    c.fillStyle = 'rgba(18, 14, 9, 0.95)';
     c.fill();
-    c.strokeStyle = teacherMode ? PAL.amber : accentCol;
-    c.lineWidth = 1.6;
-    c.shadowColor = teacherMode ? PAL.amber : accentCol;
+    c.strokeStyle = bStroke;
+    c.lineWidth = 1.5;
+    c.shadowColor = effMood === 'warn' ? 'rgba(255, 156, 134, 0.45)' : 'rgba(255, 213, 138, 0.35)';
     c.shadowBlur = 12;
     c.stroke();
     c.shadowBlur = 0;
@@ -1574,7 +1545,7 @@ export class TutorController {
     const cx = bx + bw - cSize - 8;
     const cy = by + 7;
     this.closeBox = { x: cx, y: cy, w: cSize, h: cSize };
-    c.strokeStyle = 'rgba(203, 213, 225, 0.85)';
+    c.strokeStyle = 'rgba(246, 231, 204, 0.85)';
     c.lineWidth = 1.7;
     c.beginPath();
     c.moveTo(cx + 5, cy + 5); c.lineTo(cx + cSize - 5, cy + cSize - 5);
@@ -1585,25 +1556,22 @@ export class TutorController {
     let curY = by + padY + titleFs * 0.5;
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    c.font = `700 ${titleFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
-    c.fillStyle = teacherMode ? PAL.amber : accentCol;
+    c.fillStyle = bStroke;
     for (const ln of titleLines) {
-      c.fillText(ln, bx + padX, curY);
+      _drawBubbleRich(c, ln, bx + padX, curY, 700, titleFs);
       curY += lhTitle;
     }
     curY += 3;
-    c.font = `600 ${bodyFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
-    c.fillStyle = '#e8eefc';
+    c.fillStyle = '#f6e7cc';
     for (const ln of bodyLines) {
-      c.fillText(ln, bx + padX, curY);
+      _drawBubbleRich(c, ln, bx + padX, curY, 600, bodyFs);
       curY += lhBody;
     }
     if (footLines.length) {
       curY += 3;
-      c.font = `400 ${footFs}px "PingFang HK", "Microsoft JhengHei", sans-serif`;
       c.fillStyle = PAL.dim;
       for (const ln of footLines) {
-        c.fillText(ln, bx + padX, curY);
+        _drawBubbleRich(c, ln, bx + padX, curY, 400, footFs);
         curY += lhFoot;
       }
     }

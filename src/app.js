@@ -5,14 +5,24 @@
  * Mobile Theatre Mode, and Teacher Mode.
  */
 import * as M from './mathEngine.js';
-import { PAL, fmtN } from './plotEngine.js';
+import {
+  PAL,
+  VIEW_MAX_ZOOM,
+  VIEW_MIN_ZOOM,
+  computeFitView,
+  fmtN,
+  isContentClipped,
+  normalizeView,
+  zoomViewAtPoint,
+} from './plotEngine.js';
 import { SCENES } from './scenes.js';
-import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT } from './mathmapBridge.js';
+import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, UI_TEXT, DSE_LOCUS_CARDS } from './mathmapBridge.js';
 import { MASTERY_RANK, SessionStateStack, clearProgress, loadProgress, parseDeepLink, saveProgress, upgradeMastery } from './stateManager.js';
 import { TourAudioEngine } from './tourAudioEngine.js';
+import { getTourCueAtTime, getTourCueEndFrac, getTourCueStartFrac, getTourCueWeights, getTourTimeline } from './tourTimeline.js';
 import { TutorController } from './tutorEngine.js';
 import { resolveLabSubtitle, resolveTutorCue } from './tutorCues.js';
-import { LONG_QUESTIONS, STATION_NOTES, renderQuestionFigure } from './stationNotes.js';
+import { LONG_QUESTIONS, STATION_NOTES, TEACHER_HANDBOOK, getTeacherCue, renderQuestionFigure } from './stationNotes.js';
 import { startMiniLocusLoop } from './locusMiniCanvas.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +32,20 @@ export function initApp() {
   const ctx = canvas.getContext('2d');
   const stageEl = $('stage');
   const stageScaleEl = $('stage-scale');
+  const stageZoomEl = $('stage-zoom');
+  const zoomToggleBtn = $('btn-zoom-toggle');
+  const zoomTogglePctEl = $('zoom-toggle-pct');
+  const zoomOutBtn = $('btn-zoom-out');
+  const zoomResetBtn = $('btn-zoom-reset');
+  const zoomInBtn = $('btn-zoom-in');
+  const zoomFitBtn = $('btn-zoom-fit');
+  const consoleModeBtn = $('btn-console-mode');
   const subEl = $('subtitle');
+  const filmProgressEl = $('film-progress');
+  const filmFillEl = $('film-pfill');
+  const filmThumbEl = $('film-pthumb');
+  const filmTicksEl = $('film-pticks');
+  const teacherCueBarEl = $('teacher-cue-bar');
   const kickEl = $('kicker');
   const titleEl = $('stitle');
   const controlsEl = $('controls');
@@ -52,10 +75,29 @@ export function initApp() {
   const stack = new SessionStateStack();
   const audioEngine = new TourAudioEngine();
   const tutor = new TutorController();
+  const KINETIC_SCENE_IDS = new Set(['s2', 's6', 's7', 's8']);
 
   const UI_ICONS = {
     tour: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
     quiz: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>',
+    notes: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
+    glossary: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',
+    teacher: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+    telemetry: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>',
+    theatre: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>',
+    voiceOn: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+    voiceOff: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M23 9l-6 6M17 9l6 6"/></svg>',
+    play: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>',
+    pause: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>',
+    replay: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    prevScene: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 20L9 12l10-8v16zM5 19V5"/></svg>',
+    nextScene: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l10 8-10 8V4zM19 5v14"/></svg>',
+    prevBeat: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
+    nextBeat: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>',
+    close: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>',
+    consoleFull: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 13h18M9 17l3 3 3-3"/></svg>',
+    consoleSliders: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 16h18M9 10l3 3 3-3"/></svg>',
+    consoleHidden: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 14l3-3 3 3"/></svg>',
     hint: '<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>',
   };
   function setBtnIconLabel(btn, iconName, text) {
@@ -64,6 +106,20 @@ export function initApp() {
     btn.innerHTML = `${svg}<span class="btn-lbl"></span>`;
     const lbl = btn.querySelector('.btn-lbl');
     if (lbl) lbl.textContent = text;
+  }
+  function setIconBtn(btn, iconName, microLbl, tipText, { badge = null, ariaLabel = null } = {}) {
+    if (!btn) return;
+    const svg = UI_ICONS[iconName] || '';
+    btn.innerHTML = `${svg}${badge != null ? `<span class="ico-badge" aria-hidden="true">${badge}</span>` : ''}${microLbl != null ? '<span class="ico-lbl"></span>' : ''}`;
+    if (microLbl != null) {
+      const lbl = btn.querySelector('.ico-lbl');
+      if (lbl) lbl.textContent = microLbl;
+    }
+    if (tipText != null) {
+      btn.setAttribute('data-tip', tipText);
+      btn.removeAttribute('title');
+    }
+    if (ariaLabel != null) btn.setAttribute('aria-label', ariaLabel);
   }
 
   let VW = 0;
@@ -96,11 +152,14 @@ export function initApp() {
     drag: null,
     teacherMode: false,
     theatreMode: false,
+    consoleMode: 'full',
+    mobileZoomOpen: false,
     tutorEnabled: true,
     hoverNode: null,
     pointerPos: null,
     voiceOn: false,
     tourMode: false,
+    tourTime: 0,
     viewFilter: 'all',
     showInfo: true,
     loopTime: 0,
@@ -109,11 +168,14 @@ export function initApp() {
     loopFrac: 0,
     loopCount: 0,
     _scrubbing: false,
+    activeSlider: null,
     _explicitBeatQuiz: false,
     _useBeatSubtitle: false,
     _audioBlocked: false,
     mobileDrawerOpen: false,
     glossaryFilter: 'all',
+    dseCardFam: 'all',
+    dseCardOpen: {},
     quizFilter: 'all',
     quizView: 'question',
     quizTab: 'mc',
@@ -126,12 +188,19 @@ export function initApp() {
     quizHintOpen: Array(QUIZ_BANK.length).fill(false),
     longHintOpen: Array(LONG_QUESTIONS.length).fill(false),
     longAnsOpen: Array(LONG_QUESTIONS.length).fill(false),
+    notesTab: 'deriv',
     notesLocusType: null,
     _stopMiniLoop: null,
     curFill: null,
     tutorPointer: null,
     lastTutorTapAt: 0,
     _lastScaleText: '',
+    _lastRenderedSub: null,
+    view: { zoom: 1, panX: 0, panY: 0 },
+    panDrag: null,
+    activePointers: new Map(),
+    pinchState: null,
+    _lastZoomKey: '',
   };
   SCENES.forEach((sc) => { E.mastery[sc.id] = 'unvisited'; });
 
@@ -165,24 +234,56 @@ export function initApp() {
       q.set('lang', E.lang === 'en' ? 'en' : 'zh-HK');
       if (E.viewFilter === 'F' || E.viewFilter === 'NF') q.set('view', E.viewFilter);
       else q.delete('view');
+      if (E.st && typeof E.st.activePreset === 'string' && /^[a-z0-9_-]{2,40}$/i.test(E.st.activePreset)) {
+        q.set('preset', E.st.activePreset);
+      } else {
+        q.delete('preset');
+      }
+      if (E.st && typeof E.st.phase === 'string' && /^[a-z0-9_-]{1,24}$/i.test(E.st.phase)) {
+        q.set('phase', E.st.phase);
+      } else {
+        q.delete('phase');
+      }
+      if (E.st && typeof E.st.mode === 'string' && /^[a-z0-9_-]{1,24}$/i.test(E.st.mode)) {
+        q.set('mode', E.st.mode);
+      } else {
+        q.delete('mode');
+      }
+      for (const ek of ['crossKind', 'dataset', 'sx', 'sy', 'lineKind', 'mapFilter']) {
+        if (E.st && typeof E.st[ek] === 'string' && /^[a-z0-9_-]{1,24}$/i.test(E.st[ek])) {
+          q.set(ek, E.st[ek]);
+        } else {
+          q.delete(ek);
+        }
+      }
+      if (E.sc && E.sc.id === 's0' && E.st && E.st.hideIntersection) {
+        q.set('hideIntersection', '1');
+      } else {
+        q.delete('hideIntersection');
+      }
       const nextSearch = q.toString();
       const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash || ''}`;
       window.history.replaceState(null, '', nextUrl);
     } catch (_) { /* ignore security restrictions */ }
   }
 
+  function isWaitBeat(b) {
+    return Boolean(b && (b.wait || (Number(b.dur) >= 90)));
+  }
+
   function getTourBeatWeights(sc) {
-    const beats = (sc && Array.isArray(sc.beats)) ? sc.beats : [];
-    if (!beats.length) return [1];
-    return beats.map((b) => Math.max(0.5, Number(b && b.dur) || 3));
+    if (!sc) return [1];
+    return getTourCueWeights(sc.id, E.lang);
   }
 
   function beatStartFrac(sc, j) {
-    const ws = getTourBeatWeights(sc);
-    const total = ws.reduce((acc, v) => acc + v, 0) || 1;
-    let sum = 0;
-    for (let i = 0; i < Math.min(j, ws.length); i++) sum += ws[i];
-    return Math.max(0, Math.min(1, sum / total));
+    if (!sc) return 0;
+    return getTourCueStartFrac(sc.id, E.lang, j);
+  }
+
+  function beatEndFrac(sc, j) {
+    if (!sc) return 1;
+    return getTourCueEndFrac(sc.id, E.lang, j);
   }
 
   function showErr(err) {
@@ -203,10 +304,10 @@ export function initApp() {
 
   function updateTelemetryToggleLabel() {
     if (!telemetryToggleBtn) return;
-    const compact = window.innerWidth < 860;
-    telemetryToggleBtn.textContent = compact
-      ? (E.mobileDrawerOpen ? tUi('mobileDrawerChipClose') : tUi('mobileDrawerChip'))
-      : (E.mobileDrawerOpen ? tUi('mobileDrawerClose') : tUi('mobileDrawerOpen'));
+    const tipTxt = E.mobileDrawerOpen ? tUi('mobileDrawerClose') : tUi('mobileDrawerOpen');
+    setIconBtn(telemetryToggleBtn, 'telemetry', tUi('icoTelemetry'), tipTxt, { ariaLabel: tipTxt });
+    telemetryToggleBtn.classList.toggle('on', E.mobileDrawerOpen);
+    telemetryToggleBtn.setAttribute('aria-pressed', E.mobileDrawerOpen ? 'true' : 'false');
   }
 
   function resize() {
@@ -228,19 +329,274 @@ export function initApp() {
     return JSON.parse(JSON.stringify(o));
   }
 
+  function parseSubtitleTokens(rawStr) {
+    const out = [];
+    const s = String(rawStr || '');
+    const re = /\[\[([^\]]+)\]\]/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      if (m.index > last) out.push({ text: s.slice(last, m.index), key: false });
+      out.push({ text: m[1], key: true });
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) out.push({ text: s.slice(last), key: false });
+    return out;
+  }
+
+  function appendMathRuns(parent, text, limitChars = Infinity) {
+    let rem = limitChars;
+    const runs = M.parseMathRuns(text);
+    for (const r of runs) {
+      if (rem <= 0) break;
+      const chunk = r.text.length > rem ? r.text.slice(0, rem) : r.text;
+      rem -= chunk.length;
+      if (!chunk) continue;
+      if (r.script === 'sup' || r.script === 'sub') {
+        const tagEl = document.createElement(r.script);
+        tagEl.textContent = chunk;
+        parent.append(tagEl);
+      } else {
+        parent.append(document.createTextNode(chunk));
+      }
+    }
+    return rem;
+  }
+
+  function setMathText(el, rawStr) {
+    if (!el) return;
+    el.textContent = '';
+    appendMathRuns(el, String(rawStr || ''), Infinity);
+  }
+
+  const GEO_SEG_SET = new Set([
+    'PA', 'PB', 'PC', 'PQ', 'PM', 'AB', 'AC', 'BC', 'CD', 'DE', 'EF', 'GH', 'HK',
+    'OA', 'OB', 'OC', 'OH', 'OK', 'OM', 'OP', 'QA', 'QB', 'QH', 'QK', 'CG', 'CM',
+    'MA', 'MB', 'MC', 'AP', 'BP', 'CP', 'DP', 'PR', 'QR', 'OQ', 'OR', 'XY', 'OX',
+    'OY', 'AQH', 'BQK', 'ABC', 'OAB', 'OHK', 'PAB', 'PQH', 'QHK', 'OMQ', 'AMP',
+  ]);
+  function appendMathTextWithVars(parent, text, italicVars) {
+    const s = String(text || '');
+    if (!s) return;
+    if (!italicVars) {
+      parent.append(document.createTextNode(s));
+      return;
+    }
+    const re = /([A-Za-z]+)/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      if (m.index > last) parent.append(document.createTextNode(s.slice(last, m.index)));
+      const tok = m[1];
+      const after = s.slice(m.index + tok.length);
+      const isEnglishArticle = (tok === 'a' || tok === 'I') && /^\s+[a-z]/.test(after);
+      const isSingleVar = tok.length === 1 && !isEnglishArticle;
+      const isGeoSeg = GEO_SEG_SET.has(tok);
+      if (isSingleVar || isGeoSeg) {
+        const v = document.createElement('var');
+        v.className = 'mvar';
+        v.textContent = tok;
+        parent.append(v);
+      } else {
+        parent.append(document.createTextNode(tok));
+      }
+      last = m.index + tok.length;
+    }
+    if (last < s.length) parent.append(document.createTextNode(s.slice(last)));
+  }
+
+  function appendRichMath(parent, rawStr, opts = {}) {
+    const italicVars = Boolean(opts && opts.italicVars);
+    const s = typeof rawStr === 'string' ? rawStr : (rawStr == null ? '' : String(rawStr));
+    if (!s) return;
+    const renderNodes = (target, nodes) => {
+      for (const node of nodes) {
+        if (!node) continue;
+        if (node.type === 'frac') {
+          const frac = document.createElement('span');
+          frac.className = 'mfrac';
+          const num = document.createElement('span');
+          num.className = 'mfrac-n';
+          renderNodes(num, node.num || []);
+          const den = document.createElement('span');
+          den.className = 'mfrac-d';
+          renderNodes(den, node.den || []);
+          frac.append(num, den);
+          target.append(frac);
+        } else if (node.type === 'sqrt') {
+          const sq = document.createElement('span');
+          sq.className = 'msqrt';
+          const sym = document.createElement('span');
+          sym.className = 'msqrt-sym';
+          sym.setAttribute('aria-hidden', 'true');
+          sym.textContent = '√';
+          const body = document.createElement('span');
+          body.className = 'msqrt-body';
+          renderNodes(body, node.body || []);
+          sq.append(sym, body);
+          target.append(sq);
+        } else if (node.type === 'sup' || node.type === 'sub') {
+          const tagEl = document.createElement(node.type);
+          appendMathTextWithVars(tagEl, node.text || '', italicVars && /^[A-Za-z]+$/.test(node.text || ''));
+          target.append(tagEl);
+        } else if (node.type === 'text') {
+          appendMathTextWithVars(target, node.text || '', italicVars);
+        }
+      }
+    };
+    renderNodes(parent, M.parseRichMathRuns(s));
+  }
+
+  function setRichMathText(el, rawStr, opts = {}) {
+    if (!el) return;
+    el.textContent = '';
+    appendRichMath(el, rawStr, opts);
+  }
+
+  function renderProofSheet({ parts = null, rows = null, listClass = 'proof-list' } = {}) {
+    const sheet = document.createElement('div');
+    sheet.className = 'proof-sheet';
+    const buildList = (rowArr) => {
+      const ol = document.createElement('ol');
+      ol.className = `${listClass} proof-list`;
+      (rowArr || []).forEach((row) => {
+        if (!row) return;
+        const li = document.createElement('li');
+        li.className = 'proof-row'
+          + (row.dashAfter ? ' has-dash' : '')
+          + (row.final ? ' is-final' : '');
+        const opEl = document.createElement('span');
+        opEl.className = 'proof-op';
+        opEl.textContent = row.op || '';
+        const exprEl = document.createElement('span');
+        exprEl.className = 'proof-expr';
+        setRichMathText(exprEl, row.expr || '', { italicVars: true });
+        li.append(opEl, exprEl);
+
+        const hasReason = Boolean(row.reason && String(row.reason).trim());
+        const hasMark = Boolean(row.mark && String(row.mark).trim());
+        if (hasReason || hasMark) {
+          const sideEl = document.createElement('span');
+          sideEl.className = 'proof-side';
+          if (hasReason) {
+            const rawR = String(row.reason).trim();
+            const wrappedR = /^\(.*\)$/.test(rawR) || /^（.*）$/.test(rawR) ? rawR : `(${rawR})`;
+            const rEl = document.createElement('span');
+            rEl.className = 'proof-reason';
+            setRichMathText(rEl, wrappedR, { italicVars: false });
+            sideEl.append(rEl);
+          }
+          if (hasMark) {
+            const mkEl = document.createElement('span');
+            mkEl.className = 'proof-mark';
+            mkEl.textContent = String(row.mark).trim();
+            sideEl.append(mkEl);
+          }
+          li.append(sideEl);
+        }
+        ol.append(li);
+      });
+      return ol;
+    };
+    if (Array.isArray(parts) && parts.length > 0) {
+      parts.forEach((pt) => {
+        if (!pt) return;
+        const blk = document.createElement('div');
+        blk.className = 'proof-part-block';
+        if (pt.part) {
+          const hdr = document.createElement('div');
+          hdr.className = 'proof-part-hdr';
+          hdr.textContent = pt.part;
+          blk.append(hdr);
+        }
+        blk.append(buildList(pt.rows || []));
+        sheet.append(blk);
+      });
+    } else if (Array.isArray(rows) && rows.length > 0) {
+      sheet.append(buildList(rows));
+    }
+    return sheet;
+  }
+
+  function renderSubtitleText(el, rawStr, limitPlainChars = null) {
+    if (!el) return;
+    const key = `${rawStr}|${limitPlainChars == null ? 'full' : limitPlainChars}`;
+    if (E._lastRenderedSub === key) return;
+    E._lastRenderedSub = key;
+    const tokens = parseSubtitleTokens(rawStr);
+    const frag = document.createDocumentFragment();
+    let rem = limitPlainChars == null ? Infinity : Math.max(0, limitPlainChars);
+    for (const tok of tokens) {
+      if (rem <= 0) break;
+      if (tok.key) {
+        const em = document.createElement('em');
+        em.className = 'sub-key';
+        rem = appendMathRuns(em, tok.text, rem);
+        if (em.childNodes.length) frag.append(em);
+      } else {
+        rem = appendMathRuns(frag, tok.text, rem);
+      }
+    }
+    el.textContent = '';
+    el.append(frag);
+  }
+
+  function updateTeacherCueBar() {
+    if (!teacherCueBarEl || !E.sc) return;
+    if (!E.teacherMode) {
+      teacherCueBarEl.hidden = true;
+      return;
+    }
+    const cueTxt = getTeacherCue(E.sc.id, E.beatIdx, E.st, E.lang);
+    teacherCueBarEl.hidden = false;
+    teacherCueBarEl.textContent = '';
+    const prefix = document.createElement('b');
+    prefix.textContent = tUi('teacherCuePrefix');
+    teacherCueBarEl.append(prefix, document.createTextNode(cueTxt || ''));
+  }
+
   function setSubtitle(objOrStr, { instant = false } = {}) {
     const s = typeof objOrStr === 'string' ? objOrStr : (objOrStr && (objOrStr[E.lang] || objOrStr.zh)) || '';
     E.subFull = s;
     const immediate = instant || reducedMotion() || !E.playing || E.teacherMode;
     E.subT = immediate ? 99 : 0;
-    if (subEl) subEl.textContent = immediate ? s : '';
+    renderSubtitleText(subEl, s, immediate ? null : 0);
+  }
+
+  function getEffectiveActiveSlider() {
+    if (!E.activeSlider || !E.sc || E.activeSlider.sceneId !== E.sc.id) return null;
+    if (E.playing && E.clock > E.activeSlider.until) {
+      E.activeSlider = null;
+      return null;
+    }
+    return E.activeSlider;
+  }
+
+  function syncActiveSliderHighlight() {
+    if (!controlsEl) return;
+    const active = getEffectiveActiveSlider();
+    const activeKey = active ? active.key : null;
+    controlsEl.querySelectorAll('.slider[data-slider-key]').forEach((el) => {
+      el.classList.toggle('slider-narrating', Boolean(activeKey && el.dataset.sliderKey === activeKey));
+    });
   }
 
   function syncLabSubtitle({ force = false } = {}) {
     if (!E.sc || !E.st) return;
-    if (E._useBeatSubtitle) return;
-    const next = resolveLabSubtitle(E.sc.id, E.st, E.lang, { teacherMode: E.teacherMode });
-    if (!force && next === E.subFull && (!subEl || subEl.textContent === next)) return;
+    if (E._useBeatSubtitle) {
+      syncActiveSliderHighlight();
+      return;
+    }
+    const activeSlider = getEffectiveActiveSlider();
+    syncActiveSliderHighlight();
+    const next = resolveLabSubtitle(E.sc.id, E.st, E.lang, {
+      teacherMode: E.teacherMode,
+      loopFrac: E.loopFrac,
+      kineticPose: E.sc._lastKineticPose || null,
+      activeSlider,
+      isScrubbing: E._scrubbing,
+    });
+    if (!force && next === E.subFull) return;
     setSubtitle(next, { instant: true });
   }
 
@@ -250,18 +606,19 @@ export function initApp() {
 
   function buildCanvasA11yText() {
     if (!E.sc || !E.st) return { label: '', summary: '' };
+    const cleanText = (s) => M.toPlainMathText(String(s || '').replace(/\[\[|\]\]/g, ''));
     const scTitle = (E.sc.title && (E.sc.title[E.lang] || E.sc.title.zh)) || E.sc.id;
     const modeObj = Array.isArray(E.sc.modes) && E.sc.modes.find((m) => m.isActive && m.isActive(E.st));
     const modeText = modeObj && modeObj.label ? (modeObj.label[E.lang] || modeObj.label.zh || '') : '';
     const suffix = tUi('canvasAriaSuffix');
     const sep = E.lang === 'en' ? ' — ' : ' · ';
-    const label = [scTitle, modeText, suffix].filter(Boolean).join(sep);
+    const label = cleanText([scTitle, modeText, suffix].filter(Boolean).join(sep));
 
     const lines = typeof E.sc.getTelemetry === 'function'
       ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode })
       : [];
-    const telemetryStr = lines.map((l) => l && l.t).filter(Boolean).join(E.lang === 'en' ? '; ' : '；');
-    const subStr = E.subFull || '';
+    const telemetryStr = lines.map((l) => l && cleanText(l.t)).filter(Boolean).join(E.lang === 'en' ? '; ' : '；');
+    const subStr = cleanText(E.subFull || '');
     const summary = [label, subStr, telemetryStr].filter(Boolean).join(E.lang === 'en' ? '. ' : '。');
     return { label, summary };
   }
@@ -305,36 +662,41 @@ export function initApp() {
     return [title, hint].filter(Boolean).join('. ');
   }
 
-  function playStationVoice() {
+  function preloadNextStationVoice() {
+    if (!E.voiceOn || !E.tourMode) return;
+    let nextIdx = findNextMatchingScene(E.sceneIdx, 1);
+    if (nextIdx < 0) nextIdx = SCENES.findIndex((sc) => matchesViewFilter(sc));
+    if (nextIdx >= 0 && nextIdx !== E.sceneIdx) {
+      const trackGroup = E.lang === 'en' ? 'tour_en' : 'tour_zh';
+      audioEngine.preloadTrack(trackGroup, nextIdx);
+    }
+  }
+
+  function finishTourStation() {
+    if (!E.tourMode || E.sceneGap > 0 || !E.sc) return;
+    upgradeMastery(E.mastery, E.sc.id, 'understood');
+    saveProgress(E.mastery, E.quizAnswers);
+    renderLabDock();
+    E.sceneGap = 0.45;
+  }
+
+  function playStationVoice({ startFrac = 0 } = {}) {
     if (!E.voiceOn || !E.sc || E.teacherMode) return;
     if (quizModal.classList.contains('open') || glossaryModal.classList.contains('open') || notesModal.classList.contains('open')) return;
     const trackGroup = E.lang === 'en' ? 'tour_en' : 'tour_zh';
     const expectedScene = E.sceneIdx;
+    const cleanFrac = Math.max(0, Math.min(1, Number(startFrac) || 0));
     audioEngine.playChannel({
       channel: 'tour',
       trackGroup,
       sceneIdx: E.sceneIdx,
       lang: E.lang,
+      targetFrac: cleanFrac,
       fallbackText: E.subFull || (E.sc.title && (E.sc.title[E.lang] || E.sc.title.zh)) || '',
       rate: E.speed,
       onEnded: () => {
-        if (!E.tourMode || !E.playing || E.waiting || E.sceneIdx !== expectedScene) return;
-        const nextIdx = findNextMatchingScene(E.sceneIdx, 1);
-        if (nextIdx >= 0) {
-          upgradeMastery(E.mastery, E.sc.id, 'understood');
-          saveProgress(E.mastery, E.quizAnswers);
-          renderLabDock();
-          E.sceneGap = 0.55;
-        } else {
-          upgradeMastery(E.mastery, E.sc.id, 'understood');
-          saveProgress(E.mastery, E.quizAnswers);
-          renderLabDock();
-          E.finished = true;
-          E.playing = false;
-          E.waiting = false;
-          buildControls(true);
-          updatePlayBtn();
-        }
+        if (!E.tourMode || !E.playing || E.sceneIdx !== expectedScene) return;
+        finishTourStation();
       },
       onAutoplayBlocked: () => {
         if (!E.tourMode || !E.voiceOn) return;
@@ -342,6 +704,7 @@ export function initApp() {
         setFeedback(tUi('audioBlockedTap'), 'audio-tap');
       },
     });
+    preloadNextStationVoice();
   }
 
   function playTutorVoice() {
@@ -387,32 +750,66 @@ export function initApp() {
     $('brand-title').textContent = tUi('brandTitle');
     $('brand-sub').textContent = tUi('brandSub');
     $('top-hint').textContent = tUi('hint');
-    $('btn-lang').textContent = tUi('langBtn');
-    $('btn-theatre').textContent = E.theatreMode ? tUi('theatreExit') : tUi('theatreEnter');
-    $('btn-teacher').textContent = E.teacherMode ? tUi('teacherOn') : tUi('teacherOff');
-    $('btn-teacher').classList.toggle('on', E.teacherMode);
+    const langBtn = $('btn-lang');
+    if (langBtn) {
+      langBtn.textContent = tUi('langBtn');
+      langBtn.setAttribute('data-tip', tUi('btnLangAria'));
+      langBtn.removeAttribute('title');
+      langBtn.setAttribute('aria-label', tUi('btnLangAria'));
+    }
     if (perspectiveGroup) {
-      const viewMap = { all: tUi('viewAll'), F: tUi('viewF'), NF: tUi('viewNF') };
+      const viewFullMap = { all: tUi('viewAll'), F: tUi('viewF'), NF: tUi('viewNF') };
+      const viewShortMap = { all: tUi('viewAllShort'), F: tUi('viewFShort'), NF: tUi('viewNFShort') };
       perspectiveGroup.querySelectorAll('[data-view]').forEach((btn) => {
         const vk = btn.dataset.view;
-        if (viewMap[vk]) btn.textContent = viewMap[vk];
+        const fullSp = btn.querySelector('.vw-full');
+        const shortSp = btn.querySelector('.vw-short');
+        if (fullSp && viewFullMap[vk]) fullSp.textContent = viewFullMap[vk];
+        if (shortSp && viewShortMap[vk]) shortSp.textContent = viewShortMap[vk];
+        if (!fullSp && !shortSp && viewFullMap[vk]) btn.textContent = viewFullMap[vk];
         const on = vk === E.viewFilter;
         btn.classList.toggle('on', on);
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
     }
     if (tourBtn) {
-      setBtnIconLabel(tourBtn, 'tour', E.tourMode ? tUi('tourBtnOn') : tUi('tourBtnOff'));
+      setIconBtn(tourBtn, 'tour', tUi('icoTour'), E.tourMode ? tUi('tourBtnOn') : tUi('tourBtnOff'), { ariaLabel: tUi('btnTourAria') });
       tourBtn.classList.toggle('on', E.tourMode);
       tourBtn.setAttribute('aria-pressed', E.tourMode ? 'true' : 'false');
     }
-    if (tourExitBtn) tourExitBtn.textContent = tUi('tourExitBtn');
+    const quizBtnEl = $('btn-quiz');
+    if (quizBtnEl) {
+      setIconBtn(quizBtnEl, 'quiz', tUi('icoQuiz'), tUi('quizBtn'), { badge: '29', ariaLabel: tUi('btnQuizAria') });
+    }
+    const notesBtnEl = $('btn-notes');
+    if (notesBtnEl) {
+      setIconBtn(notesBtnEl, 'notes', tUi('icoNotes'), tUi('notesBtn'), { ariaLabel: tUi('btnNotesAria') });
+    }
+    const glossaryBtnEl = $('btn-glossary');
+    if (glossaryBtnEl) {
+      setIconBtn(glossaryBtnEl, 'glossary', tUi('icoGlossary'), tUi('glossaryBtn'), { ariaLabel: tUi('btnGlossaryAria') });
+    }
+    const teacherBtnEl = $('btn-teacher');
+    if (teacherBtnEl) {
+      setIconBtn(teacherBtnEl, 'teacher', tUi('icoTeacher'), E.teacherMode ? tUi('teacherOn') : tUi('teacherOff'), { ariaLabel: tUi('btnTeacherAria') });
+      teacherBtnEl.classList.toggle('on', E.teacherMode);
+      teacherBtnEl.setAttribute('aria-pressed', E.teacherMode ? 'true' : 'false');
+    }
+    const theatreBtnEl = $('btn-theatre');
+    if (theatreBtnEl) {
+      setIconBtn(theatreBtnEl, 'theatre', tUi('icoTheatre'), E.theatreMode ? tUi('theatreExit') : tUi('theatreEnter'), { ariaLabel: tUi('btnTheatreAria') });
+      theatreBtnEl.classList.toggle('on', E.theatreMode);
+      theatreBtnEl.setAttribute('aria-pressed', E.theatreMode ? 'true' : 'false');
+    }
+    if (tourExitBtn) {
+      setIconBtn(tourExitBtn, 'close', null, tUi('tourExitBtn'), { ariaLabel: tUi('btnTourExitAria') });
+    }
     const tourBadgeEl = $('tour-badge');
     if (tourBadgeEl) {
       setBtnIconLabel(tourBadgeEl, 'tour', E.lang === 'en' ? 'Voice Guided Tour' : '語音導覽');
     }
     if (voiceBtn) {
-      voiceBtn.textContent = E.voiceOn ? tUi('voiceOn') : tUi('voiceOff');
+      setIconBtn(voiceBtn, E.voiceOn ? 'voiceOn' : 'voiceOff', null, E.voiceOn ? tUi('voiceOn') : tUi('voiceOff'), { ariaLabel: tUi('btnVoiceAria') });
       voiceBtn.classList.toggle('on', E.voiceOn);
       voiceBtn.setAttribute('aria-pressed', E.voiceOn ? 'true' : 'false');
     }
@@ -431,43 +828,74 @@ export function initApp() {
       dynTutorBtn.classList.toggle('on', E.tutorEnabled);
       dynTutorBtn.setAttribute('aria-pressed', E.tutorEnabled ? 'true' : 'false');
     }
+    if (stageZoomEl) stageZoomEl.setAttribute('aria-label', tUi('zoomGroupAria'));
+    if (zoomToggleBtn) zoomToggleBtn.setAttribute('aria-label', tUi('zoomToggleAria'));
+    if (zoomOutBtn) { zoomOutBtn.setAttribute('aria-label', tUi('zoomOut')); zoomOutBtn.title = `${tUi('zoomOut')} (−)`; }
+    if (zoomInBtn) { zoomInBtn.setAttribute('aria-label', tUi('zoomIn')); zoomInBtn.title = `${tUi('zoomIn')} (+)`; }
+    if (zoomResetBtn) { zoomResetBtn.setAttribute('aria-label', tUi('zoomReset')); zoomResetBtn.title = tUi('zoomResetTip'); }
+    if (zoomFitBtn) {
+      zoomFitBtn.textContent = tUi('zoomFit');
+      zoomFitBtn.setAttribute('aria-label', tUi('zoomFitTip'));
+      zoomFitBtn.title = tUi('zoomFitTip');
+    }
+    E._lastZoomKey = '';
     const dynResetBtn = $('btn-reset');
     if (dynResetBtn) dynResetBtn.textContent = tUi('resetBtn');
-    const notesBtnEl = $('btn-notes');
-    if (notesBtnEl) notesBtnEl.textContent = tUi('notesBtn');
-    $('btn-glossary').textContent = tUi('glossaryBtn');
-    setBtnIconLabel($('btn-quiz'), 'quiz', tUi('quizBtn'));
     if (speedBtn) {
       speedBtn.textContent = `${E.speed}×`;
-      speedBtn.title = tUi('speedLabel');
+      speedBtn.setAttribute('data-tip', tUi('speedLabel'));
+      speedBtn.removeAttribute('title');
       speedBtn.setAttribute('aria-label', tUi('speedLabel'));
     }
     if (loopScrub) loopScrub.setAttribute('aria-label', tUi('loopScrubLabel'));
+    if (filmProgressEl) {
+      filmProgressEl.title = tUi('filmScrubTip');
+      filmProgressEl.setAttribute('aria-label', tUi('filmScrubTip'));
+    }
     syncLoopUI();
     updatePlayBtn();
     const replayEl = $('btn-replay');
     if (replayEl) {
-      replayEl.innerHTML = `<span class="pbtn-ico">↻</span><span class="pbtn-txt"> ${tUi('replayShort')}</span>`;
+      replayEl.innerHTML = `<span class="pbtn-ico">${UI_ICONS.replay}</span><span class="pbtn-txt"></span>`;
+      const txtEl = replayEl.querySelector('.pbtn-txt');
+      if (txtEl) txtEl.textContent = tUi('replayShort');
+      replayEl.setAttribute('data-tip', tUi('replayScene'));
+      replayEl.removeAttribute('title');
+      replayEl.setAttribute('aria-label', tUi('replayScene'));
     }
     [
-      ['btn-prev-scene', 'prevScene'],
-      ['btn-replay', 'replayScene'],
-      ['btn-next-scene', 'nextScene'],
-      ['btn-prev-beat', 'prevBeat'],
-      ['btn-next-beat', 'nextBeat'],
-    ].forEach(([id, key]) => {
+      ['btn-prev-scene', 'prevScene', 'prevScene', 'prevScene'],
+      ['btn-next-scene', 'nextScene', 'nextScene', 'nextScene'],
+      ['btn-prev-beat', 'prevBeat', 'prevBeat', 'btnPrevBeatAria'],
+      ['btn-next-beat', 'nextBeat', 'nextBeat', 'btnNextBeatAria'],
+    ].forEach(([id, iconName, tipKey, ariaKey]) => {
       const btnEl = $(id);
       if (btnEl) {
-        const lbl = tUi(key);
-        btnEl.title = lbl;
-        btnEl.setAttribute('aria-label', lbl);
+        setIconBtn(btnEl, iconName, null, tUi(tipKey), { ariaLabel: tUi(ariaKey) });
       }
     });
     const resetProgBtn = $('btn-quiz-reset-progress');
     if (resetProgBtn) resetProgBtn.textContent = tUi('resetProgressBtn');
+    const glossaryCloseBtn = $('btn-glossary-close');
+    if (glossaryCloseBtn) glossaryCloseBtn.textContent = tUi('glossaryClose');
+    const theatreExitBtn = $('btn-theatre-exit');
+    if (theatreExitBtn) {
+      theatreExitBtn.textContent = tUi('theatreExit');
+      theatreExitBtn.setAttribute('aria-label', tUi('theatreExitAria'));
+    }
+    [
+      ['perspective-group', 'perspectiveAria'],
+      ['lab-dock', 'labDockAria'],
+    ].forEach(([id, key]) => {
+      const el = $(id);
+      if (el) el.setAttribute('aria-label', tUi(key));
+    });
+    const utilActionsEl = document.querySelector('.util-actions');
+    if (utilActionsEl) utilActionsEl.setAttribute('aria-label', tUi('secondaryToolsAria'));
     const footEl = $('footer-text');
     if (footEl) footEl.textContent = tUi('footerText');
     updateTelemetryToggleLabel();
+    setConsoleMode(E.consoleMode, { redraw: false });
   }
 
   function applySets(set, beat) {
@@ -514,6 +942,53 @@ export function initApp() {
     syncCanvasA11y({ immediate: true });
   }
 
+  function enterTourCue(j, { applyCumulative = false, isStart = false } = {}) {
+    if (!E.sc) return;
+    const tl = getTourTimeline(E.sc.id, E.lang);
+    const cues = tl.cues || [];
+    if (!cues.length) return;
+    const idx = Math.max(0, Math.min(cues.length - 1, j));
+    const cue = cues[idx];
+    const prevPhase = E.st ? E.st.phase : undefined;
+    const prevMode = E.st ? E.st.mode : undefined;
+    E.beatIdx = idx;
+    E.waiting = false;
+    E.durOverride = 0;
+    E._explicitBeatQuiz = false;
+    E._useBeatSubtitle = true;
+    E.goalDone = false;
+    E.tweens = [];
+    E.drag = null;
+    E.t = 0;
+    const cueDur = Math.max(0.6, (cue.tEnd || 0) - (cue.tStart || 0));
+    const tweenSpec = cue.tween ? { tween: true, dur: cueDur } : null;
+    if (isStart || applyCumulative) {
+      E.st = E.sc.init();
+      E.snapshots = [];
+      for (let k = 0; k < idx; k++) applySets(cues[k].set || {}, null);
+      applySets(cue.set || {}, applyCumulative ? null : tweenSpec);
+    } else {
+      applySets(cue.set || {}, tweenSpec);
+    }
+    if (E.st && !(cue.set && Object.prototype.hasOwnProperty.call(cue.set, 'activePreset'))) {
+      E.st.activePreset = null;
+    }
+    if (E.st && (E.st.phase !== prevPhase || E.st.mode !== prevMode)) {
+      resetView({ redraw: false });
+    }
+    tutor.resetBubble();
+    if (cue.tutorStage === 'eureka') tutor.triggerEureka(1.8);
+    else if (cue.tutorStage) tutor.requestStage(cue.tutorStage);
+    else if (idx > 0) tutor.requestStage('hop');
+    setSubtitle(cue.subtitle || '', { instant: true });
+    clearFeedback();
+    buildControls(false);
+    renderLabDock();
+    updateTimeline();
+    updateTelemetryBar();
+    syncCanvasA11y({ immediate: true });
+  }
+
   function startScene(i, { resetMastery = false, syncUrl = true } = {}) {
     clearErr();
     i = Math.max(0, Math.min(SCENES.length - 1, i));
@@ -526,15 +1001,22 @@ export function initApp() {
     E.finished = false;
     E.tweens = [];
     E.drag = null;
+    E.panDrag = null;
+    E.pinchState = null;
+    E.activePointers.clear();
+    E.view = { zoom: 1, panX: 0, panY: 0 };
+    E._lastZoomKey = '';
     E.hoverNode = null;
     E._explicitBeatQuiz = false;
     E.beatIdx = 0;
     E.waiting = false;
     E.t = 0;
+    E.tourTime = 0;
     E.durOverride = 0;
     E.loopTime = 0;
     E.loopFrac = 0;
     E.loopCount = 0;
+    E.activeSlider = null;
     tutor.resetScene({ autoFlyIn: true });
     E.playing = !E.teacherMode;
     if (!resetMastery) {
@@ -543,8 +1025,8 @@ export function initApp() {
     }
     E._useBeatSubtitle = E.tourMode;
     if (E.tourMode) {
-      enterBeat(0);
-      if (E.voiceOn && E.playing && !E.teacherMode) playStationVoice();
+      enterTourCue(0, { isStart: true });
+      if (E.voiceOn && E.playing && !E.teacherMode) playStationVoice({ startFrac: 0 });
     } else {
       syncLabSubtitle({ force: true });
       clearFeedback();
@@ -564,6 +1046,26 @@ export function initApp() {
   }
 
   function jumpToBeat(j) {
+    if (E.tourMode && E.sc) {
+      const tl = getTourTimeline(E.sc.id, E.lang);
+      const clamped = Math.max(0, Math.min(tl.cues.length - 1, j));
+      const cue = tl.cues[clamped];
+      const frac = tl.durationSec > 0 ? cue.tStart / tl.durationSec : 0;
+      E.tourTime = cue.tStart;
+      enterTourCue(clamped, { applyCumulative: true });
+      E.t = 0;
+      if (E.voiceOn && audioEngine.activeChannel === 'tour') {
+        audioEngine.seekToFraction(frac);
+        if (E.playing && !E.teacherMode && audioEngine.audio && audioEngine.audio.paused) {
+          audioEngine.resume();
+        }
+      }
+      clearFeedback();
+      syncLoopUI();
+      updateProgressBar();
+      draw();
+      return;
+    }
     const n = E.sc.beats.length;
     j = Math.max(0, Math.min(n - 1, j));
     const bTarget = E.sc.beats[j];
@@ -581,19 +1083,60 @@ export function initApp() {
       E.snapshots[j] = clone(E.st);
       enterBeat(j);
     }
-    if (E.tourMode && E.voiceOn && audioEngine.activeChannel === 'tour') {
-      audioEngine.seekToFraction(beatStartFrac(E.sc, j));
-    }
     renderLabDock();
     clearFeedback();
   }
 
-  function updateProgressBar() {
-    if (!E.curFill || !E.sc) return;
-    const b = E.sc.beats[E.beatIdx];
+  function getTourFrac() {
+    if (!E.sc) return 0;
+    if (E.tourMode) {
+      const tl = getTourTimeline(E.sc.id, E.lang);
+      if (E.voiceOn && audioEngine.activeChannel === 'tour') {
+        const sync = audioEngine.getTourSyncSnapshot();
+        if (sync.active) return Math.max(0, Math.min(1, sync.frac));
+      }
+      return Math.max(0, Math.min(1, E.tourTime / Math.max(0.1, tl.durationSec)));
+    }
+    const beats = Array.isArray(E.sc.beats) ? E.sc.beats : [];
+    if (!beats.length) return 0;
+    const b = beats[E.beatIdx];
     const dur = E.durOverride || (b && b.dur) || 4;
-    const p = Math.min(1, E.t / Math.max(0.2, Math.min(dur, 60)));
-    E.curFill.style.transform = 'scaleX(' + p + ')';
+    const p = Math.min(1, Math.max(0, E.t / Math.max(0.2, Math.min(dur, 60))));
+    const ws = getTourBeatWeights(E.sc);
+    const total = ws.reduce((acc, v) => acc + v, 0) || 1;
+    let done = 0;
+    for (let i = 0; i < Math.min(E.beatIdx, ws.length); i++) done += ws[i];
+    return Math.max(0, Math.min(1, (done + (ws[E.beatIdx] || 1) * p) / total));
+  }
+
+  function updateProgressBar() {
+    if (!E.sc) return;
+    let p = 0;
+    let frac = 0;
+    if (E.tourMode) {
+      const tl = getTourTimeline(E.sc.id, E.lang);
+      const cue = tl.cues[Math.max(0, Math.min(tl.cues.length - 1, E.beatIdx))];
+      const cueDur = Math.max(0.2, ((cue && cue.tEnd) || 0) - ((cue && cue.tStart) || 0));
+      p = Math.min(1, Math.max(0, E.t / cueDur));
+      frac = getTourFrac();
+    } else {
+      const beats = Array.isArray(E.sc.beats) ? E.sc.beats : [];
+      const b = beats[E.beatIdx];
+      const dur = E.durOverride || (b && b.dur) || 4;
+      p = Math.min(1, Math.max(0, E.t / Math.max(0.2, Math.min(dur, 60))));
+      frac = Math.max(0, Math.min(1, E.loopFrac || 0));
+    }
+    if (E.curFill) E.curFill.style.transform = 'scaleX(' + p + ')';
+    const pct = Math.max(0, Math.min(100, frac * 100));
+    if (filmFillEl) filmFillEl.style.width = `${pct.toFixed(2)}%`;
+    if (filmThumbEl) filmThumbEl.style.setProperty('--pct', `${pct.toFixed(2)}%`);
+    if (filmProgressEl) filmProgressEl.setAttribute('aria-valuenow', String(Math.round(pct)));
+    if (filmTicksEl) {
+      const ticks = filmTicksEl.children;
+      for (let i = 0; i < ticks.length; i++) {
+        ticks[i].classList.toggle('done', E.tourMode ? (i <= E.beatIdx) : false);
+      }
+    }
   }
 
   function advance() {
@@ -601,7 +1144,12 @@ export function initApp() {
     const sc = E.sc;
     const j = E.beatIdx;
     if (j < sc.beats.length - 1) {
-      enterBeat(j + 1);
+      const nextJ = j + 1;
+      enterBeat(nextJ);
+      if (E.tourMode && E.voiceOn && !E.teacherMode && audioEngine.activeChannel === 'tour' && audioEngine.audio) {
+        audioEngine.seekToFraction(beatStartFrac(sc, nextJ));
+        if (audioEngine.audio.paused && E.playing) audioEngine.resume();
+      }
       clearFeedback();
       return;
     }
@@ -658,25 +1206,71 @@ export function initApp() {
     const sp = E.speed || 1;
     if (!E.st) return;
 
-    if (E.tourMode || E._explicitBeatQuiz) {
+    if (E.tourMode) {
       if (E.sceneGap > 0) {
-        if (E.playing) {
+        if (E.playing && !E.teacherMode) {
           E.sceneGap -= rawDt * sp;
           if (E.sceneGap <= 0) {
-            const nextIdx = findNextMatchingScene(E.sceneIdx, 1);
+            let nextIdx = findNextMatchingScene(E.sceneIdx, 1);
+            if (nextIdx < 0) nextIdx = SCENES.findIndex((sc) => matchesViewFilter(sc));
             if (nextIdx >= 0) startScene(nextIdx);
-            else {
-              E.finished = true;
-              E.playing = false;
-              E.waiting = false;
-              audioEngine.stop();
-              buildControls(true);
-              updatePlayBtn();
-            }
           }
         }
         return;
       }
+      E.subT += rawDt * sp;
+      if (!E.playing || E.teacherMode) return;
+      for (let i = E.tweens.length - 1; i >= 0; i--) {
+        const tw = E.tweens[i];
+        tw.t += rawDt * sp;
+        const k = Math.min(1, tw.t / tw.d);
+        const ease = 1 - Math.pow(1 - k, 3);
+        E.st[tw.k] = tw.a + (tw.b - tw.a) * ease;
+        if (k >= 1) E.tweens.splice(i, 1);
+      }
+      if (E.sc && KINETIC_SCENE_IDS.has(E.sc.id) && E.st && E.st.kineticDemo !== false) {
+        const cycle = E.loopDuration + E.loopHold;
+        E.loopTime = (E.loopTime + rawDt * sp) % cycle;
+        E.loopFrac = Math.min(1, Math.max(0, E.loopTime / E.loopDuration));
+      }
+      if (E._scrubbing) return;
+      const tl = getTourTimeline(E.sc.id, E.lang);
+      if (E.voiceOn && audioEngine.activeChannel === 'tour') {
+        const sync = audioEngine.getTourSyncSnapshot();
+        if (sync.loading) return;
+        if (sync.active && !sync.paused) {
+          E.tourTime = Math.max(0, Math.min(tl.durationSec, sync.currentTime));
+          const res = getTourCueAtTime(E.sc.id, E.lang, E.tourTime);
+          if (res.index !== E.beatIdx) {
+            enterTourCue(res.index, { applyCumulative: res.index !== E.beatIdx + 1 });
+          }
+          E.t = Math.max(0, E.tourTime - res.cue.tStart);
+          syncLoopUI();
+          if (sync.ended || (sync.duration > 0.5 && sync.currentTime >= sync.duration - 0.04)) {
+            finishTourStation();
+          }
+          return;
+        }
+        if (sync.ended) {
+          finishTourStation();
+          return;
+        }
+      }
+      // Monotonic silent / voice-off / autoplay-blocked fallback: never interrupts playback
+      E.tourTime += rawDt * sp;
+      const res = getTourCueAtTime(E.sc.id, E.lang, E.tourTime);
+      if (res.index !== E.beatIdx) {
+        enterTourCue(res.index, { applyCumulative: res.index !== E.beatIdx + 1 });
+      }
+      E.t = Math.max(0, E.tourTime - res.cue.tStart);
+      syncLoopUI();
+      if (E.tourTime >= tl.durationSec) {
+        finishTourStation();
+      }
+      return;
+    }
+
+    if (E._explicitBeatQuiz) {
       E.subT += rawDt * sp;
       if (!E.playing) return;
       for (let i = E.tweens.length - 1; i >= 0; i--) {
@@ -689,35 +1283,15 @@ export function initApp() {
       }
       if (E.waiting) {
         checkGoal();
+        syncLoopUI();
         return;
       }
-      if (E.teacherMode) return;
-      if (E.tourMode && E.voiceOn && audioEngine.activeChannel === 'tour') {
-        const sync = audioEngine.getTourSyncSnapshot();
-        if (sync.loading) return;
-        if (sync.active && !E.durOverride) {
-          const beats = E.sc.beats || [];
-          let targetBeat = 0;
-          for (let j = 1; j < beats.length; j++) {
-            if (sync.frac >= beatStartFrac(E.sc, j)) targetBeat = j;
-          }
-          if (targetBeat !== E.beatIdx && targetBeat < beats.length) {
-            enterBeat(targetBeat);
-          } else {
-            const bStart = beatStartFrac(E.sc, E.beatIdx);
-            const bEnd = E.beatIdx < beats.length - 1 ? beatStartFrac(E.sc, E.beatIdx + 1) : 1;
-            const bSpan = Math.max(0.01, bEnd - bStart);
-            const bCur = beats[E.beatIdx];
-            const bDur = (bCur && bCur.dur) || 4;
-            E.t = Math.max(0, Math.min(bDur, ((sync.frac - bStart) / bSpan) * bDur));
-          }
-          return;
-        }
-      }
+      if (E.teacherMode || E._scrubbing) return;
       const b = E.sc.beats[E.beatIdx];
       const dur = E.durOverride || (b && b.dur) || 4;
       E.t += rawDt * sp;
       if (E.t >= dur) advance();
+      syncLoopUI();
       return;
     }
 
@@ -763,22 +1337,29 @@ export function initApp() {
     if (E.sc && E.st) {
       if (!E._useBeatSubtitle) syncLabSubtitle();
       syncCanvasA11y({ immediate: false });
+      updateTeacherCueBar();
     }
     if (!telemetryBarEl || !E.sc || !E.st) return;
-    const lines = typeof E.sc.getTelemetry === 'function' ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode }) : [];
+    let lines = [];
+    try {
+      lines = typeof E.sc.getTelemetry === 'function' ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode }) : [];
+    } catch (err) {
+      showErr(err);
+      return;
+    }
     telemetryBarEl.innerHTML = '';
     lines.forEach((l) => {
       const item = document.createElement('div');
       item.className = 'tele-line' + (l.mono ? ' mono' : '');
       item.style.color = l.color || PAL.white;
-      item.textContent = l.t;
+      setMathText(item, l.t);
       telemetryBarEl.append(item);
     });
     const mNotesBtn = document.createElement('button');
     mNotesBtn.id = 'btn-mobile-open-notes';
     mNotesBtn.className = 'btn notes-mobile-btn';
     mNotesBtn.textContent = tUi('notesMobileCta');
-    mNotesBtn.onclick = () => openNotesModal();
+    mNotesBtn.onclick = (ev) => openNotesModal(ev && ev.currentTarget);
     telemetryBarEl.append(mNotesBtn);
   }
 
@@ -803,6 +1384,14 @@ export function initApp() {
     skip() { skipInteraction(); },
     jumpBeat(j) { jumpToBeat(j); },
     startScene(i) { startScene(i); },
+    replayLoop() {
+      E.loopTime = 0;
+      E.loopFrac = 0;
+      E.playing = !E.teacherMode;
+      syncLoopUI();
+      updatePlayBtn();
+      draw();
+    },
   };
 
   function buildControls(end = false) {
@@ -822,7 +1411,7 @@ export function initApp() {
       const b2 = document.createElement('button');
       b2.className = 'btn';
       b2.textContent = tUi('quizBtn');
-      b2.onclick = () => openQuizModal();
+      b2.onclick = (ev) => openQuizModal(ev && ev.currentTarget);
       row.append(lbl, b1, b2);
       controlsEl.append(row);
       any = true;
@@ -840,7 +1429,7 @@ export function initApp() {
         tRow.append(tag, txtNode);
         controlsEl.append(tRow);
         any = true;
-      } else if (E.tourMode && E.waiting && b && b.wait) {
+      } else if (!E.tourMode && E.waiting && b && b.wait) {
         const it = (E.sc.ints && E.sc.ints[b.wait]) || {};
         const gRow = document.createElement('div');
         gRow.className = 'goalrow';
@@ -858,7 +1447,7 @@ export function initApp() {
         controlsEl.append(gRow);
         any = true;
       }
-      const useBeatCtrl = (E.tourMode || E._explicitBeatQuiz) && b && b.ctrl && E.sc.ctrls && E.sc.ctrls[b.ctrl];
+      const useBeatCtrl = (!E.tourMode && E._explicitBeatQuiz) && b && b.ctrl && E.sc.ctrls && E.sc.ctrls[b.ctrl];
       if (useBeatCtrl) {
         try {
           const node = E.sc.ctrls[b.ctrl](api);
@@ -877,11 +1466,14 @@ export function initApp() {
 
   function updatePlayBtn() {
     if (playBtn) {
-      const ico = E.playing ? '⏸' : '▶';
+      const ico = E.playing ? UI_ICONS.pause : UI_ICONS.play;
       const lbl = E.playing ? tUi('pauseShort') : tUi('playShort');
-      playBtn.innerHTML = `<span class="pbtn-ico">${ico}</span><span class="pbtn-txt"> ${lbl}</span>`;
+      playBtn.innerHTML = `<span class="pbtn-ico">${ico}</span><span class="pbtn-txt"></span>`;
+      const txtEl = playBtn.querySelector('.pbtn-txt');
+      if (txtEl) txtEl.textContent = lbl;
       playBtn.setAttribute('aria-label', tUi('playPause'));
-      playBtn.title = tUi('playPause');
+      playBtn.setAttribute('data-tip', tUi('playPause'));
+      playBtn.removeAttribute('title');
     }
   }
 
@@ -904,6 +1496,66 @@ export function initApp() {
     }
   }
 
+  function hasCoordPlot() {
+    return Boolean(E.sc && E.sc._p && E.sc.id !== 's9');
+  }
+
+  function updateZoomUI() {
+    if (!stageZoomEl) return;
+    const show = hasCoordPlot();
+    stageZoomEl.hidden = !show;
+    if (!show) return;
+    const p = E.sc._p;
+    const z = E.view.zoom;
+    const pct = `${Math.round(z * 100)}%`;
+    const modified = Math.abs(z - 1) > 1e-3 || Math.abs(E.view.panX) > 1e-3 || Math.abs(E.view.panY) > 1e-3;
+    const needsFit = Boolean(E.sc.getContentBounds && isContentClipped(p, E.sc.getContentBounds(E.st)));
+    const atMin = z <= VIEW_MIN_ZOOM + 1e-4;
+    const atMax = z >= VIEW_MAX_ZOOM - 1e-4;
+    const key = `${pct}|${modified ? 1 : 0}|${needsFit ? 1 : 0}|${atMin ? 1 : 0}|${atMax ? 1 : 0}|${E.mobileZoomOpen ? 1 : 0}|${E.lang}`;
+    if (key === E._lastZoomKey) return;
+    E._lastZoomKey = key;
+    if (zoomTogglePctEl) zoomTogglePctEl.textContent = pct;
+    if (zoomToggleBtn) {
+      zoomToggleBtn.classList.toggle('modified', modified || needsFit);
+      zoomToggleBtn.setAttribute('aria-expanded', E.mobileZoomOpen ? 'true' : 'false');
+    }
+    if (zoomResetBtn) {
+      zoomResetBtn.textContent = pct;
+      zoomResetBtn.classList.toggle('modified', modified);
+    }
+    if (zoomFitBtn) {
+      zoomFitBtn.textContent = tUi('zoomFit');
+      zoomFitBtn.classList.toggle('needs-fit', needsFit);
+    }
+    if (zoomOutBtn) zoomOutBtn.disabled = atMin;
+    if (zoomInBtn) zoomInBtn.disabled = atMax;
+  }
+
+  function resetView({ redraw = true } = {}) {
+    E.view = { zoom: 1, panX: 0, panY: 0 };
+    E.panDrag = null;
+    E.pinchState = null;
+    E._lastZoomKey = '';
+    if (redraw) draw();
+  }
+
+  function zoomBy(factor, anchorCssPt = null) {
+    if (!hasCoordPlot()) return;
+    const p = E.sc._p;
+    const ax = anchorCssPt && Number.isFinite(anchorCssPt.x) ? anchorCssPt.x : (p.a.x + p.a.w / 2);
+    const ay = anchorCssPt && Number.isFinite(anchorCssPt.y) ? anchorCssPt.y : (p.a.y + p.a.h / 2);
+    E.view = zoomViewAtPoint(p, E.view, factor, ax, ay);
+    draw();
+  }
+
+  function fitView() {
+    if (!hasCoordPlot() || typeof E.sc.getContentBounds !== 'function') return;
+    const bounds = E.sc.getContentBounds(E.st);
+    E.view = normalizeView(computeFitView(E.sc._p, bounds, 0.14));
+    draw();
+  }
+
   function updateChrome() {
     if (!E.sc) return;
     kickEl.textContent = E.sc.chapter[E.lang] || E.sc.chapter.zh;
@@ -914,7 +1566,7 @@ export function initApp() {
 
   function renderLabDock() {
     const mLabels = tUi('masteryLabels');
-    const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii'];
+    const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
     if (dockPills1) {
       dockPills1.innerHTML = '';
       let activeBtn = null;
@@ -967,7 +1619,18 @@ export function initApp() {
           if (!E.st) return;
           clearErr();
           E.st.activePreset = null;
+          E.activeSlider = null;
+          if (E.tourMode && E.waiting) {
+            E.waiting = false;
+            clearFeedback();
+          }
           m.apply(E.st);
+          if (E.sc && KINETIC_SCENE_IDS.has(E.sc.id)) {
+            E.loopTime = 0;
+            E.loopFrac = 0;
+            syncLoopUI();
+          }
+          resetView({ redraw: false });
           tutor.requestStage('auto');
           E._explicitBeatQuiz = false;
           E._useBeatSubtitle = false;
@@ -978,6 +1641,7 @@ export function initApp() {
           updateTelemetryBar();
           syncLabSubtitle({ force: true });
           syncCanvasA11y({ immediate: true });
+          syncInternalUrl();
           draw();
         };
         const num = document.createElement('span');
@@ -1024,7 +1688,7 @@ export function initApp() {
         const b = document.createElement('button');
         b.className = 'dock-pill pill-preset' + (active ? ' on' : '');
         b.dataset.presetId = pr.id;
-        b.onclick = () => simApi.applyPreset(pr.id);
+        b.onclick = () => applyPreset(pr.id);
         const num = document.createElement('span');
         num.className = 'dock-num';
         num.textContent = roman[idx] || String(idx + 1);
@@ -1048,6 +1712,34 @@ export function initApp() {
     timelineEl.innerHTML = '';
     E.curFill = null;
     if (!E.sc) return;
+    if (E.tourMode) {
+      const tl = getTourTimeline(E.sc.id, E.lang);
+      const cues = tl.cues || [];
+      cues.forEach((cue, i) => {
+        const inner = document.createElement('div');
+        inner.className = 'tfill';
+        const seg = document.createElement('button');
+        seg.className = 'tseg' + (i < E.beatIdx ? ' done' : i === E.beatIdx ? ' cur' : '');
+        const cleanTxt = String(cue.subtitle || '').replace(/\[\[|\]\]/g, '');
+        seg.title = cleanTxt.slice(0, 48);
+        seg.setAttribute('aria-label', `${E.lang === 'en' ? 'Step' : '第'} ${i + 1}`);
+        seg.onclick = () => { if (!E._scrubbing) jumpToBeat(i); };
+        seg.append(inner);
+        if (i === E.beatIdx) E.curFill = inner;
+        timelineEl.append(seg);
+      });
+      if (filmTicksEl) {
+        filmTicksEl.textContent = '';
+        const dur = Math.max(0.1, tl.durationSec);
+        for (let i = 1; i < cues.length; i++) {
+          const tick = document.createElement('i');
+          tick.style.left = `${((cues[i].tStart / dur) * 100).toFixed(2)}%`;
+          if (i <= E.beatIdx) tick.className = 'done';
+          filmTicksEl.append(tick);
+        }
+      }
+      return;
+    }
     E.sc.beats.forEach((b, i) => {
       const inner = document.createElement('div');
       inner.className = 'tfill';
@@ -1056,14 +1748,45 @@ export function initApp() {
       const sayStr = typeof b.say === 'string' ? b.say : (b.say && (b.say[E.lang] || b.say.zh)) || '';
       seg.title = sayStr.slice(0, 42);
       seg.setAttribute('aria-label', `${E.lang === 'en' ? 'Step' : '第'} ${i + 1}`);
-      seg.onclick = () => jumpToBeat(i);
+      seg.onclick = () => { if (!E._scrubbing) jumpToBeat(i); };
       seg.append(inner);
       if (i === E.beatIdx) E.curFill = inner;
       timelineEl.append(seg);
     });
+    if (filmTicksEl) {
+      filmTicksEl.textContent = '';
+      const beats = E.sc.beats || [];
+      for (let i = 1; i < beats.length; i++) {
+        const tick = document.createElement('i');
+        tick.style.left = `${(beatStartFrac(E.sc, i) * 100).toFixed(2)}%`;
+        filmTicksEl.append(tick);
+      }
+    }
   }
 
   function stepBeat(d) {
+    if (E.tourMode && E.sc) {
+      const tl = getTourTimeline(E.sc.id, E.lang);
+      const j = E.beatIdx + d;
+      if (j < 0) {
+        let prevIdx = findNextMatchingScene(E.sceneIdx, -1);
+        if (prevIdx < 0) {
+          for (let k = SCENES.length - 1; k >= 0; k--) {
+            if (matchesViewFilter(SCENES[k])) { prevIdx = k; break; }
+          }
+        }
+        if (prevIdx >= 0) startScene(prevIdx);
+        return;
+      }
+      if (j >= tl.cues.length) {
+        let nextIdx = findNextMatchingScene(E.sceneIdx, 1);
+        if (nextIdx < 0) nextIdx = SCENES.findIndex((sc) => matchesViewFilter(sc));
+        if (nextIdx >= 0) startScene(nextIdx);
+        return;
+      }
+      jumpToBeat(j);
+      return;
+    }
     let j = E.beatIdx + d;
     if (j < 0) {
       const prevIdx = findNextMatchingScene(E.sceneIdx, -1);
@@ -1092,21 +1815,32 @@ export function initApp() {
   function setLanguage(nextLang) {
     const clean = nextLang === 'en' ? 'en' : 'zh';
     if (E.lang === clean) return;
+    const prevTourFrac = E.tourMode ? getTourFrac() : 0;
     E.lang = clean;
     saveProgress(E.mastery, E.quizAnswers, { lang: E.lang });
     syncHtmlLang();
     // Preserve exact E.sceneIdx, E.beatIdx, E.loopFrac, and E.st!
     updateChrome();
-    if (!E._useBeatSubtitle) {
+    if (E.tourMode && E.sc) {
+      const newTl = getTourTimeline(E.sc.id, E.lang);
+      E.tourTime = prevTourFrac * newTl.durationSec;
+      const res = getTourCueAtTime(E.sc.id, E.lang, E.tourTime);
+      enterTourCue(res.index, { applyCumulative: true });
+      E.t = Math.max(0, E.tourTime - res.cue.tStart);
+      if (E.voiceOn && E.playing && !E.teacherMode) playStationVoice({ startFrac: prevTourFrac });
+      syncLoopUI();
+      updateProgressBar();
+    } else if (!E._useBeatSubtitle) {
       syncLabSubtitle({ force: true });
+      buildControls(false);
+      updateTimeline();
     } else {
       const b = E.sc && E.sc.beats && E.sc.beats[E.beatIdx];
       if (b) setSubtitle(b.say || '');
+      buildControls(false);
+      updateTimeline();
     }
     syncCanvasA11y({ immediate: true });
-    if (E.tourMode && E.voiceOn && !E.teacherMode) playStationVoice();
-    buildControls(E.tourMode && E.finished);
-    updateTimeline();
     if (glossaryModal.classList.contains('open')) renderGlossaryModal();
     if (quizModal.classList.contains('open')) renderQuizModal();
     if (notesModal.classList.contains('open')) renderNotesModal();
@@ -1126,6 +1860,28 @@ export function initApp() {
     requestAnimationFrame(resize);
   }
 
+  function setConsoleMode(mode, { redraw = true } = {}) {
+    const clean = (mode === 'sliders' || mode === 'hidden') ? mode : 'full';
+    E.consoleMode = clean;
+    document.body.dataset.consoleMode = clean;
+    if (consoleModeBtn) {
+      const iconName = clean === 'sliders' ? 'consoleSliders' : (clean === 'hidden' ? 'consoleHidden' : 'consoleFull');
+      const tipTxt = clean === 'sliders'
+        ? tUi('consoleTipToHidden')
+        : (clean === 'hidden' ? tUi('consoleTipToFull') : tUi('consoleTipToSliders'));
+      setIconBtn(consoleModeBtn, iconName, null, tipTxt, { ariaLabel: tipTxt });
+      consoleModeBtn.classList.toggle('on', clean !== 'full');
+      consoleModeBtn.setAttribute('aria-pressed', clean !== 'full' ? 'true' : 'false');
+    }
+    if (redraw) requestAnimationFrame(resize);
+  }
+
+  function cycleConsoleMode() {
+    if (E.theatreMode) return;
+    const next = E.consoleMode === 'full' ? 'sliders' : (E.consoleMode === 'sliders' ? 'hidden' : 'full');
+    setConsoleMode(next, { redraw: true });
+  }
+
   function toggleTeacher(force) {
     const next = typeof force === 'boolean' ? force : !E.teacherMode;
     if (next && !E.teacherMode) {
@@ -1137,7 +1893,7 @@ export function initApp() {
       const snap = stack.pop('teacher');
       if (snap) {
         E.playing = snap.playing;
-        E.waiting = snap.waiting;
+        E.waiting = E.tourMode ? false : snap.waiting;
       }
     }
     E.teacherMode = next;
@@ -1145,17 +1901,24 @@ export function initApp() {
       E.st.teacherShowLocus = false;
     }
     syncHtmlLang();
-    buildControls(E.finished);
+    buildControls(E.tourMode ? false : E.finished);
     updateTelemetryBar();
-    if (!E._useBeatSubtitle) {
+    if (E.tourMode && E.sc) {
+      const res = getTourCueAtTime(E.sc.id, E.lang, E.tourTime);
+      setSubtitle(res.cue.subtitle || '', { instant: true });
+      if (!E.teacherMode && E.voiceOn && E.playing) playStationVoice({ startFrac: getTourFrac() });
+    } else if (!E._useBeatSubtitle) {
       syncLabSubtitle({ force: true });
     } else {
       const b = E.sc && E.sc.beats && E.sc.beats[E.beatIdx];
       if (b) setSubtitle(b.say || '');
     }
     syncCanvasA11y({ immediate: true });
+    updateTeacherCueBar();
     updatePlayBtn();
     renderQuizModal();
+    if (notesModal && notesModal.classList.contains('open')) renderNotesModal();
+    if (glossaryModal && glossaryModal.classList.contains('open')) renderGlossaryModal();
     draw();
   }
 
@@ -1163,7 +1926,7 @@ export function initApp() {
     const next = typeof force === 'boolean' ? force : !E.voiceOn;
     E.voiceOn = next;
     audioEngine.setVoiceEnabled(next);
-    if (next) playStationVoice();
+    if (next) playStationVoice({ startFrac: E.tourMode ? getTourFrac() : 0 });
     else audioEngine.stop();
     syncHtmlLang();
   }
@@ -1183,22 +1946,64 @@ export function initApp() {
   }
 
   function syncLoopUI() {
-    const pct = Math.round(Math.max(0, Math.min(1, E.loopFrac)) * 100);
+    const tl = (E.tourMode && E.sc) ? getTourTimeline(E.sc.id, E.lang) : null;
+    const inTour = Boolean(tl && tl.cues && tl.cues.length > 0);
+    const frac = inTour ? getTourFrac() : Math.max(0, Math.min(1, E.loopFrac || 0));
+    const pctFloat = frac * 100;
+    const pctRound = Math.round(pctFloat);
     if (loopScrub) {
-      loopScrub.value = String(pct);
-      loopScrub.style.setProperty('--pct', `${pct}%`);
+      loopScrub.value = pctFloat.toFixed(1);
+      loopScrub.style.setProperty('--pct', `${pctFloat.toFixed(1)}%`);
     }
     if (loopBadge) {
-      loopBadge.textContent = E.lang === 'en'
-        ? `${tUi('loopPrefix')} · #${E.loopCount + 1} · ${pct}%`
-        : `${tUi('loopPrefix')} · 第 ${E.loopCount + 1} 輪 · ${pct}%`;
+      if (inTour) {
+        loopBadge.textContent = E.lang === 'en'
+          ? `${tUi('tourLoopPrefix')} · ${E.beatIdx + 1}/${tl.cues.length} · ${pctRound}%`
+          : `${tUi('tourLoopPrefix')} · 第 ${E.beatIdx + 1}/${tl.cues.length} 步 · ${pctRound}%`;
+      } else {
+        loopBadge.textContent = E.lang === 'en'
+          ? `${tUi('loopPrefix')} · #${E.loopCount + 1} · ${pctRound}%`
+          : `${tUi('loopPrefix')} · 第 ${E.loopCount + 1} 輪 · ${pctRound}%`;
+      }
     }
   }
 
-  function setLoopFrac(f) {
-    const clean = Math.max(0, Math.min(1, Number(f) || 0));
+  function scrubToFrac(frac, { fromUser = true } = {}) {
+    const clean = Math.max(0, Math.min(1, Number(frac) || 0));
+    if (!E.sc) return;
+    if (E.tourMode) {
+      const tl = getTourTimeline(E.sc.id, E.lang);
+      E.tourTime = clean * tl.durationSec;
+      const res = getTourCueAtTime(E.sc.id, E.lang, E.tourTime);
+      enterTourCue(res.index, { applyCumulative: true });
+      E.tweens = [];
+      E.t = Math.max(0, E.tourTime - res.cue.tStart);
+      E.subT = 99;
+      if (E.voiceOn && audioEngine.activeChannel === 'tour') {
+        audioEngine.seekToFraction(clean);
+        if (E.playing && !E.teacherMode && audioEngine.audio && audioEngine.audio.paused) {
+          audioEngine.resume();
+        }
+      }
+      syncLoopUI();
+      updateProgressBar();
+      draw();
+      return;
+    }
+
     E.loopFrac = clean;
     E.loopTime = clean * E.loopDuration;
+    if (fromUser) {
+      E.activeSlider = null;
+      E._useBeatSubtitle = false;
+      if (E.sc && KINETIC_SCENE_IDS.has(E.sc.id) && E.st && !(E.sc.id === 's2' && E.st.phase === 'q') && E.st.kineticDemo === false) {
+        E.st.kineticDemo = true;
+        E.sc._syncKineticBtn?.();
+      }
+      if (E.sc && E.sc.id === 's8' && E.st && E.st.phase === 'construct') {
+        E.st.stepLocked = false;
+      }
+    }
     if (E.sc && E.sc.id === 's8' && E.st && E.st.phase === 'construct' && !E.st.stepLocked) {
       const nextStep = 1 + Math.min(6, Math.floor(clean * 7));
       if (E.st.constrStep !== nextStep) {
@@ -1209,7 +2014,16 @@ export function initApp() {
       }
     }
     syncLoopUI();
+    updateProgressBar();
     draw();
+    if (!E._useBeatSubtitle) {
+      syncLabSubtitle({ force: true });
+      syncCanvasA11y({ immediate: false });
+    }
+  }
+
+  function setLoopFrac(f) {
+    scrubToFrac(f, { fromUser: false });
   }
 
   function setViewFilter(next) {
@@ -1255,19 +2069,22 @@ export function initApp() {
         voiceOn: E.voiceOn,
       });
       E.tourMode = true;
+      E.tourTime = 0;
+      E.activeSlider = null;
       E._explicitBeatQuiz = false;
       E._useBeatSubtitle = true;
       if (tourBarEl) tourBarEl.hidden = false;
       E.st = E.sc.init();
       E.snapshots = [];
       E.finished = false;
+      E.waiting = false;
       E.sceneGap = 0;
       E.playing = !E.teacherMode;
-      enterBeat(0);
+      enterTourCue(0, { isStart: true });
       tutor.requestStage('fly-in', { forceAuto: true });
       E.voiceOn = true;
       audioEngine.setVoiceEnabled(true);
-      if (E.playing && !E.teacherMode) playStationVoice();
+      if (E.playing && !E.teacherMode) playStationVoice({ startFrac: 0 });
       syncHtmlLang();
       updateChrome();
       updatePlayBtn();
@@ -1275,6 +2092,8 @@ export function initApp() {
       return;
     }
     E.tourMode = false;
+    E.tourTime = 0;
+    E.activeSlider = null;
     E._explicitBeatQuiz = false;
     E._useBeatSubtitle = false;
     if (tourBarEl) tourBarEl.hidden = true;
@@ -1326,13 +2145,39 @@ export function initApp() {
     return Array.from(modalEl.querySelectorAll(selector)).filter((el) => el.offsetParent !== null);
   }
 
+  function focusPreferredModalEl(modalEl) {
+    if (!modalEl) return;
+    const preferred = modalEl.querySelector('#btn-quiz-close, #btn-glossary-close, #btn-notes-close');
+    if (preferred && !preferred.disabled && preferred.offsetParent !== null) {
+      preferred.focus({ preventScroll: true });
+      return;
+    }
+    const items = getFocusable(modalEl);
+    const card = modalEl.querySelector('.modal-card');
+    if (items.length > 0) items[0].focus({ preventScroll: true });
+    else if (card) card.focus({ preventScroll: true });
+  }
+
+  function captureModalOpener(explicitEl, fallbackId) {
+    if (explicitEl && explicitEl.isConnected) {
+      _modalOpenerEl = explicitEl;
+      return;
+    }
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.closest('.modal')) {
+      _modalOpenerEl = active;
+      return;
+    }
+    if (fallbackId) {
+      const fb = $(fallbackId);
+      if (fb && fb.isConnected) _modalOpenerEl = fb;
+    }
+  }
+
   function ensureFocusInModal(modalEl) {
     if (!modalEl || !modalEl.classList.contains('open')) return;
     if (modalEl.contains(document.activeElement)) return;
-    const card = modalEl.querySelector('.modal-card');
-    const items = getFocusable(modalEl);
-    if (items.length > 0) items[0].focus({ preventScroll: true });
-    else if (card) card.focus({ preventScroll: true });
+    focusPreferredModalEl(modalEl);
   }
 
   function activateModalFocus(modalEl) {
@@ -1343,10 +2188,7 @@ export function initApp() {
       appEl.inert = true;
       appEl.setAttribute('aria-hidden', 'true');
     }
-    const items = getFocusable(modalEl);
-    const card = modalEl && modalEl.querySelector('.modal-card');
-    if (items.length > 0) items[0].focus({ preventScroll: true });
-    else if (card) card.focus({ preventScroll: true });
+    focusPreferredModalEl(modalEl);
   }
 
   function releaseModalFocus() {
@@ -1381,14 +2223,16 @@ export function initApp() {
     }
   }
 
-  function openNotesModal() {
+  function openNotesModal(openerEl = null) {
     if (!notesModal) return;
+    captureModalOpener(openerEl, 'btn-notes');
     if (!stack.has('notes')) {
       stack.push('notes', { playing: E.playing });
     }
     E.playing = false;
     audioEngine.stop();
     updatePlayBtn();
+    E.notesTab = E.teacherMode ? 'handbook' : 'deriv';
     if (E.sc && E.sc.id === 's6' && E.st) {
       E.notesLocusType = locusModeToTypeNo(E.st.mode);
     }
@@ -1420,7 +2264,97 @@ export function initApp() {
     const note = STATION_NOTES[E.sc.id] || STATION_NOTES.s0;
     if (titleElModal) titleElModal.textContent = (note.title && (note.title[l] || note.title.zh)) || tUi('notesTitle');
     if (closeBtnModal) closeBtnModal.textContent = tUi('notesClose');
-    body.innerHTML = '';
+    body.textContent = '';
+
+    const mainTabs = document.createElement('div');
+    mainTabs.className = 'notes-main-tabs';
+    [
+      ['deriv', tUi('notesTabDeriv')],
+      ['handbook', tUi('notesTabHandbook')],
+    ].forEach(([tabKey, label]) => {
+      const tb = document.createElement('button');
+      tb.className = 'notes-subtab' + (E.notesTab === tabKey ? ' on' : '');
+      tb.dataset.notesMain = tabKey;
+      tb.textContent = label;
+      tb.onclick = () => {
+        E.notesTab = tabKey;
+        renderNotesModal();
+      };
+      mainTabs.append(tb);
+    });
+    body.append(mainTabs);
+
+    if (E.notesTab === 'handbook') {
+      const hb = TEACHER_HANDBOOK[E.sc.id] || TEACHER_HANDBOOK.s0;
+
+      const fHead = document.createElement('h3');
+      fHead.className = 'p-heading';
+      fHead.textContent = tUi('hbFlowTitle');
+      body.append(fHead);
+
+      const flowGrid = document.createElement('div');
+      flowGrid.className = 'hb-grid';
+      (hb.flow || []).forEach((seg) => {
+        const card = document.createElement('div');
+        card.className = 'hb-card';
+        const h4 = document.createElement('h4');
+        h4.textContent = `${seg.t} · ${(seg.h && (seg.h[l] || seg.h.zh)) || ''}`;
+        const p = document.createElement('p');
+        p.textContent = (seg.p && (seg.p[l] || seg.p.zh)) || '';
+        card.append(h4, p);
+        flowGrid.append(card);
+      });
+      body.append(flowGrid);
+
+      const bHead = document.createElement('h3');
+      bHead.className = 'p-heading';
+      bHead.textContent = tUi('hbBoardTitle');
+      const boardPre = document.createElement('pre');
+      boardPre.className = 'hb-board';
+      setRichMathText(boardPre, hb.board || '', { italicVars: false });
+      body.append(bHead, boardPre);
+
+      const tHead = document.createElement('h3');
+      tHead.className = 'p-heading';
+      tHead.textContent = tUi('hbTrapsTitle');
+      const tList = document.createElement('ul');
+      tList.className = 'hb-traps';
+      const trapArr = (hb.traps && (hb.traps[l] || hb.traps.zh)) || [];
+      trapArr.forEach((txtItem) => {
+        const li = document.createElement('li');
+        setRichMathText(li, txtItem, { italicVars: false });
+        tList.append(li);
+      });
+      body.append(tHead, tList);
+
+      const eHead = document.createElement('h3');
+      eHead.className = 'p-heading';
+      eHead.textContent = tUi('hbExitTitle');
+      const exitGrid = document.createElement('div');
+      exitGrid.className = 'hb-exit-grid';
+      (hb.exits || []).forEach((ex) => {
+        const card = document.createElement('div');
+        card.className = 'hb-exit-card';
+        const b = document.createElement('b');
+        b.textContent = ex.q || '';
+        const qTxt = document.createElement('div');
+        setRichMathText(qTxt, (ex.body && (ex.body[l] || ex.body.zh)) || '', { italicVars: false });
+        const ans = document.createElement('span');
+        ans.className = 'hb-exit-ans';
+        setRichMathText(ans, `${l === 'en' ? 'Ans: ' : '答案：'}${(ex.ans && (ex.ans[l] || ex.ans.zh)) || ''}`, { italicVars: false });
+        card.append(b, qTxt, ans);
+        exitGrid.append(card);
+      });
+      body.append(eHead, exitGrid);
+
+      const disc = document.createElement('p');
+      disc.className = 'mini';
+      disc.style.marginTop = '10px';
+      disc.textContent = tUi('hbDisclaimer');
+      body.append(disc);
+      if (notesModal.classList.contains('open')) ensureFocusInModal(notesModal);
+      return;
+    }
 
     let activeData = note;
     if (Array.isArray(note.subTypes) && note.subTypes.length > 0) {
@@ -1462,7 +2396,7 @@ export function initApp() {
       tryBtn.onclick = () => {
         closeNotesModal();
         startScene(6);
-        simApi.applyPreset(activeData.presetId);
+        applyPreset(activeData.presetId);
         draw();
       };
       tryRow.append(tagBadge, tryBtn);
@@ -1500,7 +2434,7 @@ export function initApp() {
         fl.textContent = (f.label && (f.label[l] || f.label.zh)) || tUi('notesEqLabel');
         const fv = document.createElement('span');
         fv.className = 'notes-eq-val';
-        fv.textContent = f.expr;
+        setRichMathText(fv, f.expr, { italicVars: true });
         item.append(fl, fv);
         eqStrip.append(item);
       });
@@ -1517,20 +2451,20 @@ export function initApp() {
         const card = document.createElement('div');
         card.className = 'notes-step-card';
         const h4 = document.createElement('h4');
-        h4.textContent = s.h[l] || s.h.zh;
+        setRichMathText(h4, s.h[l] || s.h.zh, { italicVars: false });
         const p = document.createElement('p');
-        p.textContent = s.body[l] || s.body.zh;
+        setRichMathText(p, s.body[l] || s.body.zh, { italicVars: false });
         card.append(h4, p);
         if (s.formula) {
           const fm = document.createElement('div');
           fm.className = 'notes-formula';
-          fm.textContent = s.formula;
+          setRichMathText(fm, s.formula, { italicVars: true });
           card.append(fm);
         }
         if (s.warn) {
           const wn = document.createElement('div');
           wn.className = 'notes-warn';
-          wn.textContent = `⚠ ${s.warn[l] || s.warn.zh}`;
+          setRichMathText(wn, `⚠ ${s.warn[l] || s.warn.zh}`, { italicVars: false });
           card.append(wn);
         }
         body.append(card);
@@ -1547,7 +2481,7 @@ export function initApp() {
     const exUl = document.createElement('ul');
     ((activeData.examTips && (activeData.examTips[l] || activeData.examTips.zh)) || []).forEach((t) => {
       const li = document.createElement('li');
-      li.textContent = t;
+      setRichMathText(li, t, { italicVars: false });
       exUl.append(li);
     });
     exCard.append(exH, exUl);
@@ -1559,7 +2493,7 @@ export function initApp() {
     const trUl = document.createElement('ul');
     ((activeData.traps && (activeData.traps[l] || activeData.traps.zh)) || []).forEach((t) => {
       const li = document.createElement('li');
-      li.textContent = t;
+      setRichMathText(li, t, { italicVars: false });
       trUl.append(li);
     });
     trCard.append(trH, trUl);
@@ -1569,7 +2503,8 @@ export function initApp() {
     ensureFocusInModal(notesModal);
   }
 
-  function openQuizModal() {
+  function openQuizModal(openerEl = null) {
+    captureModalOpener(openerEl, 'btn-quiz');
     if (!stack.has('quiz')) {
       stack.push('quiz', {
         sceneIdx: E.sceneIdx,
@@ -1667,7 +2602,7 @@ export function initApp() {
 
       const stem = document.createElement('p');
       stem.className = 'lq-stem';
-      stem.textContent = lq.stem[l] || lq.stem.zh;
+      setRichMathText(stem, lq.stem[l] || lq.stem.zh, { italicVars: false });
       card.append(stem);
 
       const partsWrap = document.createElement('div');
@@ -1676,7 +2611,7 @@ export function initApp() {
         const pr = document.createElement('div');
         pr.className = 'lq-part-row';
         const ptTxt = document.createElement('span');
-        ptTxt.textContent = `${pt.label} ${pt.text[l] || pt.text.zh}`;
+        setRichMathText(ptTxt, `${pt.label} ${pt.text[l] || pt.text.zh}`, { italicVars: false });
         const ptMk = document.createElement('span');
         ptMk.className = 'lq-marks';
         ptMk.textContent = `(${pt.marks} ${l === 'en' ? (pt.marks === 1 ? 'mark' : 'marks') : '分'})`;
@@ -1755,7 +2690,7 @@ export function initApp() {
       if (hintOpen) {
         const hBox = document.createElement('div');
         hBox.className = 'q-hint';
-        hBox.textContent = lq.hint[l] || lq.hint.zh;
+        setRichMathText(hBox, lq.hint[l] || lq.hint.zh, { italicVars: false });
         card.append(hBox);
       }
 
@@ -1769,15 +2704,35 @@ export function initApp() {
         } else {
           const sum = document.createElement('div');
           sum.className = 'lq-ans-sum';
-          sum.textContent = lq.answerSummary[l] || lq.answerSummary.zh;
-          const ol = document.createElement('ol');
-          ol.className = 'lq-steps';
-          (lq.steps[l] || lq.steps.zh || []).forEach((stLine) => {
-            const li = document.createElement('li');
-            li.textContent = stLine;
-            ol.append(li);
-          });
-          aBox.append(sum, ol);
+          setRichMathText(sum, lq.answerSummary[l] || lq.answerSummary.zh, { italicVars: false });
+          aBox.append(sum);
+          const pParts = lq.proofParts && (lq.proofParts[l] || lq.proofParts.zh);
+          if (Array.isArray(pParts) && pParts.length > 0) {
+            aBox.append(renderProofSheet({ parts: pParts, listClass: 'lq-steps' }));
+          } else {
+            const ol = document.createElement('ol');
+            ol.className = 'lq-steps';
+            (lq.steps[l] || lq.steps.zh || []).forEach((stLine) => {
+              const li = document.createElement('li');
+              setRichMathText(li, stLine, { italicVars: false });
+              ol.append(li);
+            });
+            aBox.append(ol);
+          }
+          const mPts = lq.markingPoints && (lq.markingPoints[l] || lq.markingPoints.zh);
+          if (Array.isArray(mPts) && mPts.length > 0) {
+            const mBox = document.createElement('div');
+            mBox.className = 'q-marking';
+            const mTitle = document.createElement('b');
+            mTitle.textContent = tUi('quizMarkingLabel');
+            mBox.append(mTitle);
+            mPts.forEach((pt) => {
+              const row = document.createElement('div');
+              setRichMathText(row, `• ${pt}`, { italicVars: false });
+              mBox.append(row);
+            });
+            aBox.append(mBox);
+          }
         }
         card.append(aBox);
       }
@@ -1979,7 +2934,7 @@ export function initApp() {
     const qText = document.createElement('div');
     qText.className = 'q-prompt';
     const qMain = document.createElement('span');
-    qMain.textContent = qData.q + (item.sourceBadge ? ` [${item.sourceBadge}]` : '');
+    setRichMathText(qMain, qData.q + (item.sourceBadge ? ` [${item.sourceBadge}]` : ''), { italicVars: false });
     const qBadge = document.createElement('span');
     qBadge.className = 'q-badge';
     qBadge.textContent = `${item.level || 'F'} · ${item.marks || '1A'}`;
@@ -2005,7 +2960,7 @@ export function initApp() {
         else if (chosen === i) cls += ' q-wrong';
       }
       btn.className = cls;
-      btn.textContent = `${String.fromCharCode(65 + i)}. ${optText}`;
+      setRichMathText(btn, `${String.fromCharCode(65 + i)}. ${optText}`, { italicVars: false });
       btn.onclick = () => {
         if (E.quizAnswers[E.quizIndex] == null) {
           E.quizPicked[E.quizIndex] = i;
@@ -2034,7 +2989,7 @@ export function initApp() {
       if (E.quizHintOpen[E.quizIndex]) {
         hintBox = document.createElement('div');
         hintBox.className = 'q-hint';
-        hintBox.textContent = itemHint;
+        setRichMathText(hintBox, itemHint, { italicVars: false });
       }
     }
 
@@ -2112,10 +3067,15 @@ export function initApp() {
     } else if (revealed) {
       expBox = document.createElement('div');
       expBox.className = 'q-explain';
-      const expTop = document.createElement('div');
-      expTop.className = 'q-exp-top';
-      expTop.textContent = qData.explain;
-      expBox.append(expTop);
+      const pRows = item.proofRows && (item.proofRows[lang] || item.proofRows.zh);
+      if (Array.isArray(pRows) && pRows.length > 0) {
+        expBox.append(renderProofSheet({ rows: pRows, listClass: 'mc-proof-steps' }));
+      } else {
+        const expTop = document.createElement('div');
+        expTop.className = 'q-exp-top';
+        setRichMathText(expTop, qData.explain, { italicVars: false });
+        expBox.append(expTop);
+      }
       const pts = item.markingPoints && (item.markingPoints[lang] || item.markingPoints.zh);
       if (pts && pts.length) {
         const mkBox = document.createElement('div');
@@ -2126,7 +3086,7 @@ export function initApp() {
         const ul = document.createElement('ul');
         pts.forEach((pt) => {
           const li = document.createElement('li');
-          li.textContent = pt;
+          setRichMathText(li, pt, { italicVars: false });
           ul.append(li);
         });
         mkBox.append(mkTitle, ul);
@@ -2181,17 +3141,23 @@ export function initApp() {
     ensureFocusInModal(quizModal);
   }
 
-  function openGlossaryModal() {
+  function openGlossaryModal(openerEl = null) {
+    captureModalOpener(openerEl, 'btn-glossary');
     if (!stack.has('glossary')) {
       stack.push('glossary', { playing: E.playing });
     }
     E.playing = false;
     audioEngine.stop();
     updatePlayBtn();
+    renderGlossaryModal();
     glossaryModal.classList.add('open');
     glossaryModal.setAttribute('aria-hidden', 'false');
-    renderGlossaryModal();
     activateModalFocus(glossaryModal);
+    const bodyEl = $('glossary-body');
+    if (bodyEl) {
+      stopGlossaryMiniLoop();
+      E._stopMiniLoop = startMiniLocusLoop(bodyEl);
+    }
   }
 
   function closeGlossaryModal() {
@@ -2271,7 +3237,7 @@ export function initApp() {
       go.onclick = () => {
         closeGlossaryModal();
         startScene(6);
-        simApi.applyPreset(entry.presetId);
+        applyPreset(entry.presetId);
         draw();
       };
       meta.append(top, nm, eq, go);
@@ -2327,7 +3293,7 @@ export function initApp() {
       tryBtn.onclick = () => {
         closeGlossaryModal();
         startScene(6);
-        simApi.applyPreset(entry.presetId);
+        applyPreset(entry.presetId);
         draw();
       };
       actCol.append(tryBtn);
@@ -2393,14 +3359,140 @@ export function initApp() {
         typeEl.textContent = types;
         const refEl = document.createElement('div');
         refEl.className = 'p-refs';
-        refEl.textContent = (slot.verifiedRefs && typeof slot.verifiedRefs === 'object')
-          ? (slot.verifiedRefs[E.lang] || slot.verifiedRefs.zh || '')
-          : (slot.verifiedRefs || '');
+        setMathText(
+          refEl,
+          (slot.verifiedRefs && typeof slot.verifiedRefs === 'object')
+            ? (slot.verifiedRefs[E.lang] || slot.verifiedRefs.zh || '')
+            : (slot.verifiedRefs || '')
+        );
         row.append(head, typeEl, refEl);
         pList.append(row);
       });
 
-    body.append(gGrid, qRefWrap, pTitle, filterRow, pList);
+    const dseSec = document.createElement('section');
+    dseSec.id = 'dse-locus-cards';
+    const dseHead = document.createElement('h3');
+    dseHead.className = 'p-heading';
+    dseHead.textContent = tUi('dseCardsTitle');
+    const dseSub = document.createElement('p');
+    dseSub.className = 'mini';
+    dseSub.style.margin = '0 0 8px';
+    dseSub.textContent = tUi('dseCardsSub');
+
+    const famChips = document.createElement('div');
+    famChips.className = 'dse-fam-chips';
+    [
+      ['all', tUi('dseFilterAll')],
+      ['bisector', tUi('dseFilterBisector')],
+      ['circle', tUi('dseFilterCircle')],
+      ['angle', tUi('dseFilterAngle')],
+      ['mid', tUi('dseFilterMid')],
+    ].forEach(([famKey, label]) => {
+      const chip = document.createElement('button');
+      chip.className = 'seg' + (E.dseCardFam === famKey ? ' on' : '');
+      chip.dataset.dseFam = famKey;
+      chip.textContent = label;
+      chip.onclick = () => {
+        E.dseCardFam = famKey;
+        renderGlossaryModal();
+      };
+      famChips.append(chip);
+    });
+
+    const cardsGrid = document.createElement('div');
+    cardsGrid.className = 'dse-cards-grid';
+    const lKey = E.lang === 'en' ? 'en' : 'zh';
+    DSE_LOCUS_CARDS
+      .filter((card) => E.dseCardFam === 'all' || card.fam === E.dseCardFam)
+      .forEach((card) => {
+        const elCard = document.createElement('article');
+        elCard.className = 'dse-card';
+        elCard.dataset.dseCard = card.id;
+        elCard.dataset.dseFam = card.fam;
+
+        const hd = document.createElement('div');
+        hd.className = 'dse-card-head';
+        const yr = document.createElement('span');
+        yr.className = 'dse-card-yr';
+        yr.textContent = card.year;
+        const pq = document.createElement('span');
+        pq.className = 'dse-card-pq';
+        pq.textContent = `${card.paper} ${card.qno}`;
+        const famBadge = document.createElement('span');
+        famBadge.className = `dse-card-fam ${card.fam}`;
+        famBadge.textContent = (card.famLabel && (card.famLabel[lKey] || card.famLabel.zh)) || card.fam;
+        hd.append(yr, pq, famBadge);
+
+        const cond = document.createElement('div');
+        cond.className = 'dse-card-cond';
+        setRichMathText(cond, (card.cond && (card.cond[lKey] || card.cond.zh)) || '', { italicVars: false });
+
+        const ans = document.createElement('div');
+        ans.className = 'dse-card-ans';
+        setRichMathText(ans, `${lKey === 'en' ? 'Ans: ' : '答案：'}${(card.answer && (card.answer[lKey] || card.answer.zh)) || ''}`, { italicVars: false });
+
+        elCard.append(hd, cond, ans);
+
+        const isOpen = Boolean(E.dseCardOpen && E.dseCardOpen[card.id]);
+        if (isOpen) {
+          const pRows = card.proofRows && (card.proofRows[lKey] || card.proofRows.zh);
+          if (Array.isArray(pRows) && pRows.length > 0) {
+            elCard.append(renderProofSheet({ rows: pRows, listClass: 'dse-card-steps' }));
+          } else {
+            const ol = document.createElement('ol');
+            ol.className = 'dse-card-steps';
+            const stepArr = (card.steps && (card.steps[lKey] || card.steps.zh)) || [];
+            stepArr.forEach((stLine) => {
+              const li = document.createElement('li');
+              setRichMathText(li, stLine, { italicVars: false });
+              ol.append(li);
+            });
+            elCard.append(ol);
+          }
+          const src = document.createElement('div');
+          src.className = 'mini';
+          src.textContent = (card.source && (card.source[lKey] || card.source.zh)) || '';
+          elCard.append(src);
+        }
+
+        if (E.teacherMode && card.teacher) {
+          const tNote = document.createElement('div');
+          tNote.className = 'dse-card-teacher';
+          setRichMathText(tNote, card.teacher[lKey] || card.teacher.zh || '', { italicVars: false });
+          elCard.append(tNote);
+        }
+
+        const acts = document.createElement('div');
+        acts.className = 'dse-card-acts';
+        const toggleBtn = document.createElement('button');
+        toggleBtn.className = 'seg';
+        toggleBtn.dataset.dseToggle = card.id;
+        toggleBtn.textContent = isOpen ? tUi('dseHideSteps') : tUi('dseShowSteps');
+        toggleBtn.onclick = () => {
+          E.dseCardOpen[card.id] = !isOpen;
+          renderGlossaryModal();
+        };
+        acts.append(toggleBtn);
+        if (card.jumpTarget) {
+          const jmpBtn = document.createElement('button');
+          jmpBtn.className = 'seg on';
+          jmpBtn.dataset.dseJump = card.jumpTarget.presetId;
+          jmpBtn.textContent = tUi('dseJumpLab');
+          jmpBtn.onclick = () => {
+            closeGlossaryModal();
+            startScene(card.jumpTarget.sceneIdx);
+            if (card.jumpTarget.presetId) applyPreset(card.jumpTarget.presetId);
+            draw();
+          };
+          acts.append(jmpBtn);
+        }
+        elCard.append(acts);
+        cardsGrid.append(elCard);
+      });
+
+    dseSec.append(dseHead, dseSub, famChips, cardsGrid);
+
+    body.append(gGrid, qRefWrap, dseSec, pTitle, filterRow, pList);
     if (glossaryModal.classList.contains('open')) {
       E._stopMiniLoop = startMiniLocusLoop(qRefWrap);
       ensureFocusInModal(glossaryModal);
@@ -2415,9 +3507,70 @@ export function initApp() {
       y: (e.clientY - r.top) * (VH / Math.max(1, r.height)),
     };
   }
+  if (zoomToggleBtn && stageZoomEl) {
+    zoomToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      E.mobileZoomOpen = !E.mobileZoomOpen;
+      stageZoomEl.classList.toggle('zoom-open', E.mobileZoomOpen);
+      zoomToggleBtn.setAttribute('aria-expanded', E.mobileZoomOpen ? 'true' : 'false');
+      E._lastZoomKey = '';
+      updateZoomUI();
+    });
+    document.addEventListener('click', (e) => {
+      if (!E.mobileZoomOpen) return;
+      if (stageZoomEl.contains(e.target)) return;
+      E.mobileZoomOpen = false;
+      stageZoomEl.classList.remove('zoom-open');
+      zoomToggleBtn.setAttribute('aria-expanded', 'false');
+      E._lastZoomKey = '';
+      updateZoomUI();
+    });
+  }
+  if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => zoomBy(1 / 1.25));
+  if (zoomInBtn) zoomInBtn.addEventListener('click', () => zoomBy(1.25));
+  if (zoomResetBtn) zoomResetBtn.addEventListener('click', () => resetView());
+  if (zoomFitBtn) zoomFitBtn.addEventListener('click', () => fitView());
+
+  canvas.addEventListener('wheel', (e) => {
+    if (!hasCoordPlot()) return;
+    const q = pos(e);
+    const p = E.sc._p;
+    const insidePlot = q.x >= p.a.x - 4 && q.x <= p.a.x + p.a.w + 4 && q.y >= p.a.y - 4 && q.y <= p.a.y + p.a.h + 4;
+    if (!insidePlot) return;
+    e.preventDefault();
+    const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 120 : 1;
+    const dy = Math.max(-120, Math.min(120, (e.deltaY || 0) * scale));
+    if (Math.abs(dy) < 0.01) return;
+    const factor = Math.exp(-dy * 0.0022);
+    zoomBy(factor, q);
+  }, { passive: false });
+
+  function startPinchIfReady() {
+    if (E.activePointers.size !== 2 || !hasCoordPlot()) return false;
+    const pts = Array.from(E.activePointers.values());
+    const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+    const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+    const p = E.sc._p;
+    E.drag = null;
+    E.panDrag = null;
+    E.tutorPointer = null;
+    E.pinchState = {
+      dist,
+      anchorWorld: { x: p.invX(mid.x), y: p.invY(mid.y) },
+      startZoom: E.view.zoom,
+    };
+    return true;
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     const q = pos(e);
     E.pointerPos = q;
+    E.activePointers.set(e.pointerId, q);
+    if (E.activePointers.size === 2 && startPinchIfReady()) {
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      e.preventDefault();
+      return;
+    }
     if (E.tutorEnabled && !E.theatreMode) {
       const th = tutor.hit(q.x, q.y);
       if (th === 'close') {
@@ -2466,23 +3619,129 @@ export function initApp() {
         }
       }
     }
-    if (!E.sc || !E.sc.hit) return;
-    const h = E.sc.hit(q.x, q.y);
-    if (h) {
-      if (h.action === 'goto' && h.stationIdx != null) {
-        startScene(h.stationIdx);
-        draw();
+    if (E.sc && E.sc.hit) {
+      const h = E.sc.hit(q.x, q.y);
+      if (h) {
+        if (h.action === 'goto' && h.stationIdx != null) {
+          startScene(h.stationIdx);
+          draw();
+          e.preventDefault();
+          return;
+        }
+        if (E.sc && E.st && E.st.kineticDemo !== false) {
+          if (E.sc.id === 's6' && h.id === 'P') {
+            const kp = E.sc._lastKineticP;
+            if (kp && Number.isFinite(kp.x) && Number.isFinite(kp.y)) {
+              E.st.px = kp.x;
+              E.st.py = kp.y;
+              if (E.sc._pSliders?.px?.input?.isConnected) E.sc._pSliders.px.set(kp.x, { expand: true });
+              if (E.sc._pSliders?.py?.input?.isConnected) E.sc._pSliders.py.set(kp.y, { expand: true });
+            }
+            E.st.kineticDemo = false;
+            if (typeof E.sc._syncKineticBtn === 'function') E.sc._syncKineticBtn();
+          } else if (E.sc.id === 's2' && (h.id === 'P1' || h.id === 'P2')) {
+            E.st.kineticDemo = false;
+            if (typeof E.sc._syncKineticBtn === 'function') E.sc._syncKineticBtn();
+          } else if (E.sc.id === 's7') {
+            const pose = E.sc._lastKineticPose;
+            if (E.st.phase === 'cross' && E.st.crossKind === 'tangent2024' && h.id === 'U') {
+              if (pose?.U && Number.isFinite(pose.U.x) && Number.isFinite(pose.U.y)) {
+                const ux = Math.round(pose.U.x * 2) / 2;
+                const uy = Math.round(pose.U.y * 2) / 2;
+                E.st.extUx = ux;
+                E.st.extUy = uy;
+                if (E.sc._crossSliders?.ux?.input?.isConnected) E.sc._crossSliders.ux.set(ux, { expand: true });
+                if (E.sc._crossSliders?.uy?.input?.isConnected) E.sc._crossSliders.uy.set(uy, { expand: true });
+              }
+              E.st.kineticDemo = false;
+              if (typeof E.sc._syncKineticBtn === 'function') E.sc._syncKineticBtn();
+            } else if (E.st.phase === 'cross' && E.st.crossKind === 'chord2017' && (h.id === 'A' || h.id === 'B')) {
+              if (pose && Number.isFinite(pose.angA) && Number.isFinite(pose.angB)) {
+                const normA = ((pose.angA % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+                const normB = ((pose.angB % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+                E.st.chordAngA = Math.min(6.28, Math.round(normA * 20) / 20);
+                E.st.chordAngB = Math.min(6.28, Math.round(normB * 20) / 20);
+                if (E.sc._crossSliders?.angA?.input?.isConnected) E.sc._crossSliders.angA.set(E.st.chordAngA);
+                if (E.sc._crossSliders?.angB?.input?.isConnected) E.sc._crossSliders.angB.set(E.st.chordAngB);
+              }
+              E.st.kineticDemo = false;
+              if (typeof E.sc._syncKineticBtn === 'function') E.sc._syncKineticBtn();
+            } else if (E.st.phase === 'line' && h.id === 'line') {
+              if (pose?.phase === 'line') {
+                if (pose.lineKind === 'vertical' && Number.isFinite(pose.xVert)) {
+                  E.st.xVert = Math.round(pose.xVert * 100) / 100;
+                  if (E.sc._lineSlider?.input?.isConnected) E.sc._lineSlider.set(E.st.xVert, { expand: true });
+                } else if (Number.isFinite(pose.lineB)) {
+                  E.st.lineB = Math.round(pose.lineB * 1000) / 1000;
+                  if (E.sc._lineSlider?.input?.isConnected) E.sc._lineSlider.set(E.st.lineB, { expand: true });
+                }
+              }
+              E.st.kineticDemo = false;
+              if (typeof E.sc._syncKineticBtn === 'function') E.sc._syncKineticBtn();
+            }
+          } else if (E.sc.id === 's8' && (h.id === 'A' || h.id === 'B' || h.id === 'C')) {
+            const pose = E.sc._lastKineticPose;
+            if (pose?.mode === 'swing' && pose.C && Number.isFinite(pose.C.x) && Number.isFinite(pose.C.y)) {
+              E.st.cx = Math.round(pose.C.x * 10) / 10;
+              E.st.cy = Math.round(pose.C.y * 10) / 10;
+              if (E.sc._vtxSliders?.cx?.input?.isConnected) E.sc._vtxSliders.cx.set(E.st.cx, { expand: true });
+              if (E.sc._vtxSliders?.cy?.input?.isConnected) E.sc._vtxSliders.cy.set(E.st.cy, { expand: true });
+            }
+            E.st.kineticDemo = false;
+            if (typeof E.sc._syncKineticBtn === 'function') E.sc._syncKineticBtn();
+          }
+        }
+        E.drag = h.id;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
         e.preventDefault();
         return;
       }
-      E.drag = h.id;
-      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-      e.preventDefault();
+    }
+    // Priority 3: Blank plot area pan (mouse / pen; touch single-finger stays free of accidental pan)
+    if (e.pointerType !== 'touch' && hasCoordPlot()) {
+      const p = E.sc._p;
+      if (q.x >= p.a.x && q.x <= p.a.x + p.a.w && q.y >= p.a.y && q.y <= p.a.y + p.a.h) {
+        E.panDrag = {
+          pointerId: e.pointerId,
+          startX: q.x,
+          startY: q.y,
+          startPanX: E.view.panX,
+          startPanY: E.view.panY,
+          sx: p.sx,
+          sy: p.sy,
+          maxPanX: Math.max(p.baseWorldW * 4, 200),
+          maxPanY: Math.max(p.baseWorldH * 4, 20000),
+        };
+        canvas.style.cursor = 'grabbing';
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        e.preventDefault();
+      }
     }
   });
   canvas.addEventListener('pointermove', (e) => {
     const q = pos(e);
     E.pointerPos = q;
+    if (E.activePointers.has(e.pointerId)) E.activePointers.set(e.pointerId, q);
+    if (E.pinchState && E.activePointers.size >= 2 && hasCoordPlot()) {
+      const pts = Array.from(E.activePointers.values());
+      const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      const p = E.sc._p;
+      const factor = dist / Math.max(12, E.pinchState.dist);
+      const z1 = Math.max(VIEW_MIN_ZOOM, Math.min(VIEW_MAX_ZOOM, E.pinchState.startZoom * factor));
+      const aw = Math.max(1, p.a.w);
+      const ah = Math.max(1, p.a.h);
+      const u = (mid.x - (p.a.x + aw / 2)) / aw;
+      const v = ((p.a.y + ah / 2) - mid.y) / ah;
+      const maxPanX = Math.max(p.baseWorldW * 4, 200);
+      const maxPanY = Math.max(p.baseWorldH * 4, 20000);
+      const panX = Math.max(-maxPanX, Math.min(maxPanX, E.pinchState.anchorWorld.x - p.baseCx - u * (p.baseWorldW / z1)));
+      const panY = Math.max(-maxPanY, Math.min(maxPanY, E.pinchState.anchorWorld.y - p.baseCy - v * (p.baseWorldH / z1)));
+      E.view = { zoom: z1, panX, panY };
+      draw();
+      e.preventDefault();
+      return;
+    }
     if (E.tutorPointer) {
       if (!E.tutorPointer.moved && Math.hypot(q.x - E.tutorPointer.startX, q.y - E.tutorPointer.startY) >= 7) {
         E.tutorPointer.moved = true;
@@ -2500,6 +3759,16 @@ export function initApp() {
       }
       return;
     }
+    if (E.panDrag && E.panDrag.pointerId === e.pointerId) {
+      const dxPx = q.x - E.panDrag.startX;
+      const dyPx = q.y - E.panDrag.startY;
+      const panX = Math.max(-E.panDrag.maxPanX, Math.min(E.panDrag.maxPanX, E.panDrag.startPanX - dxPx / Math.max(1e-6, E.panDrag.sx)));
+      const panY = Math.max(-E.panDrag.maxPanY, Math.min(E.panDrag.maxPanY, E.panDrag.startPanY + dyPx / Math.max(1e-6, E.panDrag.sy)));
+      E.view = { zoom: E.view.zoom, panX, panY };
+      draw();
+      e.preventDefault();
+      return;
+    }
     if (E.drag && E.sc && E.sc.drag) {
       E.hoverNode = null;
       E.sc.drag(E.drag, q.x, q.y);
@@ -2511,7 +3780,12 @@ export function initApp() {
       E.hoverNode = (h && h.action === 'goto' && h.stationIdx != null) ? h.stationIdx : null;
       if (th === 'tutor') canvas.style.cursor = 'grab';
       else if (th === 'close' || th === 'bubble' || th === 'unpin') canvas.style.cursor = 'pointer';
-      else canvas.style.cursor = h ? (h.action === 'goto' ? 'pointer' : 'grab') : 'default';
+      else if (h) canvas.style.cursor = h.action === 'goto' ? 'pointer' : 'grab';
+      else if (hasCoordPlot() && q.x >= E.sc._p.a.x && q.x <= E.sc._p.a.x + E.sc._p.a.w && q.y >= E.sc._p.a.y && q.y <= E.sc._p.a.y + E.sc._p.a.h) {
+        canvas.style.cursor = 'grab';
+      } else {
+        canvas.style.cursor = 'default';
+      }
     }
   });
   canvas.addEventListener('pointerleave', () => {
@@ -2519,6 +3793,19 @@ export function initApp() {
     E.hoverNode = null;
   });
   function endDrag(e) {
+    if (e && e.pointerId != null) E.activePointers.delete(e.pointerId);
+    if (E.pinchState && E.activePointers.size < 2) {
+      E.pinchState = null;
+      try { if (e && e.pointerId != null) canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      canvas.style.cursor = 'default';
+      return;
+    }
+    if (E.panDrag && (!e || e.pointerId === E.panDrag.pointerId)) {
+      E.panDrag = null;
+      try { if (e && e.pointerId != null) canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      canvas.style.cursor = 'grab';
+      return;
+    }
     if (E.tutorPointer) {
       const tp = E.tutorPointer;
       E.tutorPointer = null;
@@ -2565,7 +3852,14 @@ export function initApp() {
         teacherMode: E.teacherMode,
         showInfo: E.showInfo,
         loopFrac: E.loopFrac,
+        playing: E.playing,
+        isUserDraggingMath: Boolean(E.drag),
+        reducedMotion: reducedMotion(),
+        isScrubbing: E._scrubbing,
+        view: E.view,
       });
+      if (!E._useBeatSubtitle && !E.tourMode) syncLabSubtitle();
+      if (errEl && errEl.style.display !== 'none') clearErr();
     } catch (err) {
       showErr(err);
     }
@@ -2605,12 +3899,13 @@ export function initApp() {
     }
     const full = E.subFull || '';
     if (reducedMotion() || !E.playing || E.teacherMode || E.subT >= 90) {
-      if (subEl) subEl.textContent = full;
+      renderSubtitleText(subEl, full, null);
     } else {
-      const n = Math.min(full.length, Math.floor(E.subT * 36) + 1);
-      if (subEl) subEl.textContent = full.slice(0, n);
+      const n = Math.floor(E.subT * 36) + 1;
+      renderSubtitleText(subEl, full, n);
     }
     updateScaleBadge();
+    updateZoomUI();
     updateProgressBar();
   }
 
@@ -2663,10 +3958,10 @@ export function initApp() {
     E.playing = !E.playing;
     if (E.playing) {
       if (E.tourMode && E.voiceOn) {
-        if (audioEngine.audio && !audioEngine.audio.ended && audioEngine.activeChannel !== 'none') {
+        if (audioEngine.audio && !audioEngine.audio.ended && audioEngine.activeChannel === 'tour') {
           audioEngine.resume();
         } else {
-          playStationVoice();
+          playStationVoice({ startFrac: getTourFrac() });
         }
       }
     } else {
@@ -2688,6 +3983,9 @@ export function initApp() {
   if (fbEl) {
     const tryResumeAudio = () => {
       if (!E._audioBlocked) return;
+      if (E.tourMode && audioEngine.activeChannel === 'tour') {
+        audioEngine.seekToFraction(getTourFrac());
+      }
       audioEngine.resume().then((res) => {
         if (res && res.mode === 'audio') {
           E._audioBlocked = false;
@@ -2710,11 +4008,16 @@ export function initApp() {
     }
     E.loopTime = 0;
     E.loopFrac = 0;
+    E.activeSlider = null;
     if (E.sc && E.sc.id === 's8' && E.st && E.st.phase === 'construct') {
       E.st.stepLocked = false;
       E.st.constrStep = 1;
       if (E.sc._stepSlider) E.sc._stepSlider.set(1);
       if (E.sc._stepLbl && E.sc._stepsArr) E.sc._stepLbl.textContent = E.sc._stepsArr[0] || '';
+    }
+    if (E.sc && KINETIC_SCENE_IDS.has(E.sc.id) && E.st) {
+      E.st.kineticDemo = true;
+      buildControls(E.tourMode && E.finished);
     }
     E.playing = !E.teacherMode;
     syncLoopUI();
@@ -2729,29 +4032,116 @@ export function initApp() {
       btn.addEventListener('click', () => setViewFilter(btn.dataset.view));
     });
   }
+  let _activeScrubEl = null;
+  const endActiveScrub = () => {
+    E._scrubbing = false;
+    if (_activeScrubEl) {
+      _activeScrubEl.classList.remove('scrubbing');
+      _activeScrubEl = null;
+    }
+    window.removeEventListener('pointerup', endActiveScrub);
+    window.removeEventListener('pointercancel', endActiveScrub);
+    window.removeEventListener('blur', endActiveScrub);
+  };
+  const startActiveScrub = (el) => {
+    E._scrubbing = true;
+    if (_activeScrubEl && _activeScrubEl !== el) _activeScrubEl.classList.remove('scrubbing');
+    _activeScrubEl = el;
+    if (el) el.classList.add('scrubbing');
+    window.addEventListener('pointerup', endActiveScrub, { once: true });
+    window.addEventListener('pointercancel', endActiveScrub, { once: true });
+    window.addEventListener('blur', endActiveScrub, { once: true });
+  };
+
+  if (controlsEl) {
+    controlsEl.addEventListener('mathsmap:slider', (ev) => {
+      if (!E.sc || !ev || !ev.detail || !ev.detail.key) return;
+      E.activeSlider = {
+        key: ev.detail.key,
+        sceneId: E.sc.id,
+        value: ev.detail.value,
+        until: E.clock + 5.5,
+      };
+      E._useBeatSubtitle = false;
+      syncActiveSliderHighlight();
+      syncLabSubtitle({ force: true });
+      syncCanvasA11y({ immediate: false });
+    });
+  }
+
   if (loopScrub) {
-    loopScrub.addEventListener('pointerdown', () => { E._scrubbing = true; });
-    loopScrub.addEventListener('pointerup', () => { E._scrubbing = false; });
-    loopScrub.addEventListener('pointercancel', () => { E._scrubbing = false; });
+    loopScrub.addEventListener('pointerdown', () => startActiveScrub(loopScrub));
+    loopScrub.addEventListener('change', endActiveScrub);
     loopScrub.addEventListener('input', () => {
       const f = Math.max(0, Math.min(1, Number(loopScrub.value) / 100));
-      setLoopFrac(f);
+      scrubToFrac(f, { fromUser: true });
     });
+  }
+
+  if (timelineEl) {
+    const scrubTimelineAt = (clientX) => {
+      const rect = timelineEl.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      scrubToFrac(frac, { fromUser: true });
+    };
+    timelineEl.addEventListener('pointerdown', (ev) => {
+      if (ev.button && ev.button !== 0) return;
+      ev.preventDefault();
+      startActiveScrub(timelineEl);
+      try { timelineEl.setPointerCapture(ev.pointerId); } catch (_) {}
+      scrubTimelineAt(ev.clientX);
+    });
+    timelineEl.addEventListener('pointermove', (ev) => {
+      if (_activeScrubEl !== timelineEl || !E._scrubbing) return;
+      scrubTimelineAt(ev.clientX);
+    });
+    timelineEl.addEventListener('pointerup', endActiveScrub);
+    timelineEl.addEventListener('pointercancel', endActiveScrub);
   }
 
   if (voiceBtn) voiceBtn.addEventListener('click', () => toggleVoice());
   $('btn-lang').addEventListener('click', () => setLanguage(E.lang === 'zh' ? 'en' : 'zh'));
   $('btn-theatre').addEventListener('click', () => toggleTheatre());
   $('btn-theatre-exit').addEventListener('click', () => toggleTheatre(false));
+  if (consoleModeBtn) consoleModeBtn.addEventListener('click', () => cycleConsoleMode());
   $('btn-teacher').addEventListener('click', () => toggleTeacher());
-  $('btn-quiz').addEventListener('click', () => openQuizModal());
+  $('btn-quiz').addEventListener('click', (ev) => openQuizModal(ev && ev.currentTarget));
   $('btn-quiz-close').addEventListener('click', () => closeQuizModal({ restore: true }));
   const resetProgBtn = $('btn-quiz-reset-progress');
   if (resetProgBtn) resetProgBtn.addEventListener('click', () => resetProgress());
-  $('btn-glossary').addEventListener('click', () => openGlossaryModal());
+  $('btn-glossary').addEventListener('click', (ev) => openGlossaryModal(ev && ev.currentTarget));
   $('btn-glossary-close').addEventListener('click', () => closeGlossaryModal());
-  if ($('btn-notes')) $('btn-notes').addEventListener('click', () => openNotesModal());
+  if ($('btn-notes')) $('btn-notes').addEventListener('click', (ev) => openNotesModal(ev && ev.currentTarget));
   if ($('btn-notes-close')) $('btn-notes-close').addEventListener('click', () => closeNotesModal());
+  if (filmProgressEl) {
+    const scrubFilmAt = (clientX) => {
+      if (!E.sc) return;
+      const rect = filmProgressEl.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      scrubToFrac(frac, { fromUser: true });
+    };
+    filmProgressEl.addEventListener('pointerdown', (ev) => {
+      if (ev.button && ev.button !== 0) return;
+      ev.preventDefault();
+      startActiveScrub(filmProgressEl);
+      try { filmProgressEl.setPointerCapture(ev.pointerId); } catch (_) {}
+      scrubFilmAt(ev.clientX);
+    });
+    filmProgressEl.addEventListener('pointermove', (ev) => {
+      if (_activeScrubEl !== filmProgressEl || !E._scrubbing) return;
+      scrubFilmAt(ev.clientX);
+    });
+    filmProgressEl.addEventListener('pointerup', endActiveScrub);
+    filmProgressEl.addEventListener('pointercancel', endActiveScrub);
+    filmProgressEl.addEventListener('keydown', (ev) => {
+      if (!E.sc) return;
+      const cur = E.tourMode ? getTourFrac() : (E.loopFrac || 0);
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); scrubToFrac(Math.min(1, cur + 0.05), { fromUser: true }); }
+      else if (ev.key === 'ArrowLeft') { ev.preventDefault(); scrubToFrac(Math.max(0, cur - 0.05), { fromUser: true }); }
+      else if (ev.key === 'Home') { ev.preventDefault(); scrubToFrac(0, { fromUser: true }); }
+      else if (ev.key === 'End') { ev.preventDefault(); scrubToFrac(1, { fromUser: true }); }
+    });
+  }
   if (notesModal) notesModal.addEventListener('click', (e) => { if (e.target === notesModal) closeNotesModal(); });
   if (glossaryModal) glossaryModal.addEventListener('click', (e) => { if (e.target === glossaryModal) closeGlossaryModal(); });
   if (quizModal) quizModal.addEventListener('click', (e) => { if (e.target === quizModal) closeQuizModal({ restore: true }); });
@@ -2839,6 +4229,11 @@ export function initApp() {
     }
     else if (e.code === 'KeyT') toggleTeacher();
     else if (e.code === 'KeyL') setLanguage(E.lang === 'zh' ? 'en' : 'zh');
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(1.25); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomBy(1 / 1.25); }
+    else if (e.code === 'KeyF') { e.preventDefault(); fitView(); }
+    else if (e.code === 'KeyC') { e.preventDefault(); cycleConsoleMode(); }
+    else if (e.code === 'Numpad0') { e.preventDefault(); resetView(); }
     else if (e.code === 'KeyR') startScene(E.sceneIdx);
     else if (/^Digit[0-9]$/.test(e.code)) {
       const idx = Number(e.code.slice(5));
@@ -2887,7 +4282,7 @@ export function initApp() {
     if (firstMatch >= 0) startScene(firstMatch, { syncUrl: false });
   }
   if (link.tour) toggleTour(true);
-  if (link.beatIdx != null && (link.tour || link.beatIdx > 0)) jumpToBeat(link.beatIdx);
+  if (link.beatIdx != null && (link.tour || link.beatIdx > 0 || link.paused)) jumpToBeat(link.beatIdx);
   let appliedDeepLink = false;
   if (link.preset && E.sc.presets) {
     const pr = E.sc.presets.find((p) => p.id === link.preset);
@@ -2910,6 +4305,7 @@ export function initApp() {
   if (link.speed) setSpeed(link.speed);
   if (link.teacher) toggleTeacher(true);
   if (link.theatre) toggleTheatre(true);
+  setConsoleMode(link.consoleMode || 'full', { redraw: false });
   if (link.tutor === false) toggleTutor(false);
   else if (link.tutor === true) toggleTutor(true);
   if (link.paused) { E.playing = false; audioEngine.stop(); E.subT = 99; updatePlayBtn(); }
@@ -2971,8 +4367,40 @@ export function initApp() {
   _booted = true;
   window.addEventListener('hashchange', () => applyHashNavigation({ closeModals: true, force: true }));
 
-  /* ---------- Public Observation API ---------- */
-  const simApi = {
+  /* ---------- Local Preset Applier + Public Observation API ---------- */
+  function applyPreset(id) {
+    if (!E.sc || !E.sc.presets) return false;
+    const pr = E.sc.presets.find((p) => p.id === id);
+    if (!pr) return false;
+    clearErr();
+    if (E.tourMode && E.waiting) {
+      E.waiting = false;
+      clearFeedback();
+    }
+    Object.assign(E.st, pr.vals);
+    E.st.activePreset = id;
+    E.activeSlider = null;
+    if (E.sc && KINETIC_SCENE_IDS.has(E.sc.id)) {
+      E.loopTime = 0;
+      E.loopFrac = 0;
+      syncLoopUI();
+    }
+    resetView({ redraw: false });
+    E._explicitBeatQuiz = false;
+    E._useBeatSubtitle = false;
+    E.durOverride = 0;
+    tutor.requestStage('auto');
+    buildControls();
+    renderLabDock();
+    updateTelemetryBar();
+    syncLabSubtitle({ force: true });
+    syncCanvasA11y({ immediate: true });
+    syncInternalUrl();
+    draw();
+    return true;
+  }
+
+  const readOnlySimApi = {
     getState: () => ({
       lang: E.lang,
       sceneIdx: E.sceneIdx,
@@ -2981,6 +4409,7 @@ export function initApp() {
       st: clone(E.st),
       teacherMode: E.teacherMode,
       theatreMode: E.theatreMode,
+      consoleMode: E.consoleMode,
       tutorEnabled: E.tutorEnabled,
       tutorState: tutor.getSnapshot(),
       voiceOn: E.voiceOn,
@@ -3010,130 +4439,155 @@ export function initApp() {
         sy: p.sy,
         equalAspect: M.checkAspectEqual(p.sx, p.sy, 1e-4),
         area: { ...p.a },
+        bounds: { x0: p.x0, x1: p.x1, y0: p.y0, y1: p.y1 },
+        zoom: p.zoom ?? 1,
       };
     },
+    getView: () => ({ ...E.view }),
     getTelemetry: () => (E.sc && typeof E.sc.getTelemetry === 'function' ? E.sc.getTelemetry(E.st, E.lang, { teacherMode: E.teacherMode }) : []),
-    setLanguage: (l) => setLanguage(l),
-    setSpeed: (s) => setSpeed(s),
-    toggleVoice: (on) => toggleVoice(on),
-    toggleTour: (on) => toggleTour(on),
-    setViewFilter: (f) => setViewFilter(f),
-    toggleInfo: (on) => toggleInfo(on),
-    setLoopFrac: (f) => setLoopFrac(f),
-    playTutorVoice: () => playTutorVoice(),
-    toggleTutor: (on) => toggleTutor(on),
-    clickTutor: () => {
-      if (E.theatreMode) return tutor.getSnapshot();
-      if (!E.tutorEnabled) toggleTutor(true);
-      tutor.cycleBubble(E.teacherMode);
-      const snap = tutor.getSnapshot();
-      if (E.voiceOn && snap.bubbleLevel === 1) playTutorVoice();
-      else if (snap.bubbleLevel === 0 && audioEngine.activeChannel === 'tutor') audioEngine.stop();
-      draw();
-      return snap;
-    },
     getTutorCue: () => (E.sc && E.st
       ? resolveTutorCue(E.sc.id, E.st, E.lang, E.sc._p || null, {
           handles: Array.isArray(E.sc._handles) ? E.sc._handles : [],
           hoverNode: E.hoverNode,
         })
       : null),
-    setQuizView: (view, filter) => {
-      if (view === 'question' || view === 'report') E.quizView = view;
-      if (filter === 'all' || filter === 'wrong' || filter === 'todo') E.quizFilter = filter;
-      renderQuizModal();
-    },
-    retryWrongQuiz: () => retryWrongQuiz(),
-    resetProgress: () => resetProgress(),
-    goTo: (si, bi = 0, overrides = null) => {
-      startScene(si);
-      if (bi) jumpToBeat(bi);
-      if (overrides && typeof overrides === 'object') {
-        if (!('activePreset' in overrides)) E.st.activePreset = null;
-        Object.assign(E.st, overrides);
-        buildControls();
-        renderLabDock();
-        updateTelemetryBar();
-      }
-      draw();
-    },
-    applyPreset: (id) => {
-      if (!E.sc || !E.sc.presets) return false;
-      const pr = E.sc.presets.find((p) => p.id === id);
-      if (!pr) return false;
-      clearErr();
-      Object.assign(E.st, pr.vals);
-      E.st.activePreset = id;
-      E._explicitBeatQuiz = false;
-      E._useBeatSubtitle = false;
-      E.durOverride = 0;
-      tutor.requestStage('auto');
-      buildControls();
-      renderLabDock();
-      updateTelemetryBar();
-      syncLabSubtitle({ force: true });
-      syncCanvasA11y({ immediate: true });
-      draw();
-      return true;
-    },
-    dragTutor: (x, y) => {
-      tutor.setManualPosition(x, y, VW, VH, {
-        compact: VW < 860,
-        theatreMode: E.theatreMode,
-        showInfo: E.showInfo,
-      });
-      draw();
-      return tutor.getSnapshot();
-    },
-    resetTutorPosition: () => {
-      tutor.unpinToAuto('fly-in');
-      draw();
-      return tutor.getSnapshot();
-    },
-    stepTutorMotion: (sec = 0.6) => {
-      const n = Math.max(1, Math.ceil((Number(sec) || 0.6) / 0.1));
-      const dt = (Number(sec) || 0.6) / n;
-      for (let i = 0; i < n; i++) {
-        tutor.step(dt, { speaking: audioEngine.isSpeaking() });
-        draw();
-      }
-      return tutor.getSnapshot();
-    },
-    dragPointWorld: (id, wx, wy) => {
-      const p = E.sc && E.sc._p;
-      if (!p || !E.sc.drag) return false;
-      E.sc.drag(id, p.X(wx), p.Y(wy));
-      api.explore();
-      checkGoal();
-      draw();
-      return true;
-    },
-    toggleTheatre: (on) => toggleTheatre(on),
-    toggleTeacher: (on) => toggleTeacher(on),
-    openQuiz: () => openQuizModal(),
-    closeQuiz: (restore = true) => closeQuizModal({ restore }),
-    openNotes: () => openNotesModal(),
-    closeNotes: () => closeNotesModal(),
-    openGlossary: () => openGlossaryModal(),
-    closeGlossary: () => closeGlossaryModal(),
-    setQuizTab: (tab) => {
-      if (tab === 'mc' || tab === 'long') {
-        E.quizTab = tab;
-        renderQuizModal();
-      }
-    },
-    answerQuiz: (idx) => {
-      E.quizPicked[E.quizIndex] = idx;
-      E.quizAnswers[E.quizIndex] = idx;
-      E.quizRevealed[E.quizIndex] = true;
-      E.quizStickyIdx = E.quizIndex;
-      saveProgress(E.mastery, E.quizAnswers);
-      renderQuizModal();
-    },
+    getS6KineticState: () => ({
+      active: Boolean(E.sc && E.sc.id === 's6' && E.st && E.st.kineticDemo !== false && !reducedMotion() && !E.teacherMode),
+      pose: E.sc && E.sc.id === 's6' ? (E.sc._lastKineticPose || null) : null,
+    }),
+    getKineticState: () => ({
+      sceneId: E.sc ? E.sc.id : null,
+      active: Boolean(
+        E.sc && KINETIC_SCENE_IDS.has(E.sc.id) && E.st &&
+        E.st.kineticDemo !== false &&
+        !(E.sc.id === 's2' && E.st.phase === 'q') &&
+        !reducedMotion() && !E.teacherMode
+      ),
+      pose: E.sc ? (E.sc._lastKineticPose || null) : null,
+    }),
+    getActiveSlider: () => getEffectiveActiveSlider(),
+    isScrubbing: () => Boolean(E._scrubbing),
   };
 
-  window.__sim = simApi;
-  if (new URLSearchParams(window.location.search).get('debug') === '1') {
+  const isDebug = new URLSearchParams(window.location.search).get('debug') === '1';
+  if (isDebug) {
+    window.__sim = {
+      ...readOnlySimApi,
+      setView: (v = {}) => {
+        E.view = normalizeView({ ...E.view, ...v });
+        E._lastZoomKey = '';
+        draw();
+        return { ...E.view };
+      },
+      zoomBy: (factor, anchor = null) => {
+        zoomBy(factor, anchor);
+        return { ...E.view };
+      },
+      fitView: () => {
+        fitView();
+        return { ...E.view };
+      },
+      resetView: () => {
+        resetView();
+        return { ...E.view };
+      },
+      setLanguage: (l) => setLanguage(l),
+      setSpeed: (s) => setSpeed(s),
+      toggleVoice: (on) => toggleVoice(on),
+      toggleTour: (on) => toggleTour(on),
+      setViewFilter: (f) => setViewFilter(f),
+      toggleInfo: (on) => toggleInfo(on),
+      setLoopFrac: (f) => setLoopFrac(f),
+      scrubToFrac: (f, fromUser = true) => scrubToFrac(f, { fromUser }),
+      playTutorVoice: () => playTutorVoice(),
+      toggleTutor: (on) => toggleTutor(on),
+      clickTutor: () => {
+        if (E.theatreMode) return tutor.getSnapshot();
+        if (!E.tutorEnabled) toggleTutor(true);
+        tutor.cycleBubble(E.teacherMode);
+        const snap = tutor.getSnapshot();
+        if (E.voiceOn && snap.bubbleLevel === 1) playTutorVoice();
+        else if (snap.bubbleLevel === 0 && audioEngine.activeChannel === 'tutor') audioEngine.stop();
+        draw();
+        return snap;
+      },
+      setQuizView: (view, filter) => {
+        if (view === 'question' || view === 'report') E.quizView = view;
+        if (filter === 'all' || filter === 'wrong' || filter === 'todo') E.quizFilter = filter;
+        renderQuizModal();
+      },
+      retryWrongQuiz: () => retryWrongQuiz(),
+      resetProgress: () => resetProgress(),
+      goTo: (si, bi = 0, overrides = null) => {
+        startScene(si);
+        if (bi) jumpToBeat(bi);
+        if (overrides && typeof overrides === 'object') {
+          if (!('activePreset' in overrides)) E.st.activePreset = null;
+          Object.assign(E.st, overrides);
+          buildControls();
+          renderLabDock();
+          updateTelemetryBar();
+        }
+        draw();
+      },
+      applyPreset,
+      dragTutor: (x, y) => {
+        tutor.setManualPosition(x, y, VW, VH, {
+          compact: VW < 860,
+          theatreMode: E.theatreMode,
+          showInfo: E.showInfo,
+        });
+        draw();
+        return tutor.getSnapshot();
+      },
+      resetTutorPosition: () => {
+        tutor.unpinToAuto('fly-in');
+        draw();
+        return tutor.getSnapshot();
+      },
+      stepTutorMotion: (sec = 0.6) => {
+        const n = Math.max(1, Math.ceil((Number(sec) || 0.6) / 0.1));
+        const dt = (Number(sec) || 0.6) / n;
+        for (let i = 0; i < n; i++) {
+          tutor.step(dt, { speaking: audioEngine.isSpeaking() });
+          draw();
+        }
+        return tutor.getSnapshot();
+      },
+      dragPointWorld: (id, wx, wy) => {
+        const p = E.sc && E.sc._p;
+        if (!p || !E.sc.drag) return false;
+        E.sc.drag(id, p.X(wx), p.Y(wy));
+        api.explore();
+        checkGoal();
+        draw();
+        return true;
+      },
+      toggleTheatre: (on) => toggleTheatre(on),
+      setConsoleMode: (m) => setConsoleMode(m),
+      cycleConsoleMode: () => cycleConsoleMode(),
+      toggleTeacher: (on) => toggleTeacher(on),
+      openQuiz: () => openQuizModal(),
+      closeQuiz: (restore = true) => closeQuizModal({ restore }),
+      openNotes: () => openNotesModal(),
+      closeNotes: () => closeNotesModal(),
+      openGlossary: () => openGlossaryModal(),
+      closeGlossary: () => closeGlossaryModal(),
+      setQuizTab: (tab) => {
+        if (tab === 'mc' || tab === 'long') {
+          E.quizTab = tab;
+          renderQuizModal();
+        }
+      },
+      answerQuiz: (idx) => {
+        E.quizPicked[E.quizIndex] = idx;
+        E.quizAnswers[E.quizIndex] = idx;
+        E.quizRevealed[E.quizIndex] = true;
+        E.quizStickyIdx = E.quizIndex;
+        saveProgress(E.mastery, E.quizAnswers);
+        renderQuizModal();
+      },
+    };
     window.__film = {
       E,
       api,
@@ -3145,16 +4599,29 @@ export function initApp() {
       setViewFilter,
       toggleInfo,
       setLoopFrac,
-      play() { E.playing = true; if (E.tourMode && E.voiceOn) playStationVoice(); updatePlayBtn(); },
+      beatStartFrac,
+      beatEndFrac,
+      getTourBeatWeights,
+      enterTourCue,
+      finishTourStation,
+      getTourTimeline,
+      getTourCueAtTime,
+      audioEngine,
+      play() { E.playing = true; if (E.tourMode && E.voiceOn) playStationVoice({ startFrac: getTourFrac() }); updatePlayBtn(); },
       pause() { E.playing = false; audioEngine.pause(); updatePlayBtn(); },
       tick(dt) { update(dt || 0.05, dt || 0.05); },
       draw() { draw(); },
       scenes: SCENES,
     };
+  } else {
+    window.__sim = readOnlySimApi;
   }
   window.__ready = true;
 
   audioEngine.resetMonotonicClock(performance.now());
   draw();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { if (E.sc && E.st) draw(); });
+  }
   _rafId = requestAnimationFrame(frame);
 }

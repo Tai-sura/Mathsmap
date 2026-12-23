@@ -88,6 +88,7 @@ const NUMERIC_ALLOWLIST = {
   locusFocusX: [-4, 9],
   locusFocusY: [-4, 8],
   locusDirK: [-4, 6],
+  locusRatio: [0.5, 3],
   extUx: [-10, 18],
   extUy: [-14, 12],
   chordAngA: [-7, 7],
@@ -123,8 +124,8 @@ const NUMERIC_ALLOWLIST = {
 
 const ENUM_ALLOWLIST = {
   phase: ['mc', 'perp', 'q', 'twopoint', 'garden', 'vertex', 'delta', 'build', 'order', 'general', 'line', 'cross', 'free', 'construct', 'constraint'],
-  mode: ['bisector', 'circle', 'diameter', 'parallel', 'midline', 'angle', 'parabola'],
-  locusMethod: ['geom', 'algebra'],
+  mode: ['bisector', 'circle', 'diameter', 'parallel', 'midline', 'angle', 'parabola', 'apollonius'],
+  locusMethod: ['geo', 'dist', 'geom', 'algebra'],
   crossKind: ['chord2017', 'tangent2024'],
   dataset: ['power', 'exp'],
   family: ['quad', 'abs', 'cubic', 'asym'],
@@ -135,15 +136,16 @@ const ENUM_ALLOWLIST = {
   mapFilter: ['all', 'F', 'NF'],
 };
 
-const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection', 'showPerp', 'showFullLocus', 'show2019Bisector'];
+const BOOL_ALLOWLIST = ['hvPair', 'snapToLocus', 'hideIntersection', 'showPerp', 'showFullLocus', 'show2019Bisector', 'showAlgProof'];
 
-export const STORAGE_KEY = 'uniplus_point_journey_v2_progress';
-export const STORAGE_SCHEMA_VERSION = 3;
+export const STORAGE_KEY = 'uniplus_mathsmap_v4_progress';
+const LEGACY_STORAGE_KEY = 'uniplus_point_journey_v2_progress';
+export const STORAGE_SCHEMA_VERSION = 4;
 
 export function loadProgress(sceneIds = [], quizLen = 24) {
   try {
     if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
@@ -240,6 +242,7 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
     info: null,
     teacher: false,
     theatre: false,
+    consoleMode: null,
     tutor: null,
     paused: false,
     subFull: false,
@@ -266,6 +269,9 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
   if (q.has('b')) {
     const bi = parseInt(q.get('b'), 10);
     if (Number.isFinite(bi)) out.beatIdx = clampInt(bi, 0, 30);
+  } else if (q.has('beat')) {
+    const beat1 = parseInt(q.get('beat'), 10);
+    if (Number.isFinite(beat1)) out.beatIdx = clampInt(beat1 - 1, 0, 30);
   }
   const lang = q.get('lang');
   if (lang === 'zh' || lang === 'zh-HK') out.lang = 'zh';
@@ -276,6 +282,9 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
 
   const view = q.get('view');
   if (view === 'all' || view === 'F' || view === 'NF') out.view = view;
+
+  const cMode = q.get('console');
+  if (cMode === 'full' || cMode === 'sliders' || cMode === 'hidden') out.consoleMode = cMode;
 
   if (q.has('speed')) {
     const sp = Number(q.get('speed'));
@@ -289,7 +298,7 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
   if (q.get('theatre') === '1') out.theatre = true;
   if (q.get('tutor') === '0') out.tutor = false;
   else if (q.get('tutor') === '1') out.tutor = true;
-  if (q.get('paused') === '1') out.paused = true;
+  if (q.get('paused') === '1' || q.get('still') === '1' || q.get('still') === 'true') out.paused = true;
   if (q.get('sub') === '1') out.subFull = true;
   if (q.get('quiz') === '1') out.quiz = true;
   if (q.get('glossary') === '1') out.glossary = true;
@@ -310,8 +319,14 @@ export function parseDeepLink(searchStr = '', hashStr = '', sceneCount = 10) {
 
   for (const [key, allowed] of Object.entries(ENUM_ALLOWLIST)) {
     if (!q.has(key)) continue;
-    const val = q.get(key);
-    if (allowed.includes(val)) out.stateOverrides[key] = val;
+    let val = q.get(key);
+    if (allowed.includes(val)) {
+      if (key === 'locusMethod') {
+        if (val === 'geom') val = 'geo';
+        else if (val === 'algebra') val = 'dist';
+      }
+      out.stateOverrides[key] = val;
+    }
   }
 
   for (const key of BOOL_ALLOWLIST) {

@@ -267,7 +267,7 @@ export function reduceLinearCoeffs(A, B, C) {
   if (![A, B, C].every(Number.isFinite)) return { A, B, C };
   const norm = Math.hypot(A, B);
   if (norm < EPS) return { A: 0, B: 0, C: cleanZero(C) };
-  for (const sc of [1, 2, 4, 8, 10]) {
+  for (const sc of [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20]) {
     const sA = A * sc;
     const sB = B * sc;
     const sC = C * sc;
@@ -380,8 +380,13 @@ export function formatGeneralCircle(leadCoeff, D, E, F, opts = {}) {
   }
   const minus = opts.ascii ? '-' : MINUS;
   if (Math.abs(leadCoeff) < EPS) {
-    if (Math.hypot(D, E) >= EPS) return formatLinearGeneral(D, E, F, opts);
-    return Math.abs(F) < EPS ? '0 = 0' : `${fmtNum(F, { dp: opts.dp ?? 2, unicodeMinus: !opts.ascii })} = 0`;
+    if (Math.hypot(D, E) >= EPS) {
+      const red = reduceLinearCoeffs(D, E, F);
+      return formatLinearGeneral(red.A, red.B, red.C, opts);
+    }
+    if (Math.abs(F) < EPS) return '0 = 0';
+    const rhs = fmtNum(Math.abs(F), { dp: opts.dp ?? 2, unicodeMinus: !opts.ascii });
+    return opts.lang === 'en' ? `No locus (0 ≠ ${rhs})` : `無軌跡（0 ≠ ${rhs}）`;
   }
   const absK = Math.abs(leadCoeff);
   const kMag = Math.abs(absK - 1) < EPS ? '' : fmtNum(absK, { dp: opts.dp ?? 2 });
@@ -1087,7 +1092,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
   if (!P || !Number.isFinite(P.x) || !Number.isFinite(P.y)) {
     return { valid: false, mode, reason: 'invalid_point' };
   }
-  const tol = cfg?.tol ?? 0.22;
+  const tol = cfg?.tol ?? 0.04;
 
   if (mode === 'bisector') {
     const A = cfg?.A ?? { x: 0, y: 0 };
@@ -1130,6 +1135,9 @@ export function evaluateLocus(mode, P, cfg = {}) {
       ? formatSlopeIntercept(null, null, { x0: rawLine.xIntercept })
       : formatSlopeIntercept(rawLine.slope, rawLine.yIntercept);
     const diff = Math.abs(PA - PB);
+    const distToLine =
+      Math.abs(rawLine.A * P.x + rawLine.B * P.y + rawLine.C) /
+      (Math.hypot(rawLine.A, rawLine.B) || 1);
     const slopeABFrac = formatFractionSlope(dy, dx);
     const perpSlopeFrac = formatFractionSlope(-dx, dy);
     return {
@@ -1140,7 +1148,8 @@ export function evaluateLocus(mode, P, cfg = {}) {
       PB,
       ABLen: Math.hypot(dx, dy),
       diff,
-      onLocus: diff <= tol,
+      distToLine,
+      onLocus: diff <= tol && distToLine <= tol,
       midpoint: { x: cleanZero(mx), y: cleanZero(my) },
       slopeAB,
       slopeABFrac,
@@ -1214,6 +1223,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
       const cosA = dotProduct / (PA * PB);
       angleDeg = Math.acos(Math.max(-1, Math.min(1, cosA))) * (180 / Math.PI);
     }
+    const angleTolDeg = Math.max(0.8, tol * 30);
     return {
       valid: true,
       mode: 'diameter',
@@ -1229,7 +1239,7 @@ export function evaluateLocus(mode, P, cfg = {}) {
       distToCenter,
       diff,
       isExcludedEndpoint,
-      onLocus: !isExcludedEndpoint && diff <= tol,
+      onLocus: !isExcludedEndpoint && diff <= tol && angleDeg != null && Math.abs(angleDeg - 90) <= angleTolDeg,
       stdEq: formatCircleStdEq(center.x, center.y, r2),
       generalEq: formatGeneralCircle(1, -2 * center.x, -2 * center.y, center.x * center.x + center.y * center.y - r2),
     };
@@ -1409,6 +1419,17 @@ export function evaluateLocus(mode, P, cfg = {}) {
     const dB2 = Math.abs(b2.A * P.x + b2.B * P.y + b2.C) / b2Norm;
     const cosAcute = Math.min(1, Math.max(0, Math.abs((L1.A * L2.A + L1.B * L2.B) / (n1 * n2))));
     const acuteAngleDeg = Math.acos(cosAcute) * (180 / Math.PI);
+    const formatAngleLabel = (A, B, C) => {
+      if (Math.abs(C) < 1e-6) {
+        if (Math.abs(B) > EPS && Math.abs(Math.abs(A / B) - Math.sqrt(3)) < 1e-5) {
+          return A * B > 0 ? `√3x + y = 0` : `√3x ${MINUS} y = 0`;
+        }
+        if (Math.abs(A) > EPS && Math.abs(Math.abs(B / A) - Math.sqrt(3)) < 1e-5) {
+          return A * B > 0 ? `x + √3y = 0` : `x ${MINUS} √3y = 0`;
+        }
+      }
+      return formatLinearGeneral(A, B, C, { dp: 2 });
+    };
     return {
       valid: true,
       mode: 'angle',
@@ -1417,8 +1438,8 @@ export function evaluateLocus(mode, P, cfg = {}) {
       acuteAngleDeg,
       closerBranch: dB1 <= dB2 ? 0 : 1,
       lines: [
-        { A: b1.A, B: b1.B, C: b1.C, label: formatLinearGeneral(b1.A, b1.B, b1.C), dir: { x: -b1.B / b1Norm, y: b1.A / b1Norm } },
-        { A: b2.A, B: b2.B, C: b2.C, label: formatLinearGeneral(b2.A, b2.B, b2.C), dir: { x: -b2.B / b2Norm, y: b2.A / b2Norm } },
+        { A: b1.A, B: b1.B, C: b1.C, label: formatAngleLabel(b1.A, b1.B, b1.C), dir: { x: -b1.B / b1Norm, y: b1.A / b1Norm } },
+        { A: b2.A, B: b2.B, C: b2.C, label: formatAngleLabel(b2.A, b2.B, b2.C), dir: { x: -b2.B / b2Norm, y: b2.A / b2Norm } },
       ],
       d1,
       d2,
@@ -1526,6 +1547,88 @@ export function evaluateLocus(mode, P, cfg = {}) {
       yAtPx,
       vertexEq: formatQuadraticVertex(a, vertex.x, vertex.y),
       standardEq,
+    };
+  }
+
+  if (mode === 'apollonius') {
+    const A = cfg?.A ?? { x: 2, y: 0 };
+    const B = cfg?.B ?? { x: 1, y: 5 };
+    const k = cfg?.k ?? 2;
+    if (![A.x, A.y, B.x, B.y, k].every(Number.isFinite)) {
+      return { valid: false, mode: 'apollonius', reason: 'invalid_apollonius_params' };
+    }
+    if (k <= 0) {
+      return { valid: false, mode: 'apollonius', reason: 'nonpositive_ratio' };
+    }
+    const dx = B.x - A.x;
+    const dy = B.y - A.y;
+    const ab = Math.hypot(dx, dy);
+    if (ab < EPS) {
+      return { valid: false, mode: 'apollonius', reason: 'coincident_fixed_points' };
+    }
+    const PA = Math.hypot(P.x - A.x, P.y - A.y);
+    const PB = Math.hypot(P.x - B.x, P.y - B.y);
+    const ratio = PB > EPS ? PA / PB : null;
+
+    if (Math.abs(k - 1) < 1e-6) {
+      const bis = evaluateLocus('bisector', P, { A, B, tol });
+      return {
+        ...bis,
+        mode: 'apollonius',
+        shape: 'line',
+        isPerpBisector: true,
+        k: 1,
+        A: { x: cleanZero(A.x), y: cleanZero(A.y) },
+        B: { x: cleanZero(B.x), y: cleanZero(B.y) },
+        ratio,
+        diff: bis.diff,
+        distToLine: bis.distToLine,
+        onLocus: bis.onLocus,
+      };
+    }
+
+    const k2 = k * k;
+    const denom = k2 - 1;
+    const cx = cleanZero((k2 * B.x - A.x) / denom);
+    const cy = cleanZero((k2 * B.y - A.y) / denom);
+    const r = (k * ab) / Math.abs(denom);
+    const r2 = r * r;
+    const distToCenter = Math.hypot(P.x - cx, P.y - cy);
+    const diff = Math.abs(distToCenter - r);
+    const ratioDiff = Math.abs(PA - k * PB);
+
+    const cxFrac = fmtFraction(cx, 120, 1e-7, { unicodeMinus: true });
+    const cyFrac = fmtFraction(cy, 120, 1e-7, { unicodeMinus: true });
+    const r2Frac = fmtFraction(r2, 240, 1e-7, { unicodeMinus: true });
+    const fmtShift = (sym, val, frac) => {
+      if (Math.abs(val) < 1e-9) return `${sym}²`;
+      const absFrac = frac.replace(/^[−-]/, '');
+      return val > 0 ? `(${sym} ${MINUS} ${absFrac})²` : `(${sym} + ${absFrac})²`;
+    };
+    const stdFracEq = `${fmtShift('x', cx, cxFrac)} + ${fmtShift('y', cy, cyFrac)} = ${r2Frac}`;
+
+    return {
+      valid: true,
+      mode: 'apollonius',
+      shape: 'circle',
+      isPerpBisector: false,
+      k: cleanZero(k),
+      A: { x: cleanZero(A.x), y: cleanZero(A.y) },
+      B: { x: cleanZero(B.x), y: cleanZero(B.y) },
+      center: { x: cx, y: cy },
+      centerFrac: { x: cxFrac, y: cyFrac },
+      r,
+      r2,
+      r2Frac,
+      PA,
+      PB,
+      ratio,
+      ratioDiff,
+      diff,
+      onLocus: diff <= tol && ratioDiff <= tol,
+      stdEq: formatCircleStdEq(cx, cy, r2),
+      stdFracEq,
+      generalEq: formatGeneralCircle(1, -2 * cx, -2 * cy, cx * cx + cy * cy - r2),
     };
   }
 
@@ -1949,4 +2052,1077 @@ export function footOfPerpendicular(P, A, B) {
 export function checkAspectEqual(sx, sy, tol = 1e-6) {
   if (!Number.isFinite(sx) || !Number.isFinite(sy) || sx <= 0 || sy <= 0) return false;
   return Math.abs(sx - sy) <= tol;
+}
+
+/* ============================================================================
+ * 11. Kinetic Locus Demonstration Sampler (Station 7 / S6 — Warm Black-Gold Style)
+ * ============================================================================ */
+
+function _easeInOutQuad(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+}
+
+function _canonicalTangent(ln) {
+  const len = Math.hypot(-ln.B, ln.A) || 1;
+  let ux = -ln.B / len;
+  let uy = ln.A / len;
+  if (ux < -1e-6 || (Math.abs(ux) <= 1e-6 && uy < 0)) {
+    ux = -ux;
+    uy = -uy;
+  }
+  return { ux, uy };
+}
+
+function _clipParametricLine(anchor, ux, uy, bx0, bx1, by0, by1) {
+  let tMin = -1e9;
+  let tMax = 1e9;
+  const clipAxis = (p, q) => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > tMax) return false;
+      if (r > tMin) tMin = r;
+    } else {
+      if (r < tMin) return false;
+      if (r < tMax) tMax = r;
+    }
+    return true;
+  };
+  const ok =
+    clipAxis(-ux, anchor.x - bx0) &&
+    clipAxis(ux, bx1 - anchor.x) &&
+    clipAxis(-uy, anchor.y - by0) &&
+    clipAxis(uy, by1 - anchor.y);
+  if (!ok || !Number.isFinite(tMin) || !Number.isFinite(tMax) || tMax <= tMin) {
+    return [-4, 4];
+  }
+  return [tMin, tMax];
+}
+
+function _projectPointOntoGeneralLine(pt, ln) {
+  const normSq = ln.A * ln.A + ln.B * ln.B;
+  if (normSq < 1e-12) return { x: pt.x, y: pt.y };
+  const sd = ln.A * pt.x + ln.B * pt.y + ln.C;
+  return { x: pt.x - (ln.A * sd) / normSq, y: pt.y - (ln.B * sd) / normSq };
+}
+
+function _computeBisectorKinetic(mode, cfg, ev0, u, bx0, bx1, by0, by1, conditionText, extra = {}) {
+  const ln = ev0.line;
+  const { ux, uy } = _canonicalTangent(ln);
+  const mid = ev0.midpoint;
+  const maxHalf = Math.max(4.0, Math.min(6.8, (ev0.ABLen || 5) * 1.15));
+  const [cLo, cHi] = _clipParametricLine(mid, ux, uy, bx0, bx1, by0, by1);
+  let sLo = Math.max(cLo, -maxHalf * 0.85);
+  let sHi = Math.min(cHi, maxHalf * 1.15);
+  if (sHi <= sLo + 0.5) {
+    if (cHi > cLo + 0.5) {
+      sLo = cLo;
+      sHi = cHi;
+    } else {
+      sLo = -4;
+      sHi = 4;
+    }
+  }
+  if (cLo < -0.2 && cHi > 0.2) {
+    if (sLo >= -0.2) sLo = Math.max(cLo, -maxHalf * 0.5);
+    if (sHi <= 0.2) sHi = Math.min(cHi, maxHalf * 0.5);
+  }
+  let s;
+  let revealFrac;
+  if (u <= 0.55) {
+    const t = _easeInOutQuad(u / 0.55);
+    s = sLo + (sHi - sLo) * t;
+    revealFrac = t;
+  } else {
+    const t = _easeInOutQuad((u - 0.55) / 0.45);
+    s = sHi - (sHi - sLo) * t;
+    revealFrac = 1;
+  }
+  const P = { x: cleanZero(mid.x + s * ux), y: cleanZero(mid.y + s * uy) };
+  const spanStart = { x: mid.x + sLo * ux, y: mid.y + sLo * uy };
+  const spanEnd = { x: mid.x + sHi * ux, y: mid.y + sHi * uy };
+  const revealEnd = revealFrac >= 1 ? spanEnd : P;
+  return {
+    valid: true,
+    mode,
+    kind: 'line',
+    P,
+    revealFrac,
+    spanStart,
+    spanEnd,
+    revealEnd,
+    atMidpoint: Math.abs(s) < 0.35,
+    conditionText,
+    ...extra,
+    ev: evaluateLocus(mode, P, cfg),
+  };
+}
+
+export function sampleLocusKineticPose(mode, cfg = {}, loopFrac = 0, bounds = null) {
+  const u = Math.max(0, Math.min(1, Number.isFinite(loopFrac) ? loopFrac : 0));
+  const raw = bounds && [bounds.x0, bounds.x1, bounds.y0, bounds.y1].every(Number.isFinite) && bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0
+    ? bounds
+    : { x0: -3, x1: 10, y0: -4, y1: 9 };
+  const padX = (raw.x1 - raw.x0) * 0.08;
+  const padY = (raw.y1 - raw.y0) * 0.12;
+  const bx0 = raw.x0 + padX;
+  const bx1 = raw.x1 - padX;
+  const by0 = raw.y0 + padY;
+  const by1 = raw.y1 - padY;
+  const boxMid = { x: (bx0 + bx1) / 2, y: (by0 + by1) / 2 };
+
+  if (mode === 'bisector') {
+    if (!cfg || !cfg.A) return { valid: false, mode };
+    const ev0 = evaluateLocus('bisector', cfg.A, cfg);
+    if (!ev0.valid || !ev0.line) return { valid: false, mode };
+    return _computeBisectorKinetic('bisector', cfg, ev0, u, bx0, bx1, by0, by1, 'PA = PB');
+  }
+
+  if (mode === 'apollonius') {
+    if (!cfg || !cfg.A) return { valid: false, mode };
+    const ev0 = evaluateLocus('apollonius', cfg.A, cfg);
+    if (!ev0.valid) return { valid: false, mode };
+    if (ev0.isPerpBisector) {
+      if (!ev0.line) return { valid: false, mode };
+      return _computeBisectorKinetic('apollonius', cfg, ev0, u, bx0, bx1, by0, by1, 'PA = PB (k = 1)', { isPerpBisector: true });
+    }
+    if (!ev0.center || !ev0.r) return { valid: false, mode };
+    const startAngle = -1.1;
+    const sweepAngle = u * Math.PI * 2;
+    const theta = startAngle + sweepAngle;
+    const P = {
+      x: cleanZero(ev0.center.x + ev0.r * Math.cos(theta)),
+      y: cleanZero(ev0.center.y + ev0.r * Math.sin(theta)),
+    };
+    return {
+      valid: true,
+      mode: 'apollonius',
+      kind: 'circle',
+      P,
+      center: ev0.center,
+      r: ev0.r,
+      startAngle,
+      sweepAngle,
+      theta,
+      revealFrac: u,
+      isPerpBisector: false,
+      conditionText: `PA = ${fmtNum(cfg.k ?? 2)}·PB`,
+      ev: evaluateLocus('apollonius', P, cfg),
+    };
+  }
+
+  if (mode === 'circle') {
+    if (!cfg || !cfg.A) return { valid: false, mode };
+    const ev0 = evaluateLocus('circle', cfg.A, cfg);
+    if (!ev0.valid) return { valid: false, mode };
+    const startAngle = 0;
+    const sweepAngle = u * Math.PI * 2;
+    const theta = startAngle + sweepAngle;
+    const P = {
+      x: cleanZero(cfg.A.x + cfg.r * Math.cos(theta)),
+      y: cleanZero(cfg.A.y + cfg.r * Math.sin(theta)),
+    };
+    return {
+      valid: true,
+      mode: 'circle',
+      kind: 'circle',
+      P,
+      center: cfg.A,
+      r: cfg.r,
+      startAngle,
+      sweepAngle,
+      theta,
+      revealFrac: u,
+      conditionText: `PA = ${fmtNum(cfg.r)}`,
+      ev: evaluateLocus('circle', P, cfg),
+    };
+  }
+
+  if (mode === 'diameter') {
+    if (!cfg || !cfg.A || !cfg.B) return { valid: false, mode };
+    const ev0 = evaluateLocus('diameter', cfg.A, cfg);
+    if (!ev0.valid || !ev0.center) return { valid: false, mode };
+    const startAngle = Math.atan2(cfg.B.y - ev0.center.y, cfg.B.x - ev0.center.x) + 0.28;
+    const sweepAngle = u * Math.PI * 2;
+    const theta = startAngle + sweepAngle;
+    const P = {
+      x: cleanZero(ev0.center.x + ev0.r * Math.cos(theta)),
+      y: cleanZero(ev0.center.y + ev0.r * Math.sin(theta)),
+    };
+    const thresh = Math.max(0.28, ev0.r * 0.11);
+    const nearEndpoint =
+      Math.hypot(P.x - cfg.A.x, P.y - cfg.A.y) < thresh ||
+      Math.hypot(P.x - cfg.B.x, P.y - cfg.B.y) < thresh;
+    return {
+      valid: true,
+      mode: 'diameter',
+      kind: 'circle',
+      P,
+      center: ev0.center,
+      r: ev0.r,
+      startAngle,
+      sweepAngle,
+      theta,
+      revealFrac: u,
+      nearEndpoint,
+      conditionText: '∠APB = 90° (≠ A, B)',
+      ev: evaluateLocus('diameter', P, cfg),
+    };
+  }
+
+  if (mode === 'parallel') {
+    const ev0 = evaluateLocus('parallel', { x: 0, y: 0 }, cfg);
+    if (!ev0.valid || !ev0.lines || ev0.lines.length < 2) return { valid: false, mode };
+    const branchIdx = u < 0.5 ? 0 : 1;
+    const localT = _easeInOutQuad(branchIdx === 0 ? u / 0.5 : (u - 0.5) / 0.5);
+    const cap = Math.min(7.5, Math.max(4.0, Math.min(bx1 - bx0, by1 - by0) * 0.45));
+    const branches = ev0.lines.slice(0, 2).map((ln, idx) => {
+      const anchor = _projectPointOntoGeneralLine(boxMid, ln);
+      const { ux, uy } = _canonicalTangent(ln);
+      const [cLo, cHi] = _clipParametricLine(anchor, ux, uy, bx0, bx1, by0, by1);
+      const sLo = Math.max(cLo, -cap);
+      const sHi = Math.min(cHi, cap);
+      const lo = sHi > sLo + 0.5 ? sLo : -cap;
+      const hi = sHi > sLo + 0.5 ? sHi : cap;
+      const spanStart = { x: anchor.x + lo * ux, y: anchor.y + lo * uy };
+      const spanEnd = { x: anchor.x + hi * ux, y: anchor.y + hi * uy };
+      return {
+        spanStart,
+        spanEnd,
+        revealFrac: idx === 0 ? (branchIdx === 0 ? localT : 1) : (branchIdx === 0 ? 0 : localT),
+      };
+    });
+    const act = branches[branchIdx];
+    const P = {
+      x: cleanZero(act.spanStart.x + (act.spanEnd.x - act.spanStart.x) * localT),
+      y: cleanZero(act.spanStart.y + (act.spanEnd.y - act.spanStart.y) * localT),
+    };
+    return {
+      valid: true,
+      mode: 'parallel',
+      kind: 'pair',
+      P,
+      branchIdx,
+      branches,
+      revealFrac: localT,
+      conditionText: `d(P, L) = ${fmtNum(cfg.d)}`,
+      ev: evaluateLocus('parallel', P, cfg),
+    };
+  }
+
+  if (mode === 'midline') {
+    const ev0 = evaluateLocus('midline', { x: 0, y: 0 }, cfg);
+    if (!ev0.valid || !ev0.line) return { valid: false, mode };
+    const anchor = _projectPointOntoGeneralLine(boxMid, ev0.line);
+    const { ux, uy } = _canonicalTangent(ev0.line);
+    const cap = Math.min(7.5, Math.max(4.0, Math.min(bx1 - bx0, by1 - by0) * 0.45));
+    const [cLo, cHi] = _clipParametricLine(anchor, ux, uy, bx0, bx1, by0, by1);
+    const sLo = cHi > cLo + 0.5 ? Math.max(cLo, -cap) : -cap;
+    const sHi = cHi > cLo + 0.5 ? Math.min(cHi, cap) : cap;
+    let tPos;
+    let revealFrac;
+    if (u <= 0.55) {
+      tPos = _easeInOutQuad(u / 0.55);
+      revealFrac = tPos;
+    } else {
+      tPos = 1 - _easeInOutQuad((u - 0.55) / 0.45);
+      revealFrac = 1;
+    }
+    const s = sLo + (sHi - sLo) * tPos;
+    const spanStart = { x: anchor.x + sLo * ux, y: anchor.y + sLo * uy };
+    const spanEnd = { x: anchor.x + sHi * ux, y: anchor.y + sHi * uy };
+    const P = { x: cleanZero(anchor.x + s * ux), y: cleanZero(anchor.y + s * uy) };
+    const revealEnd = revealFrac >= 1 ? spanEnd : P;
+    return {
+      valid: true,
+      mode: 'midline',
+      kind: 'line',
+      P,
+      revealFrac,
+      spanStart,
+      spanEnd,
+      revealEnd,
+      conditionText: 'd(P, L₁) = d(P, L₂)',
+      ev: evaluateLocus('midline', P, cfg),
+    };
+  }
+
+  if (mode === 'parabola') {
+    if (!cfg || !cfg.focus) return { valid: false, mode };
+    const ev0 = evaluateLocus('parabola', cfg.focus, cfg);
+    if (!ev0.valid || !ev0.vertex) return { valid: false, mode };
+    const vx = ev0.vertex.x;
+    const vy = ev0.vertex.y;
+    const yLimit = ev0.opens === 'up'
+      ? Math.min(by1, vy + Math.max(4.0, (by1 - vy) * 0.88))
+      : Math.max(by0, vy - Math.max(4.0, (vy - by0) * 0.88));
+    const dxMax = Math.min((bx1 - bx0) * 0.44, Math.sqrt(Math.max(0.25, Math.abs((yLimit - vy) / ev0.a))));
+    const xLeft = Math.max(bx0, vx - dxMax);
+    const xRight = Math.min(bx1, vx + dxMax);
+    let x;
+    let revealFrac;
+    let revealXMax;
+    if (u <= 0.55) {
+      const t = _easeInOutQuad(u / 0.55);
+      x = xLeft + (xRight - xLeft) * t;
+      revealFrac = t;
+      revealXMax = x;
+    } else {
+      const t = _easeInOutQuad((u - 0.55) / 0.45);
+      x = xRight - (xRight - xLeft) * t;
+      revealFrac = 1;
+      revealXMax = xRight;
+    }
+    const y = ev0.a * x * x + ev0.b * x + ev0.c;
+    const P = { x: cleanZero(x), y: cleanZero(y) };
+    return {
+      valid: true,
+      mode: 'parabola',
+      kind: 'parabola',
+      P,
+      xLeft,
+      xRight,
+      revealXMax,
+      revealFrac,
+      conditionText: 'PA = d(P, L)',
+      ev: evaluateLocus('parabola', P, cfg),
+    };
+  }
+
+  if (mode === 'angle') {
+    const ev0 = evaluateLocus('angle', { x: 0, y: 0 }, cfg);
+    if (!ev0.valid || !ev0.lines || ev0.lines.length < 2) return { valid: false, mode };
+    const inter = ev0.intersection || { x: 0, y: 0 };
+    const branchIdx = u < 0.5 ? 0 : 1;
+    const localT = _easeInOutQuad(branchIdx === 0 ? u / 0.5 : (u - 0.5) / 0.5);
+    const cap = Math.min(6.5, Math.max(3.6, Math.min(bx1 - bx0, by1 - by0) * 0.42));
+    const branches = ev0.lines.slice(0, 2).map((ln, idx) => {
+      const { ux, uy } = _canonicalTangent(ln);
+      const [cLo, cHi] = _clipParametricLine(inter, ux, uy, bx0, bx1, by0, by1);
+      const lo = cHi > cLo + 0.5 ? Math.max(cLo, -cap) : -cap;
+      const hi = cHi > cLo + 0.5 ? Math.min(cHi, cap) : cap;
+      const spanStart = { x: inter.x + lo * ux, y: inter.y + lo * uy };
+      const spanEnd = { x: inter.x + hi * ux, y: inter.y + hi * uy };
+      return {
+        spanStart,
+        spanEnd,
+        revealFrac: idx === 0 ? (branchIdx === 0 ? localT : 1) : (branchIdx === 0 ? 0 : localT),
+      };
+    });
+    const act = branches[branchIdx];
+    const P = {
+      x: cleanZero(act.spanStart.x + (act.spanEnd.x - act.spanStart.x) * localT),
+      y: cleanZero(act.spanStart.y + (act.spanEnd.y - act.spanStart.y) * localT),
+    };
+    return {
+      valid: true,
+      mode: 'angle',
+      kind: 'pair',
+      P,
+      branchIdx,
+      branches,
+      revealFrac: localT,
+      conditionText: 'd(P, L₁) = d(P, L₂)',
+      ev: evaluateLocus('angle', P, cfg),
+    };
+  }
+
+  return { valid: false, mode };
+}
+
+function _easeOutCubic(t) {
+  const x = Math.max(0, Math.min(1, t));
+  return 1 - Math.pow(1 - x, 3);
+}
+
+function _normLoopU(loopFrac) {
+  if (!Number.isFinite(loopFrac)) return 0;
+  if (loopFrac === 1) return 1;
+  return ((loopFrac % 1) + 1) % 1;
+}
+
+function _sweepVal(extVal, tanVal, secVal, u) {
+  if (u <= 0.36) return extVal + (tanVal - extVal) * _easeInOutQuad(u / 0.36);
+  if (u <= 0.56) return tanVal;
+  if (u <= 0.80) return tanVal + (secVal - tanVal) * _easeInOutQuad((u - 0.56) / 0.24);
+  return secVal + (extVal - secVal) * _easeInOutQuad((u - 0.80) / 0.20);
+}
+
+/**
+ * Pure zero-DOM kinetic sampler for Station 3 (S2: lines, slope & perpendicularity).
+ */
+export function samplePerpKineticPose(phase, cfg = {}, loopFrac = 0) {
+  const u = _normLoopU(loopFrac);
+
+  if (phase === 'perp') {
+    if (cfg?.hvPair) {
+      const p1 = u <= 0.35 ? _easeInOutQuad(u / 0.35) : 1;
+      const p2 = u <= 0.35 ? 0 : u <= 0.70 ? _easeInOutQuad((u - 0.35) / 0.35) : 1;
+      const locked = u >= 0.70;
+      return {
+        valid: true,
+        phase: 'perp',
+        hvPair: true,
+        p1,
+        p2,
+        locked,
+        intersection: { x: 1, y: 2 },
+        conditionText: 'y = 2 ⊥ x = 1 (90° ✓)',
+      };
+    }
+
+    const m1 = Number.isFinite(cfg?.m1) ? cfg.m1 : 0.5;
+    const ang1 = Math.atan(m1);
+    const angPerp = ang1 >= 0 ? ang1 - Math.PI / 2 : ang1 + Math.PI / 2;
+    const angTrap = Math.atan(-m1);
+    const degenerateTrap = Math.abs(m1) < 0.05 || Math.abs(Math.abs(m1) - 1) < 0.05;
+    let ang2;
+
+    if (degenerateTrap) {
+      const aStart = angPerp + 0.65;
+      const aLow = angPerp - 0.30;
+      if (u <= 0.50) {
+        ang2 = aStart + (angPerp - aStart) * _easeInOutQuad(u / 0.50);
+      } else if (u <= 0.78) {
+        ang2 = angPerp;
+      } else if (u <= 0.90) {
+        ang2 = angPerp + (aLow - angPerp) * _easeInOutQuad((u - 0.78) / 0.12);
+      } else {
+        ang2 = aLow + (aStart - aLow) * _easeInOutQuad((u - 0.90) / 0.10);
+      }
+    } else {
+      const dir = angPerp >= angTrap ? 1 : -1;
+      const angStart = cfg?.startAtTrap ? angTrap : angTrap - dir * 0.24;
+      const angOver = angPerp + dir * 0.18;
+      if (u <= 0.16) {
+        ang2 = cfg?.startAtTrap
+          ? angTrap
+          : angStart + (angTrap - angStart) * _easeInOutQuad(u / 0.16);
+      } else if (u <= 0.32) {
+        ang2 = angTrap;
+      } else if (u <= 0.58) {
+        ang2 = angTrap + (angPerp - angTrap) * _easeInOutQuad((u - 0.32) / 0.26);
+      } else if (u <= 0.84) {
+        ang2 = angPerp;
+      } else if (u <= 0.92) {
+        ang2 = angPerp + (angOver - angPerp) * _easeInOutQuad((u - 0.84) / 0.08);
+      } else {
+        ang2 = angOver + (angStart - angOver) * _easeInOutQuad((u - 0.92) / 0.08);
+      }
+    }
+
+    const isVert2 = Math.abs(Math.cos(ang2)) < 1e-4;
+    const m2 = isVert2 ? null : cleanZero(Math.tan(ang2));
+    const L1 = lineGeneralFromSlopeIntercept(m1, 1);
+    const L2 = isVert2 ? verticalLine(0) : lineGeneralFromSlopeIntercept(m2, 1);
+    const u1 = { x: Math.cos(ang1), y: Math.sin(ang1) };
+    const u2 = { x: Math.cos(ang2), y: Math.sin(ang2) };
+    const angleDeg = Math.acos(Math.min(1, Math.abs(u1.x * u2.x + u1.y * u2.y))) * (180 / Math.PI);
+    const prod = m2 === null ? null : cleanZero(m1 * m2);
+    const isPerp = Math.abs(angleDeg - 90) < 0.35 || (prod !== null && Math.abs(prod + 1) < 0.015);
+    const atTrap = !degenerateTrap && !isPerp && m2 !== null && Math.abs(m2 + m1) < 0.05;
+
+    let conditionText;
+    if (isPerp) {
+      conditionText = m2 === null ? 'm₁ = 0 ⊥ vertical (90° ✓)' : 'm₁ × m₂ = −1 (90° ✓)';
+    } else if (atTrap) {
+      conditionText = `m₂ = −m₁ ⇒ m₁m₂ = ${fmtNum(prod)} ≠ −1 (${fmtNum(angleDeg, { dp: 1 })}°)`;
+    } else {
+      conditionText = `m₁ × m₂ = ${m2 === null ? '∞' : fmtNum(prod)} (${fmtNum(angleDeg, { dp: 1 })}°)`;
+    }
+
+    return {
+      valid: true,
+      phase: 'perp',
+      hvPair: false,
+      m1,
+      m2,
+      c2: 1,
+      ang1,
+      ang2,
+      angPerp,
+      angleDeg,
+      prod,
+      isPerp,
+      atTrap,
+      intersection: { x: 0, y: 1 },
+      L1,
+      L2,
+      conditionText,
+    };
+  }
+
+  if (phase === 'twopoint') {
+    const P1 = cfg?.P1 ?? { x: 0, y: 1 };
+    const P2 = cfg?.P2 ?? { x: 4, y: 3 };
+    const L = lineGeneralFromPoints(P1, P2);
+    if (!L.valid) return { valid: false, phase: 'twopoint' };
+    const lineReveal = u <= 0.58 ? _easeInOutQuad(u / 0.58) : 1;
+    const P = {
+      x: cleanZero(P1.x + (P2.x - P1.x) * lineReveal),
+      y: cleanZero(P1.y + (P2.y - P1.y) * lineReveal),
+    };
+    const perpReveal = u <= 0.58 ? 0 : _easeOutCubic(Math.min(1, (u - 0.58) / 0.30));
+    const perpLocked = perpReveal >= 0.35;
+    return {
+      valid: true,
+      phase: 'twopoint',
+      P1,
+      P2,
+      P,
+      lineReveal,
+      perpReveal,
+      perpLocked,
+      L,
+      conditionText: L.isVertical ? `x = ${fmtNum(L.xIntercept)}` : formatSlopeIntercept(L.slope, L.yIntercept),
+    };
+  }
+
+  if (phase === 'mc') {
+    const m = Number.isFinite(cfg?.m) ? cfg.m : 40;
+    const c = Number.isFinite(cfg?.c) ? cfg.c : 500;
+    const tPos = _easeInOutQuad(u);
+    const x = cleanZero(tPos * 20);
+    const y = cleanZero(m * x + c);
+    const triReveal = Math.max(0, Math.min(1, (x - 4) / 6));
+    return {
+      valid: true,
+      phase: 'mc',
+      P: { x, y },
+      revealFrac: tPos,
+      triReveal,
+      conditionText: formatSlopeIntercept(m, c),
+    };
+  }
+
+  return { valid: false, phase };
+}
+
+/**
+ * Pure zero-DOM kinetic sampler for Station 8 (S7: circles, tangents & chord bisector).
+ */
+export function sampleCircleKineticPose(phase, cfg = {}, loopFrac = 0) {
+  const u = _normLoopU(loopFrac);
+
+  if (phase === 'cross') {
+    if (cfg?.crossKind === 'tangent2024') {
+      const G = { h: 3, k: -5, r: Math.sqrt(65) };
+      const u0x = Number.isFinite(cfg?.extUx) ? cfg.extUx : 10;
+      const u0y = Number.isFinite(cfg?.extUy) ? cfg.extUy : 4;
+      let dx0 = u0x - G.h;
+      let dy0 = u0y - G.k;
+      let d0Raw = Math.hypot(dx0, dy0);
+      const validBase = d0Raw > G.r + 0.8;
+      if (!validBase) {
+        dx0 = 7;
+        dy0 = 9;
+        d0Raw = Math.hypot(dx0, dy0);
+      }
+      const theta0 = Math.atan2(dy0, dx0);
+      const d0 = validBase ? Math.min(14.0, d0Raw) : Math.max(G.r + 2.2, Math.min(14.0, d0Raw));
+      const theta = theta0 + 0.46 * Math.sin(u * Math.PI * 2);
+      const d = Math.max(
+        G.r + 1.85,
+        Math.min(13.6, d0 - 1.15 * (1 - Math.cos(u * Math.PI * 2)) + 1.25 * Math.sin(u * Math.PI * 2))
+      );
+      const U = (validBase && u === 0)
+        ? { x: cleanZero(u0x), y: cleanZero(u0y) }
+        : { x: cleanZero(G.h + d * Math.cos(theta)), y: cleanZero(G.k + d * Math.sin(theta)) };
+      const tan = solveExternalTangents(G, U);
+      return {
+        valid: Boolean(tan.valid),
+        phase: 'cross',
+        crossKind: 'tangent2024',
+        G,
+        U,
+        tan,
+        conditionText: '∠GVU = ∠GWU = 90° · Concyclic UVWG',
+      };
+    }
+
+    // chord2017
+    const G = { x: 3, y: 2 };
+    const r = 10;
+    const baseA = Number.isFinite(cfg?.chordAngA) ? cfg.chordAngA : 0.45;
+    const baseB = Number.isFinite(cfg?.chordAngB) ? cfg.chordAngB : 2.35;
+    const angA = baseA + 0.58 * Math.sin(u * Math.PI * 2) + 0.18 * (1 - Math.cos(u * Math.PI * 2));
+    let angB = baseB + 0.42 * Math.sin(u * Math.PI * 2) - 0.18 * (1 - Math.cos(u * Math.PI * 2));
+    const dAng = Math.atan2(Math.sin(angB - angA), Math.cos(angB - angA));
+    if (Math.abs(dAng) < 0.45) {
+      angB = angA + (dAng >= 0 ? 0.45 : -0.45);
+    } else if (Math.abs(Math.abs(dAng) - Math.PI) < 0.32) {
+      angB = angA + (dAng >= 0 ? Math.PI - 0.32 : -(Math.PI - 0.32));
+    }
+    const A = { x: cleanZero(G.x + r * Math.cos(angA)), y: cleanZero(G.y + r * Math.sin(angA)) };
+    const B = { x: cleanZero(G.x + r * Math.cos(angB)), y: cleanZero(G.y + r * Math.sin(angB)) };
+    const mid = { x: cleanZero((A.x + B.x) / 2), y: cleanZero((A.y + B.y) / 2) };
+    const ev = evaluateLocus('bisector', G, { A, B });
+    const chordLen = Math.hypot(B.x - A.x, B.y - A.y);
+    const distToCentre = Math.hypot(G.x - mid.x, G.y - mid.y);
+    const bisectorPassesG = Boolean(
+      ev.valid && ev.line &&
+      Math.abs(ev.line.A * G.x + ev.line.B * G.y + ev.line.C) / Math.hypot(ev.line.A, ev.line.B) < 1e-6
+    );
+    return {
+      valid: Boolean(ev.valid),
+      phase: 'cross',
+      crossKind: 'chord2017',
+      G,
+      r,
+      angA,
+      angB,
+      A,
+      B,
+      mid,
+      ev,
+      chordLen,
+      distToCentre,
+      bisectorPassesG,
+      conditionText: '⊥ Bisector of AB → G(3, 2) ✓',
+    };
+  }
+
+  if (phase === 'line') {
+    const circle = { h: 0, k: 0, r: 5 };
+    const lineKind = cfg?.lineKind === 'vertical' ? 'vertical' : 'slope';
+    if (lineKind === 'vertical') {
+      const sgn = (cfg?.xVert ?? 5) < 0 ? -1 : 1;
+      const xVert = cleanZero(_sweepVal(sgn * 6.8, sgn * 5, sgn * 1.6, u));
+      const L = verticalLine(xVert);
+      const res = intersectCircleGeneralLine(circle, L);
+      const atTangent = res.relation === 'tangent';
+      const conditionText = atTangent
+        ? `x = ${fmtNum(xVert)} · d = r = 5 (Δ = 0) ✓`
+        : res.relation === 'secant'
+          ? `x = ${fmtNum(xVert)} · d = ${fmtNum(res.d)} < 5 (Δ > 0)`
+          : `x = ${fmtNum(xVert)} · d = ${fmtNum(res.d)} > 5 (Δ < 0)`;
+      return {
+        valid: true,
+        phase: 'line',
+        lineKind: 'vertical',
+        xVert,
+        lineM: cfg?.lineM ?? 1,
+        lineB: cfg?.lineB ?? 3,
+        L,
+        res,
+        atTangent,
+        conditionText,
+      };
+    }
+
+    const m = Number.isFinite(cfg?.lineM) ? cfg.lineM : 1;
+    const bTan = 5 * Math.hypot(1, m);
+    const sgn = (cfg?.lineB ?? 3) < 0 ? -1 : 1;
+    const lineB = cleanZero(_sweepVal(sgn * (bTan + 2.3), sgn * bTan, sgn * (bTan * 0.22), u));
+    const L = lineGeneralFromSlopeIntercept(m, lineB);
+    const res = intersectCircleGeneralLine(circle, L);
+    const atTangent = res.relation === 'tangent';
+    const conditionText = atTangent
+      ? `d = r = 5 · Δ = 0 (Tangent ✓)`
+      : res.relation === 'secant'
+        ? `d = ${fmtNum(res.d)} < 5 · Δ > 0 (2 pts)`
+        : `d = ${fmtNum(res.d)} > 5 · Δ < 0 (0 pts)`;
+    return {
+      valid: true,
+      phase: 'line',
+      lineKind: 'slope',
+      lineM: m,
+      lineB,
+      xVert: cfg?.xVert ?? 5,
+      L,
+      res,
+      atTangent,
+      conditionText,
+    };
+  }
+
+  if (phase === 'general') {
+    const ci = analyzeGeneralCircle(cfg?.D, cfg?.E, cfg?.F, cfg?.leadCoeff);
+    if (ci.status === 'real_circle') {
+      const startAngle = 0;
+      const sweepAngle = u * Math.PI * 2;
+      const theta = sweepAngle;
+      const P = {
+        x: cleanZero(ci.h + ci.r * Math.cos(theta)),
+        y: cleanZero(ci.k + ci.r * Math.sin(theta)),
+      };
+      const hx = ci.h >= 0 ? `− ${fmtNum(ci.h)}` : `+ ${fmtNum(Math.abs(ci.h))}`;
+      const ky = ci.k >= 0 ? `− ${fmtNum(ci.k)}` : `+ ${fmtNum(Math.abs(ci.k))}`;
+      return {
+        valid: true,
+        phase: 'general',
+        status: 'real_circle',
+        ci,
+        P,
+        startAngle,
+        sweepAngle,
+        theta,
+        conditionText: `(x ${hx})² + (y ${ky})² = ${fmtNum(ci.rSquared)}`,
+      };
+    }
+    return {
+      valid: true,
+      phase: 'general',
+      status: ci.status,
+      ci,
+      pulse: 0.5 + 0.5 * Math.sin(u * Math.PI * 2),
+      conditionText: ci.status === 'point_circle'
+        ? 'r² = 0 (Point Circle)'
+        : ci.status === 'no_real_locus'
+          ? 'r² < 0 (No Real Locus)'
+          : 'k = 0 (Not a Circle)',
+    };
+  }
+
+  return { valid: false, phase };
+}
+
+/**
+ * Pure zero-DOM kinetic sampler for Station 9 (S8: triangle four centres & constructions).
+ */
+export function sampleCentresKineticPose(cfg = {}, loopFrac = 0) {
+  const u = _normLoopU(loopFrac);
+  const A = { x: Number.isFinite(cfg?.ax) ? cfg.ax : 0, y: Number.isFinite(cfg?.ay) ? cfg.ay : 0 };
+  const B = { x: Number.isFinite(cfg?.bx) ? cfg.bx : 6, y: Number.isFinite(cfg?.by) ? cfg.by : 0 };
+  const C0 = { x: Number.isFinite(cfg?.cx) ? cfg.cx : 0, y: Number.isFinite(cfg?.cy) ? cfg.cy : 8 };
+  const t0 = analyzeTriangleCentres(A, B, C0);
+  if (!t0.valid) return { valid: false, phase: cfg?.phase || 'free' };
+
+  if (cfg?.phase === 'construct') {
+    const step = cfg.stepLocked
+      ? Math.max(1, Math.min(7, Math.round(cfg.constrStep || 1)))
+      : (1 + Math.min(6, Math.floor(u * 7)));
+    const subRaw = u >= 1 ? 1 : ((u * 7) - Math.floor(u * 7));
+    const stepProgress = (cfg.stepLocked || cfg.paused) ? 1 : _easeOutCubic(Math.min(1, subRaw / 0.72));
+    return {
+      valid: true,
+      phase: 'construct',
+      mode: 'construct',
+      A,
+      B,
+      C: C0,
+      t: t0,
+      step,
+      stepProgress,
+      conditionText: `Step ${step}/7`,
+    };
+  }
+
+  if (t0.isEquilateral) {
+    const startAngle = -Math.PI / 2;
+    const sweepAngle = u * Math.PI * 2;
+    const theta = startAngle + sweepAngle;
+    const P = {
+      x: cleanZero(t0.O.x + t0.R * Math.cos(theta)),
+      y: cleanZero(t0.O.y + t0.R * Math.sin(theta)),
+    };
+    return {
+      valid: true,
+      phase: cfg?.phase || 'free',
+      mode: 'equilateral',
+      A,
+      B,
+      C: C0,
+      t: t0,
+      startAngle,
+      sweepAngle,
+      P,
+      conditionText: 'O = I = G = H',
+    };
+  }
+
+  if (cfg?.show2019Bisector) {
+    const bisectorReveal = _easeOutCubic(Math.min(1, u / 0.34));
+    const radiusReveal = u <= 0.34 ? 0 : _easeOutCubic(Math.min(1, (u - 0.34) / 0.22));
+    const incircleSweep = u <= 0.54 ? 0 : _easeInOutQuad(Math.min(1, (u - 0.54) / 0.42)) * Math.PI * 2;
+    return {
+      valid: true,
+      phase: cfg?.phase || 'free',
+      mode: 'dse2019',
+      A,
+      B,
+      C: C0,
+      t: t0,
+      bisectorReveal,
+      radiusReveal,
+      incircleSweep,
+      conditionText: 'pr = 2a · 8x − y − 60 = 0',
+    };
+  }
+
+  const abLen = Math.hypot(B.x - A.x, B.y - A.y);
+  if (abLen < 1e-6) return { valid: false, phase: cfg?.phase || 'free' };
+  const uAB = { x: (B.x - A.x) / abLen, y: (B.y - A.y) / abLen };
+  let nAB = { x: -uAB.y, y: uAB.x };
+  if ((C0.x - A.x) * nAB.x + (C0.y - A.y) * nAB.y < 0) {
+    nAB = { x: -nAB.x, y: -nAB.y };
+  }
+  const s0 = (C0.x - A.x) * uAB.x + (C0.y - A.y) * uAB.y;
+  const h0 = Math.max(3.5, Math.min(8.5, (C0.x - A.x) * nAB.x + (C0.y - A.y) * nAB.y));
+  const sAcute = Math.max(2.6, Math.min(abLen * 0.55, 3.2));
+  const sRight = 0;
+  const sObtuse = Math.min(-2.1, Math.max(-2.6, s0 < -0.5 ? s0 : -2.2));
+
+  let s;
+  if (t0.triangleType === 'obtuse') {
+    if (u <= 0.14) s = s0;
+    else if (u <= 0.34) s = s0 + (sRight - s0) * _easeInOutQuad((u - 0.14) / 0.20);
+    else if (u <= 0.44) s = sRight;
+    else if (u <= 0.62) s = sRight + (sAcute - sRight) * _easeInOutQuad((u - 0.44) / 0.18);
+    else if (u <= 0.72) s = sAcute;
+    else if (u <= 0.90) s = sAcute + (sRight - sAcute) * _easeInOutQuad((u - 0.72) / 0.18);
+    else s = sRight + (s0 - sRight) * _easeInOutQuad((u - 0.90) / 0.10);
+  } else if (t0.triangleType === 'right') {
+    if (u <= 0.14) s = sRight;
+    else if (u <= 0.34) s = sRight + (sAcute - sRight) * _easeInOutQuad((u - 0.14) / 0.20);
+    else if (u <= 0.54) s = sAcute + (sRight - sAcute) * _easeInOutQuad((u - 0.34) / 0.20);
+    else if (u <= 0.62) s = sRight;
+    else if (u <= 0.78) s = sRight + (sObtuse - sRight) * _easeInOutQuad((u - 0.62) / 0.16);
+    else if (u <= 0.88) s = sObtuse;
+    else s = sObtuse + (sRight - sObtuse) * _easeInOutQuad((u - 0.88) / 0.12);
+  } else {
+    if (u <= 0.12) s = s0;
+    else if (u <= 0.32) s = s0 + (sRight - s0) * _easeInOutQuad((u - 0.12) / 0.20);
+    else if (u <= 0.42) s = sRight;
+    else if (u <= 0.62) s = sRight + (sObtuse - sRight) * _easeInOutQuad((u - 0.42) / 0.20);
+    else if (u <= 0.76) s = sObtuse;
+    else s = sObtuse + (s0 - sObtuse) * _easeInOutQuad((u - 0.76) / 0.24);
+  }
+
+  const C = {
+    x: cleanZero(A.x + s * uAB.x + h0 * nAB.x),
+    y: cleanZero(A.y + s * uAB.y + h0 * nAB.y),
+  };
+  const t = analyzeTriangleCentres(A, B, C);
+  const atRight = Boolean(t.valid && (t.triangleType === 'right' || Math.abs(t.angles.maxAngleDeg - 90) < 0.8));
+  return {
+    valid: Boolean(t.valid),
+    phase: cfg?.phase || 'free',
+    mode: 'swing',
+    A,
+    B,
+    C,
+    t,
+    s,
+    atRight,
+    isObtuse: t.valid && t.triangleType === 'obtuse',
+    isAcute: t.valid && t.triangleType === 'acute',
+    sweepRange: {
+      start: { x: cleanZero(A.x + sObtuse * uAB.x + h0 * nAB.x), y: cleanZero(A.y + sObtuse * uAB.y + h0 * nAB.y) },
+      end: { x: cleanZero(A.x + sAcute * uAB.x + h0 * nAB.x), y: cleanZero(A.y + sAcute * uAB.y + h0 * nAB.y) },
+    },
+    conditionText: atRight
+      ? 'Right △ (90°)'
+      : t.valid && t.triangleType === 'obtuse'
+        ? 'Obtuse △: O & H Outside'
+        : 'Acute △: All Inside',
+  };
+}
+
+const _PLAIN_SUP_MAP = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+  '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  '+': '⁺', '-': '⁻', '−': '⁻', '(': '⁽', ')': '⁾',
+  'n': 'ⁿ', 'x': 'ˣ',
+};
+const _PLAIN_SUB_MAP = {
+  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
+  '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+  '+': '₊', '-': '₋', '−': '₋',
+};
+
+/**
+ * Parse explicit `^{...}` and `_{...}` markup into styled runs for true raised superscripts
+ * and lowered subscripts on both Canvas and HTML DOM.
+ */
+export function parseMathRuns(input) {
+  const s = typeof input === 'string' ? input : (input == null ? '' : String(input));
+  if (!s) return [];
+  if (!s.includes('^{') && !s.includes('_{')) return [{ text: s, script: null }];
+  const out = [];
+  const re = /([\^_])\{([^}]+)\}/g;
+  let last = 0;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    if (m.index > last) out.push({ text: s.slice(last, m.index), script: null });
+    out.push({ text: m[2], script: m[1] === '^' ? 'sup' : 'sub' });
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) out.push({ text: s.slice(last), script: null });
+  return out;
+}
+
+function _readBalancedBraces(str, openIdx) {
+  if (str[openIdx] !== '{') return null;
+  let depth = 0;
+  for (let i = openIdx; i < str.length; i++) {
+    if (str[i] === '{') depth++;
+    else if (str[i] === '}') {
+      depth--;
+      if (depth === 0) return { content: str.slice(openIdx + 1, i), endIdx: i };
+    }
+  }
+  return null;
+}
+
+/**
+ * Parse rich zero-DOM mathematical markup (`\frac{num}{den}`, `\sqrt{body}`,
+ * `^{sup}`, `_{sub}`) into a recursive AST for HTML vertical-fraction proof sheets.
+ */
+export function parseRichMathRuns(input) {
+  const s = typeof input === 'string' ? input : (input == null ? '' : String(input));
+  if (!s) return [];
+  const out = [];
+  let buf = '';
+  const flush = () => {
+    if (buf) {
+      out.push({ type: 'text', text: buf });
+      buf = '';
+    }
+  };
+  let i = 0;
+  while (i < s.length) {
+    if (s.startsWith('\\frac{', i)) {
+      const numGrp = _readBalancedBraces(s, i + 5);
+      if (numGrp && s[numGrp.endIdx + 1] === '{') {
+        const denGrp = _readBalancedBraces(s, numGrp.endIdx + 1);
+        if (denGrp) {
+          flush();
+          out.push({
+            type: 'frac',
+            num: parseRichMathRuns(numGrp.content),
+            den: parseRichMathRuns(denGrp.content),
+          });
+          i = denGrp.endIdx + 1;
+          continue;
+        }
+      }
+    }
+    if (s.startsWith('\\sqrt{', i)) {
+      const bodyGrp = _readBalancedBraces(s, i + 5);
+      if (bodyGrp) {
+        flush();
+        out.push({
+          type: 'sqrt',
+          body: parseRichMathRuns(bodyGrp.content),
+        });
+        i = bodyGrp.endIdx + 1;
+        continue;
+      }
+    }
+    if ((s[i] === '^' || s[i] === '_') && s[i + 1] === '{') {
+      const scrGrp = _readBalancedBraces(s, i + 1);
+      if (scrGrp) {
+        flush();
+        out.push({
+          type: s[i] === '^' ? 'sup' : 'sub',
+          text: scrGrp.content,
+        });
+        i = scrGrp.endIdx + 1;
+        continue;
+      }
+    }
+    buf += s[i];
+    i++;
+  }
+  flush();
+  return out;
+}
+
+function _flattenRichRunsToPlain(runs) {
+  return runs.map((node) => {
+    if (node.type === 'text') return node.text;
+    if (node.type === 'frac') {
+      const n = _flattenRichRunsToPlain(node.num);
+      const d = _flattenRichRunsToPlain(node.den);
+      const nWrap = /[+\-−\s]/.test(n) ? `(${n})` : n;
+      const dWrap = /[+\-−\s]/.test(d) ? `(${d})` : d;
+      return `${nWrap}/${dWrap}`;
+    }
+    if (node.type === 'sqrt') {
+      const b = _flattenRichRunsToPlain(node.body);
+      return `√(${b})`;
+    }
+    if (node.type === 'sup') {
+      const chars = Array.from(node.text);
+      return chars.every((ch) => _PLAIN_SUP_MAP[ch]) ? chars.map((ch) => _PLAIN_SUP_MAP[ch]).join('') : `^(${node.text})`;
+    }
+    if (node.type === 'sub') {
+      const chars = Array.from(node.text);
+      return chars.every((ch) => _PLAIN_SUB_MAP[ch]) ? chars.map((ch) => _PLAIN_SUB_MAP[ch]).join('') : `_${node.text}`;
+    }
+    return '';
+  }).join('');
+}
+
+/**
+ * Flatten `\frac{a}{b}` / `\sqrt{a}` / `^{...}` / `_{...}` markup into readable plain text
+ * (for aria-label / screen readers).
+ */
+export function toPlainMathText(input) {
+  const s = typeof input === 'string' ? input : (input == null ? '' : String(input));
+  if (!s) return '';
+  if (s.includes('\\frac{') || s.includes('\\sqrt{')) {
+    return _flattenRichRunsToPlain(parseRichMathRuns(s));
+  }
+  const runs = parseMathRuns(s);
+  if (!runs.length) return '';
+  return runs.map((r) => {
+    if (r.script === 'sup') {
+      const chars = Array.from(r.text);
+      return chars.every((ch) => _PLAIN_SUP_MAP[ch]) ? chars.map((ch) => _PLAIN_SUP_MAP[ch]).join('') : `^(${r.text})`;
+    }
+    if (r.script === 'sub') {
+      const chars = Array.from(r.text);
+      return chars.every((ch) => _PLAIN_SUB_MAP[ch]) ? chars.map((ch) => _PLAIN_SUB_MAP[ch]).join('') : `_${r.text}`;
+    }
+    return r.text;
+  }).join('');
+}
+
+/**
+ * Format a power-law term `k · x^{n}` or `kx^{n}` using explicit raised superscript markup.
+ */
+export function formatPowerTerm(k, n, opts = {}) {
+  const sep = opts.dot ? ' · ' : '';
+  return `${fmtNum(k)}${sep}x^{${fmtNum(n)}}`;
+}
+
+/**
+ * Format a logarithm base label `log_{base}` using explicit subscript markup.
+ */
+export function formatLogBase(base) {
+  return `log_{${base}}`;
+}
+
+/**
+ * SSOT curve sampler for S5 log-linearization across all 4 axis modes
+ * (`linear`, `semilog`, `semilog_x`, `loglog`) and both `power` and `exp` models.
+ */
+export function sampleLogCurvePoint(datasetKind = 'power', base = 10, sx = 'lin', sy = 'lin', params = {}, u = 0) {
+  const kind = datasetKind === 'exp' ? 'exp' : 'power';
+  const lx = sx === 'log';
+  const ly = sy === 'log';
+  if (!Number.isFinite(u) || !Number.isFinite(base) || base <= 0 || Math.abs(base - 1) <= EPS) {
+    return { valid: false };
+  }
+  const k = kind === 'exp'
+    ? (Number.isFinite(params?.k) && params.k > 0 ? params.k : 3)
+    : (Number.isFinite(params?.k) && params.k > 0 ? params.k : 2);
+  const n = Number.isFinite(params?.n) && params.n > 0 ? params.n : 2;
+  const aBase = Number.isFinite(params?.aBase) && params.aBase > 0 && Math.abs(params.aBase - 1) > EPS ? params.aBase : 2;
+
+  const x = lx ? Math.pow(base, u) : u;
+  if (!Number.isFinite(x)) return { valid: false };
+  if (kind === 'power' && x <= 0) return { valid: false };
+  if (kind === 'exp' && x > 25) return { valid: false };
+
+  const y = kind === 'exp' ? k * Math.pow(aBase, x) : k * Math.pow(x, n);
+  if (!Number.isFinite(y) || (ly && y <= 0)) return { valid: false };
+
+  const v = ly ? Math.log(y) / Math.log(base) : y;
+  if (!Number.isFinite(v)) return { valid: false };
+
+  return { valid: true, x, y, u, v };
 }

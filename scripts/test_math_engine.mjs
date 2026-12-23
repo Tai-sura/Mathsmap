@@ -32,7 +32,17 @@ import {
   seqOrderTransforms,
   validateLogPoint,
   analyzeLogDataset,
+  sampleLogCurvePoint,
+  parseMathRuns,
+  parseRichMathRuns,
+  toPlainMathText,
+  formatPowerTerm,
+  formatLogBase,
   evaluateLocus,
+  sampleLocusKineticPose,
+  samplePerpKineticPose,
+  sampleCircleKineticPose,
+  sampleCentresKineticPose,
   analyzeGeneralCircle,
   intersectCircleGeneralLine,
   solveCircleLineTangent,
@@ -43,8 +53,8 @@ import {
   reduceLinearCoeffs,
 } from '../src/mathEngine.js';
 
-import { GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, ROUTES, UI_TEXT } from '../src/mathmapBridge.js';
-import { LONG_QUESTIONS, QUESTION_FIGURE_IDS, STATION_NOTES, renderQuestionFigure } from '../src/stationNotes.js';
+import { DSE_LOCUS_CARDS, GLOSSARY, LOCUS_QUICK_REF, PAST_PAPER_SLOTS, QUIZ_BANK, ROUTES, UI_TEXT } from '../src/mathmapBridge.js';
+import { LONG_QUESTIONS, QUESTION_FIGURE_IDS, STATION_NOTES, TEACHER_HANDBOOK, getTeacherCue, renderQuestionFigure } from '../src/stationNotes.js';
 import {
   STORAGE_KEY,
   STORAGE_SCHEMA_VERSION,
@@ -54,6 +64,7 @@ import {
   parseDeepLink,
   saveProgress,
 } from '../src/stateManager.js';
+import { TOUR_TIMELINES, getTourCueAtTime, getTourTimeline } from '../src/tourTimeline.js';
 import {
   solveTwoBoneArm,
   gestureEnvelope,
@@ -65,9 +76,26 @@ import {
   computeBubblePlacement,
   TutorController,
 } from '../src/tutorEngine.js';
-import { resolveLabSubtitle, resolveTutorCue } from '../src/tutorCues.js';
+import {
+  resolveLabSubtitle,
+  resolveTutorCue,
+  SLIDER_NARRATION_KEYS,
+  resolveSliderNarration,
+  resolveTimelineNarration,
+} from '../src/tutorCues.js';
 import { SCENES } from '../src/scenes.js';
-import { Plot } from '../src/plotEngine.js';
+import {
+  Plot,
+  drawConditionPill,
+  VIEW_MIN_ZOOM,
+  VIEW_MAX_ZOOM,
+  normalizeView,
+  computeBaseViewport,
+  applyViewportTransform,
+  zoomViewAtPoint,
+  computeFitView,
+  isContentClipped,
+} from '../src/plotEngine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_PATH = path.resolve(__dirname, '../src/mathEngine.js');
@@ -1326,13 +1354,13 @@ defineTest('MAT-049', 'All 10 SCENES satisfy V2.6 dockTitle, level, modes, prese
   SCENES.forEach((sc, idx) => {
     assert.ok(['F', 'NF', 'ALL'].includes(sc.level), `${sc.id} level must be F, NF, or ALL`);
     assert.ok(sc.dockTitle?.zh && sc.dockTitle?.en, `${sc.id} missing bilingual dockTitle`);
-    assert.ok(Array.isArray(sc.modes) && sc.modes.length >= 2 && sc.modes.length <= 6, `${sc.id} must define 2..6 modes`);
+    assert.ok(Array.isArray(sc.modes) && sc.modes.length >= 2 && sc.modes.length <= 7, `${sc.id} must define 2..7 modes`);
     sc.modes.forEach((m) => {
       assert.ok(m.id && m.label?.zh && m.label?.en, `${sc.id} mode ${m.id} missing label`);
       assert.equal(typeof m.isActive, 'function', `${sc.id} mode ${m.id} missing isActive`);
       assert.equal(typeof m.apply, 'function', `${sc.id} mode ${m.id} missing apply`);
     });
-    assert.ok(Array.isArray(sc.presets) && sc.presets.length >= 3 && sc.presets.length <= 7, `${sc.id} presets count out of 3..7`);
+    assert.ok(Array.isArray(sc.presets) && sc.presets.length >= 3 && sc.presets.length <= 9, `${sc.id} presets count out of 3..9`);
     const pIds = new Set(sc.presets.map((p) => p.id));
     assert.equal(pIds.size, sc.presets.length, `${sc.id} duplicate preset IDs`);
     sc.presets.forEach((p) => {
@@ -1966,10 +1994,10 @@ defineTest('MAT-073', 'cleanZero export, static M.* import audit, exhaustive 10-
 defineTest('MAT-074', 'formatGeneralCircle k=0 degenerate linear & negative leading coeffs', () => {
   const k0 = formatGeneralCircle(0, -4, -6, -4);
   assert.ok(!k0.includes('x²') && !k0.includes('y²'), `k=0 must not emit x²/y²: ${k0}`);
-  assert.ok(k0.includes('4x') && k0.includes('6y') && k0.includes('4 = 0'), `Unexpected k=0 linear eq: ${k0}`);
+  assert.equal(k0, '2x + 3y + 2 = 0', `Unexpected reduced k=0 linear eq: ${k0}`);
 
   const k0Const = formatGeneralCircle(0, 0, 0, 5);
-  assert.equal(k0Const, '5 = 0');
+  assert.equal(k0Const, '無軌跡（0 ≠ 5）');
   const k0Zero = formatGeneralCircle(0, 0, 0, 0);
   assert.equal(k0Zero, '0 = 0');
 
@@ -2011,9 +2039,10 @@ defineTest('MAT-075', 'reduceLinearCoeffs, reduced locus equations & coincident 
   assert.equal(angCoin.reason, 'coincident_reference_lines');
 });
 
-// MAT-076: Storage schema v3 lang persistence & v2 backward compatibility
-defineTest('MAT-076', 'stateManager storage v3 lang persistence & v2 backward compatibility', () => {
-  assert.equal(STORAGE_SCHEMA_VERSION, 3);
+// MAT-076: Storage schema v4 lang persistence & v2/v3 legacy key backward compatibility
+defineTest('MAT-076', 'stateManager storage v4 lang persistence & legacy key compatibility', () => {
+  assert.equal(STORAGE_KEY, 'uniplus_mathsmap_v4_progress');
+  assert.equal(STORAGE_SCHEMA_VERSION, 4);
   const store = new Map();
   const prevDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', {
@@ -2028,10 +2057,10 @@ defineTest('MAT-076', 'stateManager storage v3 lang persistence & v2 backward co
     clearProgress();
     assert.equal(loadProgress(['s0'], 24), null);
 
-    // Save v3 with lang: 'en'
+    // Save v4 with lang: 'en'
     assert.equal(saveProgress({ s0: 'visited' }, [1, null], { lang: 'en' }), true);
     const loaded1 = loadProgress(['s0'], 2);
-    assert.equal(loaded1.version, 3);
+    assert.equal(loaded1.version, 4);
     assert.equal(loaded1.lang, 'en');
     assert.equal(loaded1.mastery.s0, 'visited');
     assert.equal(loaded1.quizAnswers[0], 1);
@@ -2039,13 +2068,14 @@ defineTest('MAT-076', 'stateManager storage v3 lang persistence & v2 backward co
     // Subsequent save omitting opts.lang preserves saved lang: 'en'
     assert.equal(saveProgress({ s0: 'mastered' }, [1, 2]), true);
     const loaded2 = loadProgress(['s0'], 2);
-    assert.equal(loaded2.version, 3);
+    assert.equal(loaded2.version, 4);
     assert.equal(loaded2.lang, 'en');
     assert.equal(loaded2.mastery.s0, 'mastered');
     assert.equal(loaded2.quizAnswers[1], 2);
 
-    // Backward-compat read of legacy v2 JSON without version/lang
-    store.set(STORAGE_KEY, JSON.stringify({ mastery: { s0: 'explored' }, quizAnswers: [3] }));
+    // Backward-compat read of legacy v2 key without version/lang
+    store.delete(STORAGE_KEY);
+    store.set('uniplus_point_journey_v2_progress', JSON.stringify({ mastery: { s0: 'explored' }, quizAnswers: [3] }));
     const loadedLegacy = loadProgress(['s0'], 2);
     assert.equal(loadedLegacy.version, 2);
     assert.equal(loadedLegacy.lang, null);
@@ -2056,6 +2086,662 @@ defineTest('MAT-076', 'stateManager storage v3 lang persistence & v2 backward co
     if (prevDesc) Object.defineProperty(globalThis, 'localStorage', prevDesc);
     else delete globalThis.localStorage;
   }
+});
+
+// MAT-077: Apollonius circle PA = k·PB exact fractions & smooth collapse at k = 1
+defineTest('MAT-077', 'evaluateLocus apollonius PA = k·PB exact centre/r² & k=1 bisector collapse', () => {
+  const A = { x: 2, y: 0 };
+  const B = { x: 1, y: 5 };
+  const apo = evaluateLocus('apollonius', { x: 2, y: 0 }, { A, B, k: 2 });
+  assert.equal(apo.valid, true);
+  assert.equal(apo.shape, 'circle');
+  assert.equal(apo.isPerpBisector, false);
+  approx(apo.center.x, 2 / 3, 1e-12);
+  approx(apo.center.y, 20 / 3, 1e-12);
+  approx(apo.r2, 104 / 9, 1e-12);
+  assert.ok(apo.stdFracEq.includes('2/3') && apo.stdFracEq.includes('20/3') && apo.stdFracEq.includes('104/9'), `Unexpected stdFracEq: ${apo.stdFracEq}`);
+
+  // Verify a point on the Apollonius circle has PA = 2·PB
+  const testPt = { x: apo.center.x + apo.r, y: apo.center.y };
+  const apoOn = evaluateLocus('apollonius', testPt, { A, B, k: 2 });
+  assert.equal(apoOn.onLocus, true);
+  approx(apoOn.PA, 2 * apoOn.PB, 1e-10);
+
+  // Smooth collapse to perpendicular bisector at k = 1
+  const bis = evaluateLocus('apollonius', { x: 4, y: 3 }, { A, B, k: 1 });
+  assert.equal(bis.valid, true);
+  assert.equal(bis.shape, 'line');
+  assert.equal(bis.isPerpBisector, true);
+  assert.equal(bis.onLocus, true);
+  assert.equal(bis.line.label, 'x − 5y + 11 = 0');
+
+  // Guard nonpositive ratio k <= 0
+  const badK = evaluateLocus('apollonius', { x: 0, y: 0 }, { A, B, k: 0 });
+  assert.equal(badK.valid, false);
+  assert.equal(badK.reason, 'nonpositive_ratio');
+});
+
+// MAT-078: V4.0 deep-link ?beat=<1-based>, ?still=1, locusRatio & showAlgProof
+defineTest('MAT-078', 'parseDeepLink supports ?beat=1-based, ?still=1, locusRatio & showAlgProof', () => {
+  const parsed = parseDeepLink('?s=6&beat=2&still=1&locusRatio=2&showAlgProof=1', '', 10);
+  assert.equal(parsed.sceneIdx, 6);
+  assert.equal(parsed.beatIdx, 1);
+  assert.equal(parsed.paused, true);
+  assert.equal(parsed.stateOverrides.locusRatio, 2);
+  assert.equal(parsed.stateOverrides.showAlgProof, true);
+
+  // Clamp out-of-range locusRatio to [0.5, 3]
+  const clamped = parseDeepLink('?s=6&mode=apollonius&locusRatio=9', '', 10);
+  assert.equal(clamped.stateOverrides.mode, 'apollonius');
+  assert.equal(clamped.stateOverrides.locusRatio, 3);
+  const clampedLow = parseDeepLink('?s=6&locusRatio=0.1', '', 10);
+  assert.equal(clampedLow.stateOverrides.locusRatio, 0.5);
+});
+
+// MAT-079: V4.0 12 Verified DSE Locus Cards (6/4/1/1) & 10-Station Teacher Handbook
+defineTest('MAT-079', 'DSE_LOCUS_CARDS (12, 6/4/1/1) & TEACHER_HANDBOOK s0–s9 bilingual integrity', () => {
+  assert.equal(DSE_LOCUS_CARDS.length, 12);
+  const famCounts = { bisector: 0, circle: 0, angle: 0, mid: 0 };
+  for (const c of DSE_LOCUS_CARDS) {
+    assert.ok(Object.prototype.hasOwnProperty.call(famCounts, c.fam), `Unknown card fam: ${c.fam}`);
+    famCounts[c.fam]++;
+    assert.ok(c.cond?.zh && c.cond?.en && c.answer?.zh && c.answer?.en);
+    assert.ok(c.steps?.zh?.length >= 1 && c.steps?.en?.length >= 1);
+    assert.ok(c.source?.zh && c.source?.en && c.teacher?.zh && c.teacher?.en);
+  }
+  assert.deepEqual(famCounts, { bisector: 6, circle: 4, angle: 1, mid: 1 });
+
+  for (let i = 0; i < 10; i++) {
+    const sid = `s${i}`;
+    const hb = TEACHER_HANDBOOK[sid];
+    assert.ok(hb, `Missing TEACHER_HANDBOOK.${sid}`);
+    assert.ok(hb.flow.length >= 3, `TEACHER_HANDBOOK.${sid}.flow < 3`);
+    assert.ok(hb.board.length > 10, `TEACHER_HANDBOOK.${sid}.board empty`);
+    assert.equal(hb.exits.length, 3, `TEACHER_HANDBOOK.${sid}.exits !== 3`);
+    assert.ok(getTeacherCue(sid, 0, {}, 'zh').length > 4);
+    assert.ok(getTeacherCue(sid, 0, {}, 'en').length > 4);
+  }
+  assert.ok(getTeacherCue('s6', 0, { activePreset: 's6-dse2015' }, 'zh').includes('A/B/C/D'));
+  assert.ok(getTeacherCue('s6', 0, { mode: 'apollonius' }, 'en').includes('Apollonius'));
+});
+
+// MAT-080: Tightened locus onLocus checks (bisector distToLine, Apollonius ratioDiff & exact presets)
+defineTest('MAT-080', 'evaluateLocus rejects off-locus points and accepts exact bisector/Apollonius/angle points', () => {
+  // User bug screenshot case: A(0,0), B(6,0), P(3.29, 6.62) must NOT be marked onLocus
+  const offBis = evaluateLocus('bisector', { x: 3.29, y: 6.62 }, { A: { x: 0, y: 0 }, B: { x: 6, y: 0 }, tol: 0.02 });
+  assert.equal(offBis.valid, true);
+  assert.equal(offBis.onLocus, false);
+  approx(offBis.distToLine, 0.29, 1e-9, 'distToLine for (3.29, 6.62) to x = 3');
+
+  const offBisDefault = evaluateLocus('bisector', { x: 3.29, y: 6.62 }, { A: { x: 0, y: 0 }, B: { x: 6, y: 0 } });
+  assert.equal(offBisDefault.onLocus, false, 'default tol must reject (3.29, 6.62)');
+
+  const onBis = evaluateLocus('bisector', { x: 3, y: 6.62 }, { A: { x: 0, y: 0 }, B: { x: 6, y: 0 }, tol: 0.02 });
+  assert.equal(onBis.valid, true);
+  assert.equal(onBis.onLocus, true);
+  approx(onBis.distToLine, 0, 1e-12, 'distToLine for exact (3, 6.62)');
+
+  // Apollonius k=2: old (3.8, 7.5) rejected, exact (4, 6) accepted
+  const A = { x: 2, y: 0 };
+  const B = { x: 1, y: 5 };
+  const offApo = evaluateLocus('apollonius', { x: 3.8, y: 7.5 }, { A, B, k: 2, tol: 0.02 });
+  assert.equal(offApo.valid, true);
+  assert.equal(offApo.onLocus, false);
+  assert.ok(offApo.ratioDiff > 0.02, 'off-locus Apollonius ratioDiff must exceed tol');
+
+  const onApo = evaluateLocus('apollonius', { x: 4, y: 6 }, { A, B, k: 2, tol: 0.02 });
+  assert.equal(onApo.valid, true);
+  assert.equal(onApo.onLocus, true);
+  approx(onApo.ratio, 2, 1e-12, 'exact Apollonius k=2 ratio');
+
+  // Apollonius k=0.5 exact (3, 5/3)
+  const onApoHalf = evaluateLocus('apollonius', { x: 3, y: 5 / 3 }, { A, B, k: 0.5, tol: 0.02 });
+  assert.equal(onApoHalf.valid, true);
+  assert.equal(onApoHalf.onLocus, true);
+  approx(onApoHalf.ratio, 0.5, 1e-12, 'exact Apollonius k=0.5 ratio');
+});
+
+// MAT-081: Widescreen 1:1 viewport math, zoom/pan aspect invariance, cursor anchor & fit/clip
+defineTest('MAT-081', 'Viewport helpers maintain widescreen sx === sy, anchor zoom invariance, fit & clip detection', () => {
+  const area = { x: 74, y: 70, w: 720, h: 320 };
+  const base = computeBaseViewport(-7, 7, -7, 7, area, true);
+  assert.ok(base.x0 <= -7 && base.x1 >= 7 && base.y0 <= -7 && base.y1 >= 7, 'requested box inside base viewport');
+  approx(area.w / (base.x1 - base.x0), area.h / (base.y1 - base.y0), 1e-9, 'widescreen base sx === sy');
+  assert.ok(base.x1 - base.x0 > base.y1 - base.y0, 'world X expands to fill wide rectangle');
+
+  for (const z of [VIEW_MIN_ZOOM, 0.5, 1, 1.8, 3.5, VIEW_MAX_ZOOM]) {
+    const tr = applyViewportTransform(base, { zoom: z, panX: 2.3, panY: -1.7 });
+    approx(area.w / (tr.x1 - tr.x0), area.h / (tr.y1 - tr.y0), 1e-9, `zoom=${z} keeps sx === sy`);
+  }
+  assert.equal(normalizeView({ zoom: 0.01 }).zoom, VIEW_MIN_ZOOM);
+  assert.equal(normalizeView({ zoom: 99 }).zoom, VIEW_MAX_ZOOM);
+
+  const stub = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
+    stroke() {}, fillText() {}, fill() {}, rect() {}, clip() {}, arcTo() {},
+    closePath() {},
+    measureText: () => ({ width: 20 }),
+  };
+  const plot0 = new Plot(stub, 1280, 450, -7, 7, -7, 7, { square: true, reserveRight: 290, view: { zoom: 1.4, panX: 1, panY: -0.5 } });
+  const qx = plot0.a.x + plot0.a.w * 0.73;
+  const qy = plot0.a.y + plot0.a.h * 0.29;
+  const wxBefore = plot0.invX(qx);
+  const wyBefore = plot0.invY(qy);
+  const nextV = zoomViewAtPoint(plot0, { zoom: 1.4, panX: 1, panY: -0.5 }, 1.6, qx, qy);
+  const plot1 = new Plot(stub, 1280, 450, -7, 7, -7, 7, { square: true, reserveRight: 290, view: nextV });
+  approx(plot1.invX(qx), wxBefore, 1e-9, 'cursor-anchor world X invariant');
+  approx(plot1.invY(qy), wyBefore, 1e-9, 'cursor-anchor world Y invariant');
+
+  // Zoomed-in circle r=5.5 clips; computeFitView restores full visibility
+  const circleBounds = { x0: -5.5, x1: 5.5, y0: -5.5, y1: 5.5 };
+  const plotZoomed = new Plot(stub, 1280, 450, -7, 7, -7, 7, { square: true, reserveRight: 290, view: { zoom: 2.2, panX: 0, panY: 0 } });
+  assert.equal(isContentClipped(plotZoomed, circleBounds), true, 'zoom=2.2 must clip r=5.5');
+  const fitV = computeFitView(plotZoomed, circleBounds, 0.14);
+  const plotFit = new Plot(stub, 1280, 450, -7, 7, -7, 7, { square: true, reserveRight: 290, view: fitV });
+  assert.equal(isContentClipped(plotFit, circleBounds), false, 'fit view must include entire r=5.5 circle');
+  approx(plotFit.sx, plotFit.sy, 1e-9, 'fit view preserves equal aspect');
+});
+
+// MAT-082: S0-S8 export valid getContentBounds(st) & bilingual zoom UI_TEXT keys
+defineTest('MAT-082', 'S0-S8 provide finite getContentBounds and UI_TEXT has matching bilingual zoom keys', () => {
+  for (let i = 0; i < 9; i++) {
+    const sc = SCENES[i];
+    assert.equal(typeof sc.getContentBounds, 'function', `${sc.id} missing getContentBounds`);
+    const b = sc.getContentBounds(sc.init());
+    assert.ok([b.x0, b.x1, b.y0, b.y1].every(Number.isFinite), `${sc.id} bounds contain non-finite value`);
+    assert.ok(b.x0 < b.x1 && b.y0 < b.y1, `${sc.id} invalid bounds order: ${JSON.stringify(b)}`);
+  }
+  const zoomKeys = ['zoomOut', 'zoomIn', 'zoomReset', 'zoomFit', 'zoomGroupAria', 'zoomFitTip', 'zoomResetTip'];
+  for (const k of zoomKeys) {
+    assert.ok(typeof UI_TEXT.zh[k] === 'string' && UI_TEXT.zh[k].length > 0, `UI_TEXT.zh missing ${k}`);
+    assert.ok(typeof UI_TEXT.en[k] === 'string' && UI_TEXT.en[k].length > 0, `UI_TEXT.en missing ${k}`);
+  }
+});
+
+// MAT-083: sampleLocusKineticPose covers all 8 S6 sub-modes + kinetic Plot primitives
+defineTest('MAT-083', 'sampleLocusKineticPose validates all 8 sub-modes & Plot kinetic primitives run cleanly', () => {
+  const us = [0.05, 0.25, 0.45, 0.65, 0.85];
+  const bounds = { x0: -3, x1: 10, y0: -4, y1: 9 };
+  const cases = [
+    { name: 'bisector', mode: 'bisector', cfg: { A: { x: 2, y: 0 }, B: { x: 1, y: 5 }, tol: 0.02 } },
+    { name: 'apollonius_k2', mode: 'apollonius', cfg: { A: { x: 2, y: 0 }, B: { x: 1, y: 5 }, k: 2, tol: 0.02 }, bounds: { x0: -3, x1: 7, y0: -1, y1: 11 } },
+    { name: 'apollonius_k1', mode: 'apollonius', cfg: { A: { x: 2, y: 0 }, B: { x: 1, y: 5 }, k: 1, tol: 0.02 }, bounds: { x0: -3, x1: 7, y0: -1, y1: 11 } },
+    { name: 'circle', mode: 'circle', cfg: { A: { x: 0, y: 0 }, r: 3, tol: 0.02 }, bounds: { x0: -7, x1: 7, y0: -7, y1: 7 } },
+    { name: 'diameter', mode: 'diameter', cfg: { A: { x: 0, y: 2 }, B: { x: 6, y: 2 }, tol: 0.02 } },
+    { name: 'parallel', mode: 'parallel', cfg: { L: { A: 0, B: 1, C: -2 }, d: 2, tol: 0.02 } },
+    { name: 'midline', mode: 'midline', cfg: { L1: { A: 0.5, B: -1, C: 5 }, L2: { A: 0.5, B: -1, C: -1 }, tol: 0.02 } },
+    { name: 'parabola_up', mode: 'parabola', cfg: { focus: { x: 3, y: 4 }, dirK: 0, tol: 0.02 } },
+    { name: 'parabola_down', mode: 'parabola', cfg: { focus: { x: 3, y: 1 }, dirK: 5, tol: 0.02 } },
+    { name: 'angle', mode: 'angle', cfg: { L1: { A: 0, B: 1, C: 0 }, L2: { A: 1, B: 0, C: 0 }, tol: 0.02 } },
+  ];
+
+  for (const tc of cases) {
+    const poses = us.map((u) => sampleLocusKineticPose(tc.mode, tc.cfg, u, tc.bounds || bounds));
+    for (let i = 0; i < poses.length; i++) {
+      const pose = poses[i];
+      assert.equal(pose.valid, true, `${tc.name}@${us[i]} invalid`);
+      assert.ok(Number.isFinite(pose.P.x) && Number.isFinite(pose.P.y), `${tc.name}@${us[i]} non-finite P`);
+      assert.ok(typeof pose.conditionText === 'string' && pose.conditionText.length > 0, `${tc.name} missing conditionText`);
+      assert.equal(pose.ev.valid, true, `${tc.name}@${us[i]} ev invalid`);
+      if (!(tc.mode === 'diameter' && pose.nearEndpoint)) {
+        assert.equal(pose.ev.onLocus, true, `${tc.name}@${us[i]} not onLocus: ${JSON.stringify(pose.ev)}`);
+      }
+    }
+    if (tc.name === 'bisector') {
+      const midX = 1.5;
+      assert.ok(poses.some((p) => p.P.x < midX) && poses.some((p) => p.P.x > midX), 'bisector must cross both sides of midpoint M');
+    }
+    if (tc.name === 'apollonius_k1') {
+      assert.equal(poses[0].isPerpBisector, true, 'apollonius k=1 must collapse to perp bisector');
+    }
+    if (tc.name === 'parallel' || tc.name === 'angle') {
+      assert.equal(poses[1].branchIdx, 0, `${tc.name}@0.25 must be branch 0`);
+      assert.equal(poses[3].branchIdx, 1, `${tc.name}@0.65 must be branch 1`);
+    }
+  }
+
+  // Test kinetic Plot primitives cleanly on minimal canvas stub
+  const stub = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
+    stroke() {}, fillText() {}, fill() {}, rect() {}, clip() {}, arcTo() {},
+    closePath() {}, arc() {}, setLineDash() {},
+    measureText: () => ({ width: 48 }),
+  };
+  const pl = new Plot(stub, 960, 450, -7, 7, -7, 7, { square: true, reserveRight: 290 });
+  pl.arc(0, 0, 4, '#ffd58a', { startAngle: -1.1, sweepAngle: Math.PI * 1.2, w: 3, glow: 8 });
+  pl.seg(0, 0, 4, 4, '#ffd58a', { progress: 0.6, w: 3, glow: 8 });
+  pl.kineticDot(2, 2, { label: 'P' });
+  pl.kineticDot(0, 2, { hollow: true, label: 'P (≠A,B)' });
+  const pill = drawConditionPill(stub, 'PA = PB', pl.a, { compact: false });
+  assert.ok(pill && pill.x >= pl.a.x && pill.y >= pl.a.y && pill.x + pill.w <= pl.a.x + pl.a.w, 'condition pill must clamp inside plot area');
+});
+
+// MAT-084: samplePerpKineticPose covers S2 perp (trap + 90 lock, m1=0, m1=1, hvPair), twopoint, and mc
+defineTest('MAT-084', 'samplePerpKineticPose validates S2 perp dial, sign-flip trap, special m1, hvPair, twopoint, and mc', () => {
+  const trap = samplePerpKineticPose('perp', { m1: 0.5, hvPair: false }, 0.24);
+  assert.equal(trap.valid, true);
+  assert.equal(trap.atTrap, true, 'u=0.24 must dwell at sign-flip trap m2=-m1');
+  assert.equal(trap.isPerp, false);
+  approx(trap.m2, -0.5, 1e-6);
+
+  const lock = samplePerpKineticPose('perp', { m1: 0.5, hvPair: false }, 0.70);
+  assert.equal(lock.valid, true);
+  assert.equal(lock.isPerp, true, 'u=0.70 must lock at perpendicular');
+  approx(lock.prod, -1, 1e-6);
+  approx(lock.angleDeg, 90, 1e-4);
+
+  const startTrap = samplePerpKineticPose('perp', { m1: 0.5, hvPair: false, startAtTrap: true }, 0.0);
+  assert.equal(startTrap.atTrap, true, 'startAtTrap must start directly at trap on u=0');
+
+  const m0 = samplePerpKineticPose('perp', { m1: 0, hvPair: false }, 0.65);
+  assert.equal(m0.valid, true);
+  assert.equal(m0.m2, null, 'm1=0 perp must be vertical (m2=null)');
+  assert.equal(m0.isPerp, true);
+
+  const m1One = samplePerpKineticPose('perp', { m1: 1, hvPair: false }, 0.65);
+  assert.equal(m1One.valid, true);
+  assert.equal(m1One.isPerp, true);
+  assert.equal(m1One.atTrap, false, 'm1=1 has no distinct sign-flip trap');
+  approx(m1One.prod, -1, 1e-6);
+
+  const hv0 = samplePerpKineticPose('perp', { hvPair: true }, 0.2);
+  const hv1 = samplePerpKineticPose('perp', { hvPair: true }, 0.85);
+  assert.equal(hv0.locked, false);
+  assert.equal(hv1.locked, true);
+
+  const tp0 = samplePerpKineticPose('twopoint', { P1: { x: -2, y: 1 }, P2: { x: 4, y: 4 } }, 0.3);
+  const tp1 = samplePerpKineticPose('twopoint', { P1: { x: -2, y: 1 }, P2: { x: 4, y: 4 } }, 0.85);
+  assert.equal(tp0.valid, true);
+  assert.equal(tp0.perpLocked, false);
+  assert.equal(tp1.perpLocked, true);
+
+  const mc = samplePerpKineticPose('mc', { m: 60, c: 400 }, 0.5);
+  assert.equal(mc.valid, true);
+  approx(mc.P.y, 60 * mc.P.x + 400, 1e-6);
+});
+
+// MAT-085: sampleCircleKineticPose covers S7 chord2017, tangent2024, line slope/vertical, and general 4 states
+defineTest('MAT-085', 'sampleCircleKineticPose validates chord2017, tangent2024, line tangency dwell, and general states', () => {
+  for (const u of [0.0, 0.25, 0.5, 0.75, 0.95]) {
+    const ch = sampleCircleKineticPose('cross', { crossKind: 'chord2017', chordAngA: 0.45, chordAngB: 2.35 }, u);
+    assert.equal(ch.valid, true, `chord2017@${u} invalid`);
+    assert.equal(ch.bisectorPassesG, true, `chord2017@${u} bisector must pass G(3,2)`);
+
+    const tg = sampleCircleKineticPose('cross', { crossKind: 'tangent2024', extUx: 10, extUy: 4 }, u);
+    assert.equal(tg.valid, true, `tangent2024@${u} invalid`);
+    assert.equal(tg.tan.valid, true);
+    const uv = Math.hypot(tg.U.x - tg.tan.V.x, tg.U.y - tg.tan.V.y);
+    const uw = Math.hypot(tg.U.x - tg.tan.W.x, tg.U.y - tg.tan.W.y);
+    approx(uv, uw, 1e-6, `tangent2024@${u} UV must equal UW`);
+  }
+
+  const tg0 = sampleCircleKineticPose('cross', { crossKind: 'tangent2024', extUx: 10, extUy: 4 }, 0);
+  approx(tg0.U.x, 10, 1e-6);
+  approx(tg0.U.y, 4, 1e-6);
+
+  const lnExt = sampleCircleKineticPose('line', { lineKind: 'slope', lineM: 1, lineB: 3 }, 0.0);
+  const lnTan = sampleCircleKineticPose('line', { lineKind: 'slope', lineM: 1, lineB: 3 }, 0.45);
+  const lnSec = sampleCircleKineticPose('line', { lineKind: 'slope', lineM: 1, lineB: 3 }, 0.78);
+  assert.equal(lnExt.res.relation, 'exterior');
+  assert.equal(lnTan.atTangent, true);
+  assert.equal(lnSec.res.relation, 'secant');
+
+  const vtTan = sampleCircleKineticPose('line', { lineKind: 'vertical', xVert: 5 }, 0.45);
+  assert.equal(vtTan.atTangent, true);
+  approx(vtTan.xVert, 5, 1e-6);
+
+  assert.equal(sampleCircleKineticPose('general', { D: -6, E: -8, F: 0, leadCoeff: 1 }, 0.25).status, 'real_circle');
+  assert.equal(sampleCircleKineticPose('general', { D: -6, E: -8, F: 25, leadCoeff: 1 }, 0.25).status, 'point_circle');
+  assert.equal(sampleCircleKineticPose('general', { D: -6, E: -8, F: 29, leadCoeff: 1 }, 0.25).status, 'no_real_locus');
+  assert.equal(sampleCircleKineticPose('general', { D: -4, E: -6, F: -4, leadCoeff: 0 }, 0.25).status, 'invalid');
+});
+
+// MAT-086: sampleCentresKineticPose + Plot.angleArc & Plot.longLine progress on minimal stub
+defineTest('MAT-086', 'sampleCentresKineticPose covers swing/equilateral/2019/construct & Plot.angleArc/longLine progress', () => {
+  const acuteBase = { ax: 0, ay: 0, bx: 7, by: 0, cx: 3, cy: 6.5, phase: 'free' };
+  const sAc = sampleCentresKineticPose(acuteBase, 0.0);
+  const sRt = sampleCentresKineticPose(acuteBase, 0.36);
+  const sOb = sampleCentresKineticPose(acuteBase, 0.68);
+  assert.equal(sAc.isAcute, true);
+  assert.equal(sRt.atRight, true);
+  assert.equal(sOb.isObtuse, true);
+  assert.equal(sOb.t.outside.O, true);
+  assert.equal(sOb.t.outside.H, true);
+  assert.equal(sOb.t.outside.I, false);
+  assert.equal(sOb.t.outside.G, false);
+
+  const eq = sampleCentresKineticPose({ ax: 0, ay: 0, bx: 6, by: 0, cx: 3, cy: 3 * Math.sqrt(3), phase: 'free' }, 0.4);
+  assert.equal(eq.mode, 'equilateral');
+  assert.equal(eq.t.isEquilateral, true);
+
+  const dse = sampleCentresKineticPose({ ax: 0, ay: 0, bx: 14, by: 0, cx: 9, cy: 12, show2019Bisector: true, phase: 'free' }, 0.6);
+  assert.equal(dse.mode, 'dse2019');
+  assert.equal(dse.bisectorReveal, 1);
+  assert.equal(dse.radiusReveal, 1);
+  assert.ok(dse.incircleSweep > 0);
+
+  const con = sampleCentresKineticPose({ ...acuteBase, phase: 'construct', stepLocked: false }, 0.32);
+  assert.equal(con.mode, 'construct');
+  assert.ok(con.step >= 1 && con.step <= 7);
+  assert.ok(con.stepProgress > 0 && con.stepProgress < 1, `expected mid-stroke progress, got ${con.stepProgress}`);
+
+  const stub = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
+    stroke() {}, fillText() {}, fill() {}, rect() {}, clip() {}, arcTo() {},
+    closePath() {}, arc() {}, setLineDash() {},
+    measureText: () => ({ width: 32 }),
+  };
+  const pl = new Plot(stub, 960, 450, -6, 6, -6, 6, { square: true, reserveRight: 290 });
+  pl.longLine(0, 1, 1, 0.5, '#ffd58a', { progress: 0.6, dash: [5, 5], glow: 8 });
+  pl.longLine(0, 0, 1, 1, '#8ce2b0', { progress: 0.5, ray: true });
+  pl.angleArc(0, 1, Math.atan(0.5), Math.atan(-0.5), 1.35, '#ff9c86', { fill: 'rgba(255,156,134,.16)', label: '53.1°' });
+});
+
+defineTest('MAT-087', 'parseMathRuns, toPlainMathText, formatPowerTerm, formatLogBase & sampleLogCurvePoint (V4.2)', () => {
+  const runs = parseMathRuns('y = 2 · x^{2.5} + log_{10}(y)');
+  assert.deepEqual(runs, [
+    { text: 'y = 2 · x', script: null },
+    { text: '2.5', script: 'sup' },
+    { text: ' + log', script: null },
+    { text: '10', script: 'sub' },
+    { text: '(y)', script: null },
+  ]);
+  assert.deepEqual(parseMathRuns(''), []);
+  assert.deepEqual(parseMathRuns('plain text'), [{ text: 'plain text', script: null }]);
+  assert.equal(toPlainMathText('y = 2x^{2}'), 'y = 2x²');
+  assert.equal(toPlainMathText('log_{10}(y)'), 'log₁₀(y)');
+  assert.equal(toPlainMathText('y = 2x^{2.5}'), 'y = 2x^(2.5)');
+  assert.equal(formatPowerTerm(2, 2, { dot: true }), '2 · x^{2}');
+  assert.equal(formatPowerTerm(2, 2.5), '2x^{2.5}');
+  assert.equal(formatLogBase(10), 'log_{10}');
+  assert.equal(formatLogBase(2), 'log_{2}');
+
+  // Linear, semilog, semilog_x, and loglog curve sampling
+  const pLin = sampleLogCurvePoint('power', 10, 'lin', 'lin', { k: 2, n: 2 }, 3);
+  assert.equal(pLin.valid, true);
+  assert.equal(pLin.v, 18);
+
+  const pSemi = sampleLogCurvePoint('power', 10, 'lin', 'log', { k: 2, n: 2 }, 3);
+  assert.equal(pSemi.valid, true);
+  assert.ok(Math.abs(pSemi.v - Math.log10(18)) < 1e-12);
+  const pSemiMid = sampleLogCurvePoint('power', 10, 'lin', 'log', { k: 2, n: 2 }, 5);
+  const pSemiEnd = sampleLogCurvePoint('power', 10, 'lin', 'log', { k: 2, n: 2 }, 9);
+  const pSemiStart = sampleLogCurvePoint('power', 10, 'lin', 'log', { k: 2, n: 2 }, 1);
+  // Concave up vs straight line? Actually log10(2x^2) vs x is concave DOWN (above chord)!
+  const chordAt5 = pSemiStart.v + ((pSemiEnd.v - pSemiStart.v) * (5 - 1)) / (9 - 1);
+  assert.ok(pSemiMid.v > chordAt5 + 0.1, `expected concave-down curve above chord, got ${pSemiMid.v} vs ${chordAt5}`);
+
+  const pLogLog = sampleLogCurvePoint('power', 10, 'log', 'log', { k: 2, n: 2.5 }, Math.log10(4));
+  assert.equal(pLogLog.valid, true);
+  assert.ok(Math.abs(pLogLog.v - Math.log10(2 * Math.pow(4, 2.5))) < 1e-12);
+
+  // Domain guards
+  assert.equal(sampleLogCurvePoint('power', 10, 'lin', 'log', { k: 2, n: 2 }, 0).valid, false);
+  assert.equal(sampleLogCurvePoint('power', 10, 'lin', 'log', { k: 2, n: 2 }, -1).valid, false);
+  assert.equal(sampleLogCurvePoint('exp', 10, 'log', 'log', { k: 3, aBase: 2 }, 0.3).valid, true);
+  assert.equal(sampleLogCurvePoint('exp', 1, 'lin', 'log', { k: 3, aBase: 2 }, 1).valid, false);
+});
+
+defineTest('MAT-088', 'All 56 sliderCtrl keys mapped & dynamic slider/timeline narration (V4.3)', () => {
+  const scenesSrc = fs.readFileSync(path.resolve(__dirname, '../src/scenes.js'), 'utf8');
+  const allKeys = new Set(Object.values(SLIDER_NARRATION_KEYS).flat());
+  const bareCaret = /[A-Za-z0-9\u4e00-\u9fff]\^(?!\{)/;
+  const bareLog = /\blog_(?!\{)(?:[A-Z0-9$])/;
+
+  // Static audit: every sliderCtrl({ ... }) call declares a key (or helper shorthand key)
+  const calls = scenesSrc.match(/sliderCtrl\(\{[\s\S]{0,60}/g) || [];
+  assert.equal(calls.length, 56, `expected 56 sliderCtrl calls, found ${calls.length}`);
+  for (const snippet of calls) {
+    const mKey = snippet.match(/sliderCtrl\(\{\s*(?:key:\s*'([^']+)'|key\b)/);
+    assert.ok(mKey, `sliderCtrl missing key in: ${snippet.replace(/\s+/g, ' ')}`);
+    if (mKey[1]) {
+      assert.ok(allKeys.has(mKey[1]), `slider key "${mKey[1]}" missing from SLIDER_NARRATION_KEYS`);
+    }
+  }
+
+  // Test every station & every slider key in zh and en
+  for (const [sceneId, keys] of Object.entries(SLIDER_NARRATION_KEYS)) {
+    const sc = SCENES.find((s) => s.id === sceneId);
+    assert.ok(sc, `missing scene ${sceneId}`);
+    for (const sk of keys) {
+      const st = sc.init();
+      for (const lang of ['zh', 'en']) {
+        const msg = resolveSliderNarration(sceneId, sk, st, lang);
+        assert.ok(msg && msg.length >= 6, `empty slider narration ${sceneId}.${sk} (${lang})`);
+        assert.ok(!/\bNaN\b|\bundefined\b/.test(msg), `bad value in ${sceneId}.${sk} (${lang}): ${msg}`);
+        assert.ok(!bareCaret.test(msg), `bare ^ in ${sceneId}.${sk} (${lang}): ${msg}`);
+        assert.ok(!bareLog.test(msg), `bare log_ in ${sceneId}.${sk} (${lang}): ${msg}`);
+      }
+    }
+  }
+
+  // S5 decimal exponent preserves raised ^{2.5} and lowered _{10}
+  const s5 = SCENES.find((s) => s.id === 's5');
+  const s5St = { ...s5.init(), dataset: 'power', powerK: 2, powerN: 2.5, sx: 'lin', sy: 'log', base: 10 };
+  const s5SlZh = resolveSliderNarration('s5', 'powerN', s5St, 'zh');
+  assert.ok(s5SlZh.includes('2x^{2.5}') && s5SlZh.includes('log_{10}'), `s5 slider markup fail: ${s5SlZh}`);
+  const s5TlEn = resolveTimelineNarration('s5', s5St, 'en', { loopFrac: 0.25 });
+  assert.ok(s5TlEn.includes('2x^{2.5}') && s5TlEn.includes('log_{10}'), `s5 timeline markup fail: ${s5TlEn}`);
+
+  // Timeline narration across ALL 10 stations s0..s9 at 0.08, 0.50, 0.90
+  for (const sc of SCENES) {
+    for (const lang of ['zh', 'en']) {
+      const st = sc.init();
+      const seq = [0.08, 0.50, 0.90].map((f) => resolveTimelineNarration(sc.id, st, lang, { loopFrac: f }));
+      for (const s of seq) {
+        assert.ok(s && s.length >= 6, `empty timeline narration ${sc.id} (${lang})`);
+        assert.ok(!/\bNaN\b|\bundefined\b/.test(s), `bad value in timeline ${sc.id} (${lang}): ${s}`);
+        assert.ok(!bareCaret.test(s), `bare ^ in timeline ${sc.id} (${lang}): ${s}`);
+        assert.ok(!bareLog.test(s), `bare log_ in timeline ${sc.id} (${lang}): ${s}`);
+      }
+      if (['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's9'].includes(sc.id)) {
+        assert.ok(new Set(seq).size >= 2, `expected dynamic stage variation on ${sc.id} (${lang}): ${JSON.stringify(seq)}`);
+      }
+    }
+  }
+
+  // Priority routing: Teacher Mode > activeSlider > loopFrac
+  const s7 = SCENES.find((s) => s.id === 's7');
+  const s7St = s7.init();
+  const tmMsg = resolveLabSubtitle('s7', s7St, 'zh', { teacherMode: true, activeSlider: { key: 'F' }, loopFrac: 0.5 });
+  assert.ok(tmMsg.includes('課堂提問'), `Teacher Mode must win priority: ${tmMsg}`);
+  const slMsg = resolveLabSubtitle('s7', s7St, 'zh', { activeSlider: { key: 'F' }, loopFrac: 0.5 });
+  assert.ok(slMsg.includes('調整 F'), `activeSlider must win over loopFrac: ${slMsg}`);
+
+  // Exact live distance assertions for S6 bisector & parabola (guards PA/PB/dL keys)
+  const s6 = SCENES.find((s) => s.id === 's6');
+  const s6Bis = resolveSliderNarration('s6', 'px', { ...s6.init(), px: 3, py: -2.4 }, 'zh');
+  assert.ok(s6Bis.includes('PA = 3.84') && s6Bis.includes('PB = 3.84'), `s6 bisector live PA/PB fail: ${s6Bis}`);
+  const s6Para = resolveSliderNarration('s6', 'px', { ...s6.init(), mode: 'parabola', locusFocusX: 3, locusFocusY: 4, locusDirK: 0, px: 3, py: 2 }, 'zh');
+  assert.ok(s6Para.includes('焦距 = 2') && s6Para.includes('準線距 = 2') && !s6Para.includes('= —'), `s6 parabola live dist fail: ${s6Para}`);
+});
+
+// MAT-089: V4.4 subtitle stability/quantization, √3 angle bisectors, locusMethod alias normalization, LQ markingPoints, Apollonius ZH hint
+defineTest('MAT-089', 'V4.4 narration stability/quantization, √3 bisectors, locusMethod aliases, LQ markingPoints & Apollonius ZH hint', () => {
+  const s0 = SCENES.find((s) => s.id === 's0');
+  const s2 = SCENES.find((s) => s.id === 's2');
+  const s6 = SCENES.find((s) => s.id === 's6');
+  const s7 = SCENES.find((s) => s.id === 's7');
+  const s8 = SCENES.find((s) => s.id === 's8');
+
+  // Auto-play (!isScrubbing) must remain rock-steady across nearby frames
+  const s0a = resolveTimelineNarration('s0', s0.init(), 'zh', { loopFrac: 0.14, isScrubbing: false });
+  const s0b = resolveTimelineNarration('s0', s0.init(), 'zh', { loopFrac: 0.155, isScrubbing: false });
+  assert.equal(s0a, s0b, `s0 auto-play subtitle flickered: "${s0a}" vs "${s0b}"`);
+  assert.ok(!/\$301\./.test(s0a), `s0 auto-play subtitle leaked floating cost: ${s0a}`);
+
+  const s2St = { ...s2.init(), phase: 'perp' };
+  const s2a = resolveTimelineNarration('s2', s2St, 'zh', { loopFrac: 0.42, isScrubbing: false });
+  const s2b = resolveTimelineNarration('s2', s2St, 'zh', { loopFrac: 0.44, isScrubbing: false });
+  assert.equal(s2a, s2b, `s2 auto-play subtitle flickered: "${s2a}" vs "${s2b}"`);
+
+  const s7Line = { ...s7.init(), phase: 'line' };
+  assert.equal(
+    resolveTimelineNarration('s7', s7Line, 'zh', { loopFrac: 0.42, isScrubbing: false }),
+    resolveTimelineNarration('s7', s7Line, 'zh', { loopFrac: 0.44, isScrubbing: false }),
+    's7 line auto-play subtitle flickered',
+  );
+  const s7Tan = { ...s7.init(), phase: 'cross', crossKind: 'tangent2024' };
+  assert.equal(
+    resolveTimelineNarration('s7', s7Tan, 'zh', { loopFrac: 0.42, isScrubbing: false }),
+    resolveTimelineNarration('s7', s7Tan, 'zh', { loopFrac: 0.44, isScrubbing: false }),
+    's7 tangent2024 auto-play subtitle flickered',
+  );
+  const s8Obt = { ...s8.init(), ax: 0, ay: 0, bx: 4, by: 0, cx: -3, cy: 4 };
+  assert.equal(
+    resolveTimelineNarration('s8', s8Obt, 'zh', { loopFrac: 0.62, isScrubbing: false }),
+    resolveTimelineNarration('s8', s8Obt, 'zh', { loopFrac: 0.64, isScrubbing: false }),
+    's8 obtuse auto-play subtitle flickered',
+  );
+
+  // Scrubbing s0 quantizes x to 0.5 GB increments so displayed cost matches x identically
+  const s0Scrub = resolveTimelineNarration('s0', s0.init(), 'zh', { loopFrac: 0.15066, isScrubbing: true });
+  assert.ok(s0Scrub.includes('x = 3 GB') && s0Scrub.includes('$300') && s0Scrub.includes('$580') && !s0Scrub.includes('$301'), `s0 scrub quantization mismatch: ${s0Scrub}`);
+
+  // 60° intersecting lines through origin emit exact √3 surd labels
+  const ang60 = evaluateLocus('angle', { x: 1, y: 1 }, {
+    L1: { A: 0, B: 1, C: 0 },
+    L2: { A: Math.sqrt(3), B: -1, C: 0 },
+  });
+  assert.equal(ang60.valid, true);
+  const angLbls = ang60.lines.map((l) => l.label).join(' | ');
+  assert.ok(angLbls.includes('√3') && !angLbls.includes('0.866'), `Expected √3 surd labels at 60°, got: ${angLbls}`);
+
+  // locusMethod enum alias normalization
+  assert.equal(parseDeepLink('?s=6&locusMethod=dist').stateOverrides.locusMethod, 'dist');
+  assert.equal(parseDeepLink('?s=6&locusMethod=algebra').stateOverrides.locusMethod, 'dist');
+  assert.equal(parseDeepLink('?s=6&locusMethod=geom').stateOverrides.locusMethod, 'geo');
+
+  // All 5 Paper 1 long questions include bilingual markingPoints
+  assert.equal(LONG_QUESTIONS.length, 5);
+  for (const lq of LONG_QUESTIONS) {
+    assert.ok(Array.isArray(lq.markingPoints?.zh) && lq.markingPoints.zh.length >= 1, `missing zh markingPoints on ${lq.id}`);
+    assert.ok(Array.isArray(lq.markingPoints?.en) && lq.markingPoints.en.length >= 1, `missing en markingPoints on ${lq.id}`);
+  }
+
+  // P1-7 Apollonius ZH hint wording fix
+  const apCue = resolveTutorCue('s6', { ...s6.init(), mode: 'apollonius', locusRatio: 2 }, 'zh');
+  const apStr = JSON.stringify(apCue);
+  assert.ok(apStr.includes('係數同為') && apStr.includes('唔會對消') && !apStr.includes('係數唔相等對消'), `Unexpected Apollonius ZH cue: ${apStr}`);
+});
+
+// MAT-090: V4.5 TOUR_TIMELINES match audio/manifest.json, cover [0, durationSec] contiguously, clean markup & zero telemetry errors
+defineTest('MAT-090', 'V4.5 TOUR_TIMELINES durations match manifest, contiguous cues, clean markup & valid cumulative scene telemetry', () => {
+  const manifestPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'audio', 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const durByTrack = new Map();
+  for (const t of manifest.tracks || []) {
+    if (t.track === 'tour_zh' || t.track === 'tour_en') {
+      durByTrack.set(`${t.sceneId}:${t.track === 'tour_en' ? 'en' : 'zh'}`, t.durationSec);
+    }
+  }
+  const bareCaret = /[A-Za-z0-9\u4e00-\u9fff]\^(?!\{)/;
+  const bareLog = /\blog_(?!\{)(?:[A-Z0-9$])/;
+
+  assert.equal(Object.keys(TOUR_TIMELINES).length, 10, 'TOUR_TIMELINES must define all 10 stations');
+  for (const sc of SCENES) {
+    for (const lang of ['zh', 'en']) {
+      const tl = getTourTimeline(sc.id, lang);
+      const expectedDur = durByTrack.get(`${sc.id}:${lang}`);
+      assert.ok(expectedDur > 1, `missing manifest duration for ${sc.id}:${lang}`);
+      approx(tl.durationSec, expectedDur, 0.01, `durationSec mismatch on ${sc.id}:${lang}`);
+      assert.ok(Array.isArray(tl.cues) && tl.cues.length >= 3, `expected >= 3 cues on ${sc.id}:${lang}`);
+      assert.equal(tl.cues[0].tStart, 0, `first cue must start at 0 on ${sc.id}:${lang}`);
+      approx(tl.cues[tl.cues.length - 1].tEnd, tl.durationSec, 0.01, `last cue must end at durationSec on ${sc.id}:${lang}`);
+
+      const st = sc.init();
+      for (let i = 0; i < tl.cues.length; i++) {
+        const c = tl.cues[i];
+        assert.ok(c.tEnd > c.tStart, `non-positive cue duration on ${sc.id}:${lang}[${i}]`);
+        if (i > 0) {
+          approx(c.tStart, tl.cues[i - 1].tEnd, 1e-6, `gap/overlap between cues ${i - 1} and ${i} on ${sc.id}:${lang}`);
+        }
+        assert.ok(typeof c.subtitle === 'string' && c.subtitle.trim().length >= 8, `short/empty subtitle on ${sc.id}:${lang}[${i}]`);
+        assert.ok(!/\bNaN\b|\bundefined\b/.test(c.subtitle), `bad token in subtitle ${sc.id}:${lang}[${i}]: ${c.subtitle}`);
+        assert.ok(!bareCaret.test(c.subtitle), `bare ^ in subtitle ${sc.id}:${lang}[${i}]: ${c.subtitle}`);
+        assert.ok(!bareLog.test(c.subtitle), `bare log_ in subtitle ${sc.id}:${lang}[${i}]: ${c.subtitle}`);
+        if (c.set && typeof c.set === 'object') Object.assign(st, c.set);
+        const tele = sc.getTelemetry(st, lang, { teacherMode: false });
+        assert.ok(Array.isArray(tele) && tele.length >= 1, `empty telemetry on ${sc.id}:${lang}[${i}]`);
+        for (const row of tele) {
+          const scrubbed = String(row?.t || '')
+            .replace(/m[₁₂] undefined/gi, '')
+            .replace(/slope undefined/gi, '')
+            .replace(/locus undefined/gi, '');
+          assert.ok(!/\bNaN\b|\bundefined\b/.test(scrubbed), `bad telemetry on ${sc.id}:${lang}[${i}]: ${row?.t}`);
+        }
+        const mid = (c.tStart + c.tEnd) / 2;
+        const hit = getTourCueAtTime(sc.id, lang, mid);
+        assert.equal(hit.index, i, `getTourCueAtTime missed cue ${i} at ${mid} on ${sc.id}:${lang}`);
+      }
+      assert.equal(getTourCueAtTime(sc.id, lang, 0).index, 0);
+      assert.equal(getTourCueAtTime(sc.id, lang, tl.durationSec).index, tl.cues.length - 1);
+    }
+  }
+});
+
+// MAT-091: V4.6 parseRichMathRuns AST, toPlainMathText flattening, HKDSE vertical proofs & UI_TEXT keys
+defineTest('MAT-091', 'V4.6 parseRichMathRuns AST, proofParts/proofRows schema, zero raw underscores & V4.6 UI_TEXT keys', () => {
+  const ast = parseRichMathRuns('m_{L} = \\frac{−1 + (−3)}{2} = \\sqrt{x^{2} + y^{2}}');
+  assert.ok(ast.some((n) => n.type === 'sub' && n.text === 'L'), 'Expected _{L} sub node');
+  assert.ok(ast.some((n) => n.type === 'frac' && Array.isArray(n.num) && Array.isArray(n.den)), 'Expected \\frac node');
+  assert.ok(ast.some((n) => n.type === 'sqrt' && Array.isArray(n.body) && n.body.some((c) => c.type === 'sup' && c.text === '2')), 'Expected nested \\sqrt{...^{2}} node');
+
+  const plain = toPlainMathText('r = \\frac{\\sqrt{x^{2} + 9}}{2}');
+  assert.ok(plain.includes('√(') && plain.includes('/') && !plain.includes('\\frac') && !plain.includes('\\sqrt'), `Bad plain math: ${plain}`);
+
+  const rawUndRe = /\b(?:m_(?:[A-Za-zΓ⊥]+)|M_(?:[A-Z]{2})|[xy]_M)\b/;
+  const checkRow = (row, ctx) => {
+    assert.ok(row && typeof row.expr === 'string' && row.expr.trim().length > 0, `${ctx}: missing expr`);
+    const blob = `${row.op || ''} ${row.expr || ''} ${row.reason || ''} ${row.mark || ''}`;
+    assert.ok(!/\bNaN\b|\bundefined\b/.test(blob), `${ctx}: NaN/undefined in "${blob}"`);
+    assert.ok(!rawUndRe.test(blob), `${ctx}: raw underscore in "${blob}"`);
+    const bareCaret = /[A-Za-z0-9\u4e00-\u9fff]\^(?!\{)/;
+    assert.ok(!bareCaret.test(row.expr), `${ctx}: bare caret in "${row.expr}"`);
+  };
+
+  assert.equal(LONG_QUESTIONS.length, 5);
+  for (const lq of LONG_QUESTIONS) {
+    for (const lng of ['zh', 'en']) {
+      const parts = lq.proofParts && lq.proofParts[lng];
+      assert.ok(Array.isArray(parts) && parts.length >= 1, `LQ ${lq.id}.${lng} missing proofParts`);
+      parts.forEach((pt, pi) => {
+        assert.ok(pt.part && Array.isArray(pt.rows) && pt.rows.length >= 1, `LQ ${lq.id}.${lng}[${pi}] invalid`);
+        pt.rows.forEach((r, ri) => checkRow(r, `LQ ${lq.id}.${lng}[${pi}].rows[${ri}]`));
+      });
+    }
+  }
+
+  assert.equal(DSE_LOCUS_CARDS.length, 12);
+  for (const card of DSE_LOCUS_CARDS) {
+    for (const lng of ['zh', 'en']) {
+      const rows = card.proofRows && card.proofRows[lng];
+      assert.ok(Array.isArray(rows) && rows.length >= 1, `DSE card ${card.id}.${lng} missing proofRows`);
+      rows.forEach((r, ri) => checkRow(r, `DSE ${card.id}.${lng}[${ri}]`));
+    }
+  }
+
+  assert.equal(QUIZ_BANK.length, 24);
+  for (const q of QUIZ_BANK) {
+    for (const lng of ['zh', 'en']) {
+      const rows = q.proofRows && q.proofRows[lng];
+      assert.ok(Array.isArray(rows) && rows.length >= 1, `Quiz ${q.id}.${lng} missing proofRows`);
+      rows.forEach((r, ri) => checkRow(r, `Quiz ${q.id}.${lng}[${ri}]`));
+    }
+  }
+
+  const reqKeys = [
+    'icoTour', 'icoQuiz', 'icoNotes', 'icoGlossary', 'icoTeacher', 'icoTelemetry', 'icoTheatre',
+    'viewAllShort', 'viewFShort', 'viewNFShort',
+    'consoleTipToSliders', 'consoleTipToHidden', 'consoleTipToFull',
+    'consoleLabelFull', 'consoleLabelSliders', 'consoleLabelHidden', 'zoomToggleAria',
+  ];
+  for (const k of reqKeys) {
+    assert.ok(UI_TEXT.zh[k] && UI_TEXT.en[k], `Missing V4.6 UI_TEXT key ${k}`);
+  }
+  assert.equal(parseDeepLink('?console=sliders', '', 10).consoleMode, 'sliders');
+  assert.equal(parseDeepLink('?console=hidden', '', 10).consoleMode, 'hidden');
+  assert.equal(parseDeepLink('?console=invalid', '', 10).consoleMode, null);
 });
 
 let passed = 0;
@@ -2072,4 +2758,4 @@ for (const t of tests) {
 }
 
 console.log(`\nSummary: ${passed}/${tests.length} passed, ${failed} failed.`);
-process.exit(failed === 0 && passed === tests.length && tests.length >= 76 ? 0 : 1);
+process.exit(failed === 0 && passed === tests.length && tests.length >= 91 ? 0 : 1);

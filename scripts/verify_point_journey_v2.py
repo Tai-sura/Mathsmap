@@ -39,7 +39,13 @@ def assert_layout_clean(page, label):
     metrics = page.evaluate("""() => {
         const overflow = document.documentElement.scrollWidth - window.innerWidth;
         const btns = Array.from(document.querySelectorAll('button')).filter(b => b.offsetParent !== null);
-        const truncated = btns.filter(b => b.scrollWidth > b.clientWidth + 2).map(b => b.textContent.trim());
+        const truncated = btns.filter(b => {
+            const after = getComputedStyle(b, '::after');
+            const tipActive = b.hasAttribute('data-tip') && after.display !== 'none' && after.content && after.content !== 'none';
+            if (!tipActive) return b.scrollWidth > b.clientWidth + 2;
+            const br = b.getBoundingClientRect();
+            return Array.from(b.children).some(ch => ch.getBoundingClientRect().right > br.right + 2);
+        }).map(b => b.textContent.trim());
         const canvas = document.getElementById('screen');
         const ctx = canvas.getContext('2d');
         const sample = ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 10, 10).data;
@@ -79,6 +85,10 @@ def check_theatre_metrics(page, browser_name, tag):
     return m
 
 
+def dbg_url(base_url, qs=""):
+    return f"{base_url}?{qs}&debug=1" if qs else f"{base_url}?debug=1"
+
+
 def main():
     httpd, port = start_server()
     base_url = f"http://127.0.0.1:{port}/index.html"
@@ -98,7 +108,22 @@ def main():
                 page.on("pageerror", lambda e: page_errors.append(str(e)))
                 page.on("requestfailed", lambda r: failed_reqs.append(f"{r.url}: {r.failure}"))
 
-                page.goto(f"{base_url}?debug=1", wait_until="domcontentloaded")
+                # P2-14: Production bare URL (no ?debug=1) exposes read-only __sim only and NO __film
+                page.goto(base_url, wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                prod_api = page.evaluate("""() => ({
+                    hasFilm: window.__film !== undefined,
+                    hasGetState: typeof (window.__sim && window.__sim.getState) === 'function',
+                    hasAnswerQuiz: typeof (window.__sim && window.__sim.answerQuiz) !== 'undefined',
+                    hasResetProgress: typeof (window.__sim && window.__sim.resetProgress) !== 'undefined',
+                    hasGoTo: typeof (window.__sim && window.__sim.goTo) !== 'undefined',
+                    simKeys: window.__sim ? Object.keys(window.__sim).sort() : [],
+                })""")
+                assert prod_api["hasFilm"] is False, f"[{browser_name}] P2-14 __film exposed in prod: {prod_api}"
+                assert prod_api["hasGetState"] is True, f"[{browser_name}] P2-14 read-only getState missing: {prod_api}"
+                assert not prod_api["hasAnswerQuiz"] and not prod_api["hasResetProgress"] and not prod_api["hasGoTo"], f"[{browser_name}] P2-14 mutating __sim methods exposed in prod: {prod_api}"
+
+                page.goto(dbg_url(base_url), wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 assert_layout_clean(page, f"{browser_name}-1440x900")
                 if browser_name == "chromium":
@@ -246,7 +271,7 @@ def main():
                 html_lang = page.evaluate("() => document.documentElement.lang")
                 footer_en = page.text_content("#footer-text")
                 assert html_lang == "en", f"MAT-030 <html lang> not updated: {html_lang}"
-                assert "All Rights Reserved" in footer_en, f"Footer not translated to EN: {footer_en}"
+                assert "HKEAA" in footer_en and "Uni+ Education" in footer_en, f"Footer not translated to EN: {footer_en}"
                 for bad in ("tai-sura", "github", "一個點嘅旅程.html"):
                     assert bad not in footer_en.lower(), f"Footer en leaked {bad}: {footer_en}"
                 assert post_lang_state["sceneIdx"] == pre_lang_state["sceneIdx"]
@@ -358,12 +383,12 @@ def main():
 
                 # 11. Verify whitelisted Deep Link + Paused subtitle (AUD-004) + Teacher Mode spoiler hiding (AUD-011) + AUD-V22-004 pure ?preset=
                 page.set_viewport_size({"width": 1440, "height": 900})
-                page.goto(f"{base_url}?lang=en&s=5&preset=s5-exp-semilog&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=en&s=5&preset=s5-exp-semilog&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 assert page.locator('#dock-row-3 .dock-pill[data-preset-id="s5-exp-semilog"].on').count() == 1, "AUD-V22-004 pure ?preset= did not highlight active preset in #dock-row-3!"
-                assert "y = 3 · 2ˣ" in page.text_content("#mobile-telemetry"), f"AUD-V22-004 pure ?preset= left #mobile-telemetry stale: {page.text_content('#mobile-telemetry')}"
+                assert "y = 3 · 2<sup>x</sup>" in page.inner_html("#mobile-telemetry") and "log<sub>10</sub>" in page.inner_html("#mobile-telemetry"), f"AUD-V22-004 pure ?preset= left #mobile-telemetry stale: {page.inner_html('#mobile-telemetry')}"
 
-                page.goto(f"{base_url}?lang=en&s=8&preset=s8-obtuse&paused=1&teacher=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=en&s=8&preset=s8-obtuse&paused=1&teacher=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 dl_state = page.evaluate("() => window.__sim.getState()")
                 assert dl_state["lang"] == "en" and dl_state["sceneIdx"] == 8 and dl_state["teacherMode"] is True
@@ -375,7 +400,7 @@ def main():
 
                 # 11b. Verify localStorage persistence across reload & #btn-quiz-reset-progress
                 page.set_viewport_size({"width": 1440, "height": 900})
-                page.goto(base_url, wait_until="domcontentloaded")
+                page.goto(dbg_url(base_url), wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.evaluate("() => { window.__sim.openQuiz(); window.__sim.answerQuiz(0); window.__sim.closeQuiz(true); }")
                 page.reload(wait_until="domcontentloaded")
@@ -395,7 +420,7 @@ def main():
 
                 # 11c. Verify V2.3 Features (S8 O/I/G/H constructions, S7 tangent square, Deep Link speed/base, Quiz diagnostics/retry-wrong, Voice, Shortcuts, Share/iframe)
                 page.set_viewport_size({"width": 1440, "height": 900})
-                page.goto(f"{base_url}?lang=zh&s=8&preset=s8-obtuse&phase=construct&active=H&constrStep=5&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&s=8&preset=s8-obtuse&phase=construct&active=H&constrStep=5&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 dl8 = page.evaluate("() => window.__sim.getState()")
                 assert dl8["sceneIdx"] == 8 and dl8["st"]["phase"] == "construct" and dl8["st"]["active"] == "H" and dl8["st"]["constrStep"] == 5, f"S8 construct H Deep Link fail: {dl8}"
@@ -418,7 +443,7 @@ def main():
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "17_desktop_s8_construct_I.png"))
 
-                page.goto(f"{base_url}?lang=zh&s=7&b=1&preset=s7-vert-tangent&lineKind=vertical&xVert=5&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&s=7&b=1&preset=s7-vert-tangent&lineKind=vertical&xVert=5&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 dl7 = page.evaluate("() => window.__sim.getState()")
                 assert dl7["sceneIdx"] == 7 and dl7["st"]["lineKind"] == "vertical" and dl7["st"]["xVert"] == 5
@@ -428,13 +453,13 @@ def main():
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "18_desktop_s7_tangent_perp.png"))
 
-                page.goto(f"{base_url}?s=5&preset=s5-base2&base=2&speed=1.5&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&s=5&preset=s5-base2&base=2&speed=1.5&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 dl5 = page.evaluate("() => window.__sim.getState()")
                 assert dl5["sceneIdx"] == 5 and dl5["st"]["base"] == 2 and dl5["speed"] == 1.5, f"S5 base/speed Deep Link fail: {dl5}"
                 assert page.text_content("#btn-speed").strip() == "1.5×"
 
-                page.goto(base_url, wait_until="domcontentloaded")
+                page.goto(dbg_url(base_url), wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.click("#btn-quiz")
                 page.click("#btn-quiz-reset-progress")
@@ -492,7 +517,7 @@ def main():
                 # Switch language to English -> switches to tour_en (English_WiseScholar)
                 page.click("#btn-lang")
                 assert page.evaluate("() => document.documentElement.lang") == "en"
-                assert "Voice: ON" in page.text_content("#btn-voice")
+                assert "Voice: ON" in (page.get_attribute("#btn-voice", "data-tip") or "")
                 page.wait_for_function("() => { const a = window.__sim.getState().audioState; return a && a.trackId === 'tour_en_00_s0' && a.channel === 'tour' && a.voiceId === 'English_WiseScholar' && a.cachedCount >= 3 && ['READY','PLAYING','PAUSED','COMPLETED'].includes(a.state); }", timeout=10000)
 
                 # Restore Chinese and turn voice OFF + exit tour cleanly
@@ -524,7 +549,7 @@ def main():
                     assert forbidden not in html_lower, f"[{browser_name}] Forbidden public string leaked: {forbidden}"
 
                 # 11d. Verify V2.4 Interactive Stick-Figure Tutor, ?tutor=0 Deep Link, Canvas Hits, KeyH/Escape & Captures
-                page.goto(f"{base_url}?s=3&preset=s3-domain&tutor=0&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&s=3&preset=s3-domain&tutor=0&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 t0_st = page.evaluate("() => window.__sim.getState()")
                 assert t0_st["tutorEnabled"] is False, f"?tutor=0 failed: {t0_st}"
@@ -569,7 +594,7 @@ def main():
                 page.wait_for_timeout(80)
                 assert page.evaluate("() => window.__sim.getState().tutorState.mood") != "eureka", "Eureka mood leaked across startScene!"
 
-                page.goto(f"{base_url}?lang=zh&s=7&b=1&preset=s7-vert-tangent&lineKind=vertical&xVert=5&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&s=7&b=1&preset=s7-vert-tangent&lineKind=vertical&xVert=5&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.keyboard.press("KeyH")
                 page.wait_for_timeout(150)
@@ -578,7 +603,7 @@ def main():
                 if browser_name == "chromium":
                     page.screenshot(path=str(SHOTS_DIR / "22_desktop_tutor_eureka_s7.png"))
 
-                page.goto(f"{base_url}?lang=zh&s=8&preset=s8-obtuse&teacher=1&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&s=8&preset=s8-obtuse&teacher=1&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 snap8 = page.evaluate("() => window.__sim.clickTutor()")
                 page.wait_for_timeout(150)
@@ -587,7 +612,7 @@ def main():
                     page.screenshot(path=str(SHOTS_DIR / "23_desktop_tutor_teacher_s8.png"))
 
                 page.set_viewport_size({"width": 390, "height": 844})
-                page.goto(f"{base_url}?lang=zh&s=3&preset=s3-domain&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&s=3&preset=s3-domain&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.keyboard.press("KeyH")
                 page.wait_for_timeout(150)
@@ -603,7 +628,7 @@ def main():
                 # 11e. Verify V2.6 Lab Dock (3 non-merging rows), Continuous Loop, Tour Restore, F/NF Filter, Info Toggle, S7 Δ=0 & S8 stepLocked
                 for vw, vh, tag in [(1440, 900, "v26-1440x900"), (1920, 1080, "v26-1920x1080")]:
                     page.set_viewport_size({"width": vw, "height": vh})
-                    page.goto(base_url, wait_until="domcontentloaded")
+                    page.goto(dbg_url(base_url), wait_until="domcontentloaded")
                     page.wait_for_function("() => window.__ready === true", timeout=10000)
                     dock_m = page.evaluate("""() => {
                         const r1 = document.getElementById('dock-row-1').getBoundingClientRect();
@@ -626,7 +651,7 @@ def main():
 
                 # Continuous Loop on s0 without auto-switching stations or overwriting rateA slider
                 page.set_viewport_size({"width": 1440, "height": 900})
-                page.goto(f"{base_url}?debug=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&debug=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.evaluate("""() => {
                     const sliders = Array.from(document.querySelectorAll('#controls label.slider'));
@@ -746,7 +771,7 @@ def main():
                     page.locator(f"#dock-pills-1 .dock-pill[data-scene-idx='{s_i}']").click()
                     page.wait_for_timeout(60)
                     p_labels = page.evaluate("""() => Array.from(document.querySelectorAll('#dock-pills-3 .dock-pill')).map(el => el.textContent.trim())""")
-                    assert 3 <= len(p_labels) <= 7, f"[{browser_name}] Station {s_i} preset count invalid: {p_labels}"
+                    assert 3 <= len(p_labels) <= 9, f"[{browser_name}] Station {s_i} preset count invalid: {p_labels}"
                     for lbl in p_labels:
                         assert re.search(r"\bP[1-8]\b", lbl) is None, f"[{browser_name}] Station {s_i} leaked Pn prefix: {lbl}"
 
@@ -826,8 +851,8 @@ def main():
                     return { text: m.innerText, verified, pending, refs };
                 }""")
                 assert "Centroid (divides each median 2:1)" in gl_check["text"], f"[{browser_name}] Missing aligned EN Centroid in glossary"
-                assert len(gl_check["verified"]) == 3 and "Verified Papers" in gl_check["verified"][0], f"[{browser_name}] Bad verified badge: {gl_check['verified']}"
-                assert len(gl_check["pending"]) == 5, f"[{browser_name}] Unexpected pending badges: {gl_check['pending']}"
+                assert len(gl_check["verified"]) == 8 and "Verified Papers" in gl_check["verified"][0], f"[{browser_name}] Bad verified badge: {gl_check['verified']}"
+                assert len(gl_check["pending"]) == 0, f"[{browser_name}] Unexpected pending badges: {gl_check['pending']}"
                 for rtxt in gl_check["refs"]:
                     assert re.search(r"[\u4e00-\u9fff]", rtxt) is None, f"[{browser_name}] CJK leaked into EN .p-refs: {rtxt}"
                 if browser_name == "chromium":
@@ -836,11 +861,11 @@ def main():
                 page.click("#btn-lang")
 
                 # Deep-link ?scene= / ?station= aliases and live hashchange without reload
-                page.goto(f"{base_url}?scene=s3", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&scene=s3", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 assert page.evaluate("() => window.__sim.getState().sceneIdx") == 3, f"[{browser_name}] ?scene=s3 failed"
 
-                page.goto(f"{base_url}?station=6", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&station=6", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 assert page.evaluate("() => window.__sim.getState().sceneIdx") == 6, f"[{browser_name}] ?station=6 failed"
 
@@ -856,7 +881,7 @@ def main():
                 page.set_viewport_size({"width": 1280, "height": 800})
                 page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
                 page.wait_for_timeout(100)
-                assert page.locator("#dock-pills-2 .dock-pill[data-mode-id]").count() == 6, f"[{browser_name}] S6 expected 6 modes A-F"
+                assert page.locator("#dock-pills-2 .dock-pill[data-mode-id]").count() == 7, f"[{browser_name}] S6 expected 7 modes A-G"
 
                 page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-diameter']").click()
                 page.wait_for_timeout(100)
@@ -964,7 +989,7 @@ def main():
                 page.set_viewport_size({"width": 1280, "height": 800})
 
                 # 11h. V2.9 Agile Stick-Figure Tutor (fly-in, trap pop-in, free-drag, auto-facing, Pref 1 auto-restore, mobile safe zone)
-                page.goto(f"{base_url}?lang=zh&s=7&preset=s7-std&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&s=7&preset=s7-std&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.wait_for_timeout(650)
                 st_v29_init = page.evaluate("() => window.__sim.getState().tutorState")
@@ -1067,7 +1092,7 @@ def main():
                 page.set_viewport_size({"width": 1280, "height": 800})
 
                 # 11i. V3.0 Uni+ Flagship Design System, Console Order, 2-Row Slider Cards & Bottom-Left Scale Badge
-                page.goto(f"{base_url}?lang=zh&s=7&preset=s7-lead2&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&s=7&preset=s7-lead2&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.wait_for_timeout(550)
                 v30_m = page.evaluate("""() => {
@@ -1164,7 +1189,7 @@ def main():
                 page.set_viewport_size({"width": 1280, "height": 800})
 
                 # 11j. V3.1 Full Fusion Verification (SM16 S6 5-point, Notes Modal, Quiz 24+5+SVGs, Glossary Mini-Canvases, Mobile Drawer)
-                page.goto(f"{base_url}?lang=zh&s=6&preset=s6-bisector&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&s=6&preset=s6-bisector&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.wait_for_timeout(300)
 
@@ -1319,7 +1344,7 @@ def main():
                 page.set_viewport_size({"width": 1280, "height": 800})
 
                 # 11k. Exhaustive All-Stations x All-Modes Live Runtime Sweep & S3 Delta Fix
-                page.goto(f"{base_url}?lang=zh&paused=1", wait_until="domcontentloaded")
+                page.goto(f"{base_url}?debug=1&lang=zh&paused=1", wait_until="domcontentloaded")
                 page.wait_for_function("() => window.__ready === true", timeout=10000)
                 page.wait_for_timeout(120)
                 for s_idx in range(10):
@@ -1358,6 +1383,9 @@ def main():
                 page.wait_for_timeout(100)
                 dbg_gate = page.evaluate("() => ({ hasSim: typeof window.__sim === 'object', hasFilm: window.__film !== undefined })")
                 assert dbg_gate["hasSim"] is True and dbg_gate["hasFilm"] is False, f"[{browser_name}] V3.2 __film must be hidden without ?debug=1: {dbg_gate}"
+                page.goto(dbg_url(base_url), wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(80)
 
                 # P0 #2: preset -> mode clears activePreset & .pill-preset.on on S6 and S7
                 for si, pr_idx, mode_id in [(6, 1, "A"), (7, 0, "B")]:
@@ -1471,7 +1499,7 @@ def main():
                 page.wait_for_timeout(80)
                 tele_k0_list = page.evaluate("() => window.__sim.getTelemetry().map(x => x.t || '')")
                 tele_k0_eq = tele_k0_list[0] if tele_k0_list else ""
-                assert "x² + y²" not in tele_k0_eq and ("4x" in tele_k0_eq or "−4x" in tele_k0_eq), f"[{browser_name}] V3.2 S7 k=0 wrong equation: {tele_k0_list}"
+                assert tele_k0_eq == "2x + 3y + 2 = 0", f"[{browser_name}] V3.2 S7 k=0 wrong reduced equation: {tele_k0_list}"
 
                 # P1 #5: Modal Focus Trap (#quiz-modal 15 Tabs + #btn-quiz-back-all + opener restore; #notes-modal 5 Tabs)
                 page.evaluate("() => window.__sim.resetProgress()")
@@ -1598,6 +1626,1364 @@ def main():
                         if browser_name == "chromium" and dw == 1280 and lng == "zh":
                             page.screenshot(path=str(SHOTS_DIR / "51_desktop_v32_s6_clean_labels.png"))
                 page.evaluate("() => window.__sim.setLanguage('zh')")
+
+                # 11m. V4.0 Warm Cinema, Darwin Bird Mascot, Apollonius, 12 DSE Cards & Teacher Handbook
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.goto(dbg_url(base_url), wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(180)
+                v4_env = page.evaluate("""async () => {
+                    const bg = getComputedStyle(document.body).backgroundColor;
+                    await document.fonts.ready;
+                    const hasCaveat = Array.from(document.fonts).some(f => f.family.toLowerCase().includes('caveat'));
+                    const mascotFiles = ['darwin_idle.webp','darwin_fly.webp','darwin_happy.webp','darwin_think.webp','darwin_victory.webp','darwin_warn.webp'];
+                    const statuses = await Promise.all(mascotFiles.map(async (mf) => {
+                        const r = await fetch('./assets/mascot/' + mf);
+                        return { mf, status: r.status };
+                    }));
+                    const teleFont = getComputedStyle(document.querySelector('.tele-line') || document.body).fontFamily;
+                    return { bg, hasCaveat, teleFont, statuses };
+                }""")
+                assert v4_env["bg"] == "rgb(7, 6, 5)", f"[{browser_name}] V4 body bg not warm #070605: {v4_env['bg']}"
+                assert v4_env["hasCaveat"], f"[{browser_name}] V4 Caveat font not registered in document.fonts: {v4_env}"
+                assert "caveat" in v4_env["teleFont"].lower(), f"[{browser_name}] V4 .tele-line font not Caveat: {v4_env['teleFont']}"
+                for st_obj in v4_env["statuses"]:
+                    assert st_obj["status"] == 200, f"[{browser_name}] V4 mascot HTTP != 200: {st_obj}"
+                if browser_name == "chromium":
+                    page.wait_for_timeout(160)
+                    page.screenshot(path=str(SHOTS_DIR / "58_v4_desktop_s0_hand_panel.png"))
+
+                # S6 s6-dse2015 with Algebra Cancel proof card + Darwin Bird mascot
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-dse2015']").click()
+                page.wait_for_timeout(300)
+                alg_state = page.evaluate("""() => ({
+                    showAlg: window.__sim.getState().st.showAlgProof,
+                    btnTxt: (document.getElementById('btn-alg-proof')?.textContent || '').trim(),
+                    mascot: window.__sim.getState().tutorState?.mascot || null,
+                    subKeys: document.querySelectorAll('#subtitle .sub-key').length
+                })""")
+                assert alg_state["showAlg"] is True and "開" in alg_state["btnTxt"], f"[{browser_name}] V4 s6-dse2015 alg card state fail: {alg_state}"
+                assert alg_state["mascot"] is not None, f"[{browser_name}] V4 Darwin Bird snapshot.mascot missing: {alg_state}"
+                assert alg_state["subKeys"] >= 1, f"[{browser_name}] V4 subtitle keyword highlight missing: {alg_state}"
+                assert_layout_clean(page, f"{browser_name}-v4-s6-dse2015")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "53_v4_desktop_s6_hook_alg_darwin.png"))
+
+                # S6 s6-apollonius: k=2 -> slide k=1 (collapses to perp. bisector, keeps Row 3 pill lit!) -> back to k=2
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-apollonius']").click()
+                page.wait_for_timeout(180)
+                set_range("#controls input[aria-label='Apollonius Ratio k']", 1)
+                page.wait_for_timeout(160)
+                apo_k1 = page.evaluate("""() => ({
+                    k: window.__sim.getState().st.locusRatio,
+                    ap: window.__sim.getState().st.activePreset,
+                    onCnt: document.querySelectorAll("#dock-pills-3 .pill-preset[data-preset-id='s6-apollonius'].on").length,
+                    tele: window.__sim.getTelemetry().map(x => x.t || '').join(' | ')
+                })""")
+                assert apo_k1["k"] == 1 and apo_k1["ap"] == "s6-apollonius" and apo_k1["onCnt"] == 1, f"[{browser_name}] V4 Apollonius k=1 preset did not stay lit: {apo_k1}"
+                assert "垂直平分線" in apo_k1["tele"], f"[{browser_name}] V4 Apollonius k=1 collapse telemetry missing: {apo_k1}"
+                set_range("#controls input[aria-label='Apollonius Ratio k']", 2)
+                page.wait_for_timeout(200)
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "54_v4_desktop_s6_apollonius.png"))
+
+                # S6 s6-bisector: honest off-locus rejection at (3.29, 6.62) & exact magnetic snap at (3.03, 6.62)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-bisector']").click()
+                page.wait_for_timeout(160)
+                page.evaluate("() => window.__sim.dragPointWorld('P', 3.29, 6.62)")
+                page.wait_for_timeout(160)
+                off_bis = page.evaluate("""() => ({
+                    px: window.__sim.getState().st.px,
+                    py: window.__sim.getState().st.py,
+                    trailLen: window.__sim.getState().st.trail.length,
+                    tele: window.__sim.getTelemetry().map(x => x.t || '').join(' | '),
+                    clearTxt: (document.getElementById('btn-locus-clear')?.textContent || '').trim()
+                })""")
+                assert off_bis["trailLen"] == 0, f"[{browser_name}] V4 off-locus bisector pushed trail dot: {off_bis}"
+                assert "✓" not in off_bis["tele"], f"[{browser_name}] V4 off-locus bisector falsely showed check mark: {off_bis}"
+                assert "|PA − PB|" in off_bis["tele"], f"[{browser_name}] V4 off-locus bisector missing |PA − PB|: {off_bis}"
+                assert "(0)" in off_bis["clearTxt"], f"[{browser_name}] V4 off-locus clear button count wrong: {off_bis}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "59_v4_desktop_s6_offlocus_honest.png"))
+
+                page.evaluate("() => window.__sim.dragPointWorld('P', 3.03, 6.62)")
+                page.wait_for_timeout(160)
+                on_bis = page.evaluate("""() => ({
+                    px: window.__sim.getState().st.px,
+                    py: window.__sim.getState().st.py,
+                    trail: window.__sim.getState().st.trail,
+                    tele: window.__sim.getTelemetry().map(x => x.t || '').join(' | '),
+                    clearTxt: (document.getElementById('btn-locus-clear')?.textContent || '').trim()
+                })""")
+                assert abs(on_bis["px"] - 3.0) < 1e-6, f"[{browser_name}] V4 bisector did not magnetically snap to x=3: {on_bis}"
+                assert len(on_bis["trail"]) == 1 and abs(on_bis["trail"][0]["x"] - 3.0) < 1e-6, f"[{browser_name}] V4 bisector exact trail dot mismatch: {on_bis}"
+                assert "PA = PB ✓" in on_bis["tele"], f"[{browser_name}] V4 exact bisector telemetry missing PA = PB ✓: {on_bis}"
+                assert "(1)" in on_bis["clearTxt"], f"[{browser_name}] V4 clear button did not live-update to (1): {on_bis}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "60_v4_desktop_s6_exact_bisector.png"))
+
+                # Teacher Mode ON -> #teacher-cue-bar visible + #notes-modal defaults to Teacher Handbook tab
+                page.click("#btn-teacher")
+                page.wait_for_timeout(120)
+                cue_ok = page.evaluate("""() => {
+                    const bar = document.getElementById('teacher-cue-bar');
+                    return { hidden: bar.hidden, disp: getComputedStyle(bar).display, txt: (bar.textContent || '').trim() };
+                }""")
+                assert cue_ok["hidden"] is False and cue_ok["disp"] != "none" and len(cue_ok["txt"]) > 10, f"[{browser_name}] V4 #teacher-cue-bar not visible: {cue_ok}"
+                page.click("#btn-notes")
+                page.wait_for_timeout(140)
+                hb_ok = page.evaluate("""() => ({
+                    tabOn: document.querySelector('#notes-modal [data-notes-main="handbook"]')?.classList.contains('on'),
+                    flowCards: document.querySelectorAll('#notes-modal .hb-grid .hb-card').length,
+                    hasBoard: Boolean(document.querySelector('#notes-modal .hb-board')),
+                    exitCards: document.querySelectorAll('#notes-modal .hb-exit-grid .hb-exit-card').length
+                })""")
+                assert hb_ok["tabOn"] and hb_ok["flowCards"] >= 3 and hb_ok["hasBoard"] and hb_ok["exitCards"] == 3, f"[{browser_name}] V4 Teacher Handbook failed: {hb_ok}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "55_v4_desktop_teacher_handbook.png"))
+                page.click("#btn-notes-close")
+                page.wait_for_timeout(80)
+                page.click("#btn-teacher")
+                page.wait_for_timeout(80)
+
+                # #glossary-modal 12 DSE Locus Cards + family filters + jump button
+                page.click("#btn-glossary")
+                page.wait_for_timeout(140)
+                cnt_all = page.locator("#dse-locus-cards .dse-card").count()
+                page.locator("#dse-locus-cards button[data-dse-fam='circle']").click()
+                page.wait_for_timeout(60)
+                cnt_cir = page.locator("#dse-locus-cards .dse-card").count()
+                page.locator("#dse-locus-cards button[data-dse-fam='bisector']").click()
+                page.wait_for_timeout(60)
+                cnt_bis = page.locator("#dse-locus-cards .dse-card").count()
+                assert (cnt_all, cnt_cir, cnt_bis) == (12, 4, 6), f"[{browser_name}] V4 DSE card filter counts mismatch: {(cnt_all, cnt_cir, cnt_bis)}"
+                page.locator("#dse-locus-cards button[data-dse-jump='s6-dse2015']").first.click()
+                page.wait_for_timeout(120)
+                assert page.locator("#glossary-modal.open").count() == 0, f"[{browser_name}] V4 DSE card jump did not close glossary"
+                assert page.evaluate("() => window.__sim.getState().sceneIdx === 6 && window.__sim.getState().st.activePreset === 's6-dse2015'"), f"[{browser_name}] V4 DSE card jump target wrong"
+
+                # Deep-link ?s=6&beat=2&still=1 lands paused at beatIdx 1
+                page.goto(f"{base_url}?debug=1&s=6&beat=2&still=1", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(100)
+                dl_v4 = page.evaluate("() => ({ s: window.__sim.getState().sceneIdx, b: window.__sim.getState().beatIdx, playing: window.__sim.getState().playing })")
+                assert dl_v4 == {"s": 6, "b": 1, "playing": False}, f"[{browser_name}] V4 ?s=6&beat=2&still=1 failed: {dl_v4}"
+
+                # S8 warm four centres screenshot
+                page.goto(dbg_url(base_url), wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='8']").click()
+                page.wait_for_timeout(200)
+                assert_layout_clean(page, f"{browser_name}-v4-s8-warm")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "56_v4_desktop_s8_centres_warm.png"))
+
+                # Mobile 390x844 warm cinema + Theatre clearRatio + WA safe zone
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.wait_for_timeout(180)
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(120)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-dse2015']").click()
+                page.wait_for_timeout(220)
+                assert_layout_clean(page, f"{browser_name}-v4-mobile-390-warm")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "57_v4_mobile_390_warm.png"))
+                page.click("#btn-theatre")
+                page.wait_for_timeout(140)
+                v4_th = check_theatre_metrics(page, browser_name, "v4-390-warm")
+                assert v4_th["clearRatio"] >= 0.68, f"[{browser_name}] V4 mobile theatre clearRatio < 0.68: {v4_th}"
+                page.click("#btn-theatre-exit")
+                page.wait_for_timeout(80)
+
+                # 11n. Option A: Widescreen 1:1 Equal-Aspect, Zoom +/-/Fit/Reset, Wheel Anchor Zoom, Blank Pan & Mobile
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.goto(dbg_url(base_url), wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(120)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-circle']").click()
+                page.wait_for_timeout(160)
+                set_range("#controls input[type='range']", 5.5)
+                page.wait_for_timeout(180)
+                c55 = page.evaluate("""() => ({
+                    pm: window.__sim.getPlotMetrics(),
+                    view: window.__sim.getView(),
+                    r: window.__sim.getState().st.locusR,
+                    fitCls: document.getElementById('btn-zoom-fit').className,
+                    zoomVis: !document.getElementById('stage-zoom').hidden,
+                })""")
+                assert c55["zoomVis"] and c55["r"] == 5.5, f"[{browser_name}] V4 S6 circle r=5.5 setup fail: {c55}"
+                assert c55["pm"]["equalAspect"] is True, f"[{browser_name}] V4 S6 widescreen lost equalAspect: {c55}"
+                assert c55["pm"]["area"]["w"] > c55["pm"]["area"]["h"], f"[{browser_name}] V4 S6 plot box not widescreen: {c55['pm']['area']}"
+                b55 = c55["pm"]["bounds"]
+                assert b55["x0"] <= -5.5 and b55["x1"] >= 5.5 and b55["y0"] <= -5.5 and b55["y1"] >= 5.5, f"[{browser_name}] V4 S6 circle r=5.5 clipped: {b55}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "61_v4_desktop_s6_circle_r55_wide.png"))
+
+                # Zoom in twice -> needs-fit pulse -> Fit restores full circle
+                page.click("#btn-zoom-in")
+                page.click("#btn-zoom-in")
+                page.wait_for_timeout(120)
+                z_in = page.evaluate("""() => ({
+                    view: window.__sim.getView(),
+                    pm: window.__sim.getPlotMetrics(),
+                    pct: document.getElementById('btn-zoom-reset').textContent.trim(),
+                    needsFit: document.getElementById('btn-zoom-fit').classList.contains('needs-fit')
+                })""")
+                assert z_in["view"]["zoom"] > 1.5 and z_in["pm"]["equalAspect"] is True, f"[{browser_name}] Zoom-in fail: {z_in}"
+                assert z_in["pct"].endswith("%") and z_in["pct"] != "100%", f"[{browser_name}] Zoom pct label stale: {z_in}"
+                assert z_in["needsFit"] is True, f"[{browser_name}] Zoom-in did not highlight Fit button: {z_in}"
+
+                page.click("#btn-zoom-fit")
+                page.wait_for_timeout(140)
+                z_fit = page.evaluate("""() => ({
+                    view: window.__sim.getView(),
+                    pm: window.__sim.getPlotMetrics(),
+                    needsFit: document.getElementById('btn-zoom-fit').classList.contains('needs-fit')
+                })""")
+                bf = z_fit["pm"]["bounds"]
+                assert z_fit["needsFit"] is False and bf["x0"] <= -5.5 and bf["x1"] >= 5.5 and bf["y0"] <= -5.5 and bf["y1"] >= 5.5, f"[{browser_name}] Fit button did not enclose r=5.5: {z_fit}"
+
+                # Zoom out
+                page.click("#btn-zoom-out")
+                page.wait_for_timeout(100)
+                z_out = page.evaluate("() => window.__sim.getView().zoom")
+                assert z_out < z_fit["view"]["zoom"], f"[{browser_name}] Zoom-out did not shrink zoom: {z_out} vs {z_fit['view']}"
+
+                # Wheel anchor zoom inside plot area (away from A(0,0) and P(3,0))
+                page.click("#btn-zoom-reset")
+                page.wait_for_timeout(100)
+                cbox = page.locator("#screen").bounding_box()
+                anchor_info = page.evaluate("""() => {
+                    const pm = window.__sim.getPlotMetrics();
+                    const a = pm.area;
+                    const qx = a.x + a.w * 0.78;
+                    const qy = a.y + a.h * 0.25;
+                    const wx = pm.bounds.x0 + ((qx - a.x) / a.w) * (pm.bounds.x1 - pm.bounds.x0);
+                    const wy = pm.bounds.y0 + ((a.y + a.h - qy) / a.h) * (pm.bounds.y1 - pm.bounds.y0);
+                    return { qx, qy, wx, wy, z0: window.__sim.getView().zoom };
+                }""")
+                page.mouse.move(cbox["x"] + anchor_info["qx"], cbox["y"] + anchor_info["qy"])
+                page.mouse.wheel(0, -120)
+                page.wait_for_timeout(120)
+                after_w = page.evaluate("""(info) => {
+                    const pm = window.__sim.getPlotMetrics();
+                    const a = pm.area;
+                    const wx = pm.bounds.x0 + ((info.qx - a.x) / a.w) * (pm.bounds.x1 - pm.bounds.x0);
+                    const wy = pm.bounds.y0 + ((a.y + a.h - info.qy) / a.h) * (pm.bounds.y1 - pm.bounds.y0);
+                    return { wx, wy, z1: window.__sim.getView().zoom };
+                }""", anchor_info)
+                assert after_w["z1"] > anchor_info["z0"], f"[{browser_name}] Wheel zoom did not increase zoom: {after_w}"
+                assert abs(after_w["wx"] - anchor_info["wx"]) < 0.05 and abs(after_w["wy"] - anchor_info["wy"]) < 0.05, f"[{browser_name}] Wheel zoom drifted anchor: {anchor_info} -> {after_w}"
+
+                # Blank-area pan must shift panX/panY without dragging point P
+                st_before_pan = page.evaluate("() => ({ px: window.__sim.getState().st.px, py: window.__sim.getState().st.py, v: window.__sim.getView() })")
+                sx_pan = cbox["x"] + anchor_info["qx"]
+                sy_pan = cbox["y"] + anchor_info["qy"]
+                page.mouse.move(sx_pan, sy_pan)
+                page.mouse.down()
+                page.mouse.move(sx_pan + 60, sy_pan + 40, steps=6)
+                page.mouse.up()
+                page.wait_for_timeout(120)
+                st_after_pan = page.evaluate("() => ({ px: window.__sim.getState().st.px, py: window.__sim.getState().st.py, v: window.__sim.getView() })")
+                assert abs(st_after_pan["px"] - st_before_pan["px"]) < 1e-6 and abs(st_after_pan["py"] - st_before_pan["py"]) < 1e-6, f"[{browser_name}] Blank pan moved point P: {st_before_pan} -> {st_after_pan}"
+                assert abs(st_after_pan["v"]["panX"] - st_before_pan["v"]["panX"]) > 0.1 and abs(st_after_pan["v"]["panY"] - st_before_pan["v"]["panY"]) > 0.1, f"[{browser_name}] Blank pan did not shift viewport: {st_before_pan} -> {st_after_pan}"
+
+                page.click("#btn-zoom-reset")
+                page.wait_for_timeout(100)
+                v_rst = page.evaluate("() => window.__sim.getView()")
+                assert v_rst == {"zoom": 1, "panX": 0, "panY": 0}, f"[{browser_name}] Zoom reset failed: {v_rst}"
+
+                # S8 obtuse Fit shows O, H, and circumcircle with equalAspect
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='8']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s8-obtuse']").click()
+                page.wait_for_timeout(140)
+                page.click("#btn-zoom-fit")
+                page.wait_for_timeout(180)
+                s8_fit = page.evaluate("""() => ({
+                    pm: window.__sim.getPlotMetrics(),
+                    needsFit: document.getElementById('btn-zoom-fit').classList.contains('needs-fit')
+                })""")
+                assert s8_fit["pm"]["equalAspect"] is True and s8_fit["needsFit"] is False, f"[{browser_name}] S8 obtuse Fit fail: {s8_fit}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "62_v4_desktop_s8_obtuse_fit.png"))
+
+                # S9 hides #stage-zoom; S0 shows it
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='9']").click()
+                page.wait_for_timeout(120)
+                assert page.evaluate("() => document.getElementById('stage-zoom').hidden") is True, f"[{browser_name}] S9 did not hide #stage-zoom"
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='0']").click()
+                page.wait_for_timeout(120)
+                assert page.evaluate("() => document.getElementById('stage-zoom').hidden") is False, f"[{browser_name}] S0 hid #stage-zoom"
+                page.click("#btn-zoom-out")
+                page.wait_for_timeout(80)
+                assert page.evaluate("() => window.__sim.getView().zoom") < 1, f"[{browser_name}] S0 zoom-out failed"
+
+                # Mobile 390x844: zoom bar clear of scale badge/hud/subtitle + Theatre Mode clear of exit btn
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-circle']").click()
+                page.wait_for_timeout(180)
+                mob_z = page.evaluate("""() => {
+                    const ov = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+                    const z = document.getElementById('stage-zoom').getBoundingClientRect();
+                    const sc = document.getElementById('stage-scale').getBoundingClientRect();
+                    const hud = document.querySelector('.hud').getBoundingClientRect();
+                    const sub = document.getElementById('subtitle').getBoundingClientRect();
+                    return { zW: z.width, ovSc: ov(z, sc), ovHud: ov(z, hud), ovSub: ov(z, sub) };
+                }""")
+                assert mob_z["zW"] > 0 and mob_z["ovSc"] < 1 and mob_z["ovHud"] < 1 and mob_z["ovSub"] < 1, f"[{browser_name}] Mobile zoom bar overlap: {mob_z}"
+                assert_layout_clean(page, f"{browser_name}-v4-mobile-390-zoom")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "63_v4_mobile_390_zoom_wide.png"))
+                page.click("#btn-theatre")
+                page.wait_for_timeout(140)
+                th_z = check_theatre_metrics(page, browser_name, "v4-390-zoom-theatre")
+                th_ov = page.evaluate("""() => {
+                    const z = document.getElementById('stage-zoom').getBoundingClientRect();
+                    const ex = document.getElementById('btn-theatre-exit').getBoundingClientRect();
+                    return Math.max(0, Math.min(z.right, ex.right) - Math.max(z.left, ex.left)) * Math.max(0, Math.min(z.bottom, ex.bottom) - Math.max(z.top, ex.top));
+                }""")
+                assert th_ov < 1 and th_z["clearRatio"] >= 0.68, f"[{browser_name}] Theatre zoom overlaps exit btn: ov={th_ov}, {th_z}"
+                page.click("#btn-theatre-exit")
+                page.wait_for_timeout(80)
+
+                # 11o. Option B — S6 MathVow Kinetic Locus Modes (all 7 modes / 8 sub-modes), takeover & replay restore
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(120)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-dse2015']").click()
+                page.wait_for_timeout(140)
+                ks0 = page.evaluate("""() => ({
+                    active: window.__sim.getS6KineticState().active,
+                    btnOn: document.getElementById('btn-locus-kinetic')?.classList.contains('on'),
+                })""")
+                assert ks0["active"] is True and ks0["btnOn"] is True, f"[{browser_name}] S6 kinetic demo not active by default: {ks0}"
+
+                page.evaluate("() => window.__sim.setLoopFrac(0.10)")
+                page.wait_for_timeout(80)
+                p_lo = page.evaluate("() => window.__sim.getS6KineticState().pose")
+                page.evaluate("() => window.__sim.setLoopFrac(0.45)")
+                page.wait_for_timeout(80)
+                p_hi = page.evaluate("() => window.__sim.getS6KineticState().pose")
+                assert p_lo and p_hi and abs(p_lo["ev"]["PA"] - p_lo["ev"]["PB"]) < 1e-6 and abs(p_hi["ev"]["PA"] - p_hi["ev"]["PB"]) < 1e-6, f"[{browser_name}] S6 bisector kinetic off-locus: {p_lo} / {p_hi}"
+                assert (p_lo["P"]["x"] - 1.5) * (p_hi["P"]["x"] - 1.5) < 0, f"[{browser_name}] S6 bisector kinetic did not cross M(1.5, 2.5): {p_lo['P']} -> {p_hi['P']}"
+                page.evaluate("() => window.__sim.setLoopFrac(0.16)")
+                page.wait_for_timeout(120)
+                assert_layout_clean(page, f"{browser_name}-v4-s6-kinetic-bisector")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "64_v4_desktop_s6_kinetic_bisector_2015.png"))
+
+                # Diameter ∠APB = 90°
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-diameter']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.32)")
+                page.wait_for_timeout(120)
+                kd = page.evaluate("() => window.__sim.getS6KineticState().pose")
+                assert kd and kd["valid"] and abs(kd["ev"]["angleDeg"] - 90.0) < 0.1, f"[{browser_name}] S6 diameter kinetic angle != 90: {kd}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "65_v4_desktop_s6_kinetic_diameter_90.png"))
+
+                # Apollonius PA = 2·PB
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-apollonius']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.28)")
+                page.wait_for_timeout(120)
+                ka = page.evaluate("() => window.__sim.getS6KineticState().pose")
+                assert ka and ka["valid"] and abs(ka["ev"]["PA"] - 2.0 * ka["ev"]["PB"]) < 1e-5, f"[{browser_name}] S6 apollonius kinetic ratio drift: {ka}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "66_v4_desktop_s6_kinetic_apollonius.png"))
+
+                # Parabola PA = d(P, L)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-parabola']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.22)")
+                page.wait_for_timeout(120)
+                kp = page.evaluate("() => window.__sim.getS6KineticState().pose")
+                assert kp and kp["valid"] and abs(kp["ev"]["PA"] - kp["ev"]["dL"]) < 1e-5, f"[{browser_name}] S6 parabola kinetic PA != dL: {kp}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "67_v4_desktop_s6_kinetic_parabola.png"))
+
+                # Dual angle bisector branch swap
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-angle']").click()
+                page.wait_for_timeout(80)
+                page.evaluate("() => window.__sim.setLoopFrac(0.25)")
+                page.wait_for_timeout(60)
+                b0 = page.evaluate("() => window.__sim.getS6KineticState().pose.branchIdx")
+                page.evaluate("() => window.__sim.setLoopFrac(0.75)")
+                page.wait_for_timeout(60)
+                b1 = page.evaluate("() => window.__sim.getS6KineticState().pose.branchIdx")
+                assert b0 == 0 and b1 == 1, f"[{browser_name}] S6 angle kinetic branches failed: {b0} -> {b1}"
+
+                # Manual takeover on drag P -> Replay restores kinetic demo
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-bisector']").click()
+                page.wait_for_timeout(80)
+                page.evaluate("() => window.__sim.dragPointWorld('P', 3.29, 6.62)")
+                page.wait_for_timeout(100)
+                taken = page.evaluate("""() => ({
+                    kd: window.__sim.getState().st.kineticDemo,
+                    active: window.__sim.getS6KineticState().active,
+                    btnOn: document.getElementById('btn-locus-kinetic')?.classList.contains('on'),
+                    trailLen: window.__sim.getState().st.trail.length,
+                })""")
+                assert taken == {"kd": False, "active": False, "btnOn": False, "trailLen": 0}, f"[{browser_name}] Manual takeover failed: {taken}"
+                page.click("#btn-replay")
+                page.wait_for_timeout(120)
+                restored = page.evaluate("""() => ({
+                    kd: window.__sim.getState().st.kineticDemo,
+                    active: window.__sim.getS6KineticState().active,
+                })""")
+                assert restored == {"kd": True, "active": True}, f"[{browser_name}] Replay did not restore kinetic demo: {restored}"
+
+                # Mobile 390x844 S6 kinetic bisector (2015 P2 Q24)
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-dse2015']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.18)")
+                page.wait_for_timeout(140)
+                assert_layout_clean(page, f"{browser_name}-v4-mobile-390-s6-kinetic")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "68_v4_mobile_390_s6_kinetic_bisector.png"))
+
+                # 11p. A-tier Kinetic Upgrades — S2 perp dial, S7 chord/tangent/line, S8 swing/construct + mobile 390x844
+                page.set_viewport_size({"width": 1280, "height": 800})
+
+                # S2 perp: trap dwell (u=0.24) + exact 90° lock (u=0.70) + manual m2 takeover + replay restore
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='2']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s2-perp']").click()
+                page.wait_for_timeout(100)
+                ks2_0 = page.evaluate("() => ({ scene: window.__sim.getKineticState().sceneId, active: window.__sim.getKineticState().active, btnOn: document.getElementById('btn-s2-kinetic')?.classList.contains('on') })")
+                assert ks2_0 == {"scene": "s2", "active": True, "btnOn": True}, f"[{browser_name}] S2 kinetic not active: {ks2_0}"
+
+                page.evaluate("() => window.__sim.setLoopFrac(0.24)")
+                page.wait_for_timeout(120)
+                s2_trap = page.evaluate("() => window.__sim.getKineticState().pose")
+                assert s2_trap and s2_trap["atTrap"] is True and s2_trap["isPerp"] is False, f"[{browser_name}] S2 trap dwell fail: {s2_trap}"
+                assert_layout_clean(page, f"{browser_name}-v4-s2-kinetic-trap")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "70_v4_desktop_s2_kinetic_perp_trap.png"))
+
+                page.evaluate("() => window.__sim.setLoopFrac(0.70)")
+                page.wait_for_timeout(120)
+                s2_lock = page.evaluate("() => window.__sim.getKineticState().pose")
+                assert s2_lock and s2_lock["isPerp"] is True and abs(s2_lock["prod"] + 1) < 1e-4, f"[{browser_name}] S2 90° lock fail: {s2_lock}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "69_v4_desktop_s2_kinetic_perp_90.png"))
+
+                page.evaluate("""() => {
+                    const inp = document.querySelector("#controls input[aria-label='L₂ 斜率 m₂'], #controls input[aria-label='L₂ slope m₂']");
+                    inp.value = '-1.5';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                }""")
+                page.wait_for_timeout(80)
+                s2_off = page.evaluate("() => ({ kd: window.__sim.getState().st.kineticDemo, active: window.__sim.getKineticState().active, btnOn: document.getElementById('btn-s2-kinetic')?.classList.contains('on') })")
+                assert s2_off == {"kd": False, "active": False, "btnOn": False}, f"[{browser_name}] S2 manual m2 slider failed takeover: {s2_off}"
+                page.click("#btn-replay")
+                page.wait_for_timeout(100)
+                assert page.evaluate("() => window.__sim.getKineticState().active") is True, f"[{browser_name}] S2 replay did not restore kineticDemo"
+
+                # S7 chord2017: rotating chord with bisector always through G(3, 2)
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-chord-2017']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.0)")
+                page.wait_for_timeout(80)
+                ch0 = page.evaluate("() => window.__sim.getKineticState().pose")
+                page.evaluate("() => window.__sim.setLoopFrac(0.25)")
+                page.wait_for_timeout(120)
+                ch1 = page.evaluate("() => window.__sim.getKineticState().pose")
+                assert ch0 and ch1 and ch0["bisectorPassesG"] is True and ch1["bisectorPassesG"] is True and abs(ch1["angA"] - ch0["angA"]) > 0.2, f"[{browser_name}] S7 chord2017 kinetic fail: {ch0} -> {ch1}"
+                assert_layout_clean(page, f"{browser_name}-v4-s7-kinetic-chord")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "71_v4_desktop_s7_kinetic_chord_2017.png"))
+
+                # S7 tangent2024: pincers sweep + manual U.x takeover keeping activePreset + replay restore
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-tangent-2024']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.0)")
+                page.wait_for_timeout(80)
+                t0_pose = page.evaluate("() => window.__sim.getKineticState().pose")
+                page.evaluate("() => window.__sim.setLoopFrac(0.40)")
+                page.wait_for_timeout(120)
+                t1_pose = page.evaluate("() => window.__sim.getKineticState().pose")
+                assert t0_pose and t1_pose and t0_pose["tan"]["valid"] is True and t1_pose["tan"]["valid"] is True, f"[{browser_name}] S7 tangent2024 invalid: {t0_pose} / {t1_pose}"
+                assert abs(t1_pose["U"]["x"] - t0_pose["U"]["x"]) > 0.5 or abs(t1_pose["U"]["y"] - t0_pose["U"]["y"]) > 0.5, f"[{browser_name}] S7 tangent2024 U did not move"
+                assert_layout_clean(page, f"{browser_name}-v4-s7-kinetic-tangent")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "72_v4_desktop_s7_kinetic_tangent_2024.png"))
+
+                page.evaluate("""() => {
+                    const inp = document.querySelector("#controls input[aria-label='U.x']");
+                    inp.value = '11';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                }""")
+                page.wait_for_timeout(80)
+                s7_off = page.evaluate("() => ({ kd: window.__sim.getState().st.kineticDemo, ap: window.__sim.getState().st.activePreset, onCnt: document.querySelectorAll(\"#dock-pills-3 .pill-preset[data-preset-id='s7-tangent-2024'].on\").length })")
+                assert s7_off == {"kd": False, "ap": "s7-tangent-2024", "onCnt": 1}, f"[{browser_name}] S7 manual slider broke takeover/preset: {s7_off}"
+                page.click("#btn-replay")
+                page.wait_for_timeout(100)
+                assert page.evaluate("() => window.__sim.getState().st.kineticDemo") is True, f"[{browser_name}] S7 replay did not restore kineticDemo"
+
+                # S7 line kinetic: tangency dwell at u=0.45 and secant at u=0.78
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='B']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.45)")
+                page.wait_for_timeout(80)
+                ln_tan = page.evaluate("() => window.__sim.getKineticState().pose")
+                page.evaluate("() => window.__sim.setLoopFrac(0.78)")
+                page.wait_for_timeout(80)
+                ln_sec = page.evaluate("() => window.__sim.getKineticState().pose")
+                assert ln_tan and ln_tan["atTangent"] is True and ln_sec and ln_sec["res"]["relation"] == "secant", f"[{browser_name}] S7 line kinetic fail: {ln_tan} / {ln_sec}"
+
+                # S8 free swing acute -> obtuse (O & H outside) + construct stroke-reveal
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='8']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s8-acute']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.68)")
+                page.wait_for_timeout(120)
+                s8_obt_k = page.evaluate("() => window.__sim.getKineticState().pose")
+                assert s8_obt_k and s8_obt_k["mode"] == "swing" and s8_obt_k["isObtuse"] is True and s8_obt_k["t"]["outside"]["O"] is True and s8_obt_k["t"]["outside"]["H"] is True, f"[{browser_name}] S8 acute->obtuse swing fail: {s8_obt_k}"
+                assert_layout_clean(page, f"{browser_name}-v4-s8-kinetic-obtuse")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "73_v4_desktop_s8_kinetic_obtuse_swing.png"))
+
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='B']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.32)")
+                page.wait_for_timeout(80)
+                s8_con_k = page.evaluate("() => window.__sim.getKineticState().pose")
+                assert s8_con_k and s8_con_k["mode"] == "construct" and 0 < s8_con_k["stepProgress"] < 1, f"[{browser_name}] S8 construct stroke-reveal fail: {s8_con_k}"
+
+                # V4.1 (A + B + C1): Diameter crash guard, #err auto-clear, dynamic slider bounds, and C1 live tracking
+                page.set_viewport_size({"width": 1440, "height": 900})
+
+                # (1) S6 s6-diameter: sliding B.x onto A.x=0 never crashes and guards coincidence
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-diameter']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("""() => {
+                    const inp = document.querySelector("#controls input[aria-label='B.x']");
+                    inp.value = '0';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                }""")
+                page.wait_for_timeout(100)
+                diam_res = page.evaluate("""() => {
+                    const st = window.__sim.getState().st;
+                    const err = document.querySelector('#err');
+                    const bxInp = document.querySelector("#controls input[aria-label='B.x']");
+                    return {
+                        bx: st.locusBx,
+                        ax: st.locusAx,
+                        bxVal: Number(bxInp.value),
+                        errVisible: err ? getComputedStyle(err).display !== 'none' : false,
+                    };
+                }""")
+                assert abs(diam_res["bx"] - diam_res["ax"]) >= 0.49, f"[{browser_name}] V4.1 S6 B.x coincided with A: {diam_res}"
+                assert abs(diam_res["bxVal"] - diam_res["bx"]) < 1e-6, f"[{browser_name}] V4.1 S6 B.x slider desync: {diam_res}"
+                assert diam_res["errVisible"] is False, f"[{browser_name}] V4.1 S6 #err visible after B.x=0: {diam_res}"
+
+                # (2) Error banner auto-recovery on valid redraw
+                page.evaluate("""() => {
+                    const err = document.querySelector('#err');
+                    err.textContent = 'simulated error';
+                    err.style.display = 'block';
+                    window.__sim.setLoopFrac(0.22);
+                }""")
+                page.wait_for_timeout(100)
+                err_after = page.evaluate("() => getComputedStyle(document.querySelector('#err')).display")
+                assert err_after == "none", f"[{browser_name}] V4.1 #err did not auto-clear after valid draw: {err_after}"
+
+                # (8) C1 kinetic slider tracking + seamless handoff on S6 s6-diameter
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-diameter']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.35)")
+                page.wait_for_timeout(140)
+                k_track = page.evaluate("""() => {
+                    const pxInp = document.querySelector("#controls input[aria-label='P.x']");
+                    const pyInp = document.querySelector("#controls input[aria-label='P.y']");
+                    const kp = window.__sim.getS6KineticState().pose?.P;
+                    return {
+                        pxLive: pxInp.closest('.slider').classList.contains('kinetic-live'),
+                        pyLive: pyInp.closest('.slider').classList.contains('kinetic-live'),
+                        pxVal: Number(pxInp.value),
+                        pyVal: Number(pyInp.value),
+                        kp,
+                    };
+                }""")
+                assert k_track["pxLive"] is True and k_track["pyLive"] is True, f"[{browser_name}] V4.1 C1 .kinetic-live missing: {k_track}"
+                assert k_track["kp"] and abs(k_track["pxVal"] - k_track["kp"]["x"]) < 0.15 and abs(k_track["pyVal"] - k_track["kp"]["y"]) < 0.15, f"[{browser_name}] V4.1 C1 slider not tracking kinetic P: {k_track}"
+                assert_layout_clean(page, f"{browser_name}-v41-s6-kinetic-sliders")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "75_v41_desktop_s6_kinetic_sliders.png"))
+
+                # Touch P.x only -> kineticDemo turns OFF, .kinetic-live clears, st.py locks atomically to live kp.y (not old preset py=5)
+                handoff = page.evaluate("""() => {
+                    const liveP = window.__sim.getS6KineticState().pose?.P;
+                    const expectedPy = liveP ? liveP.y : null;
+                    const pxInp = document.querySelector("#controls input[aria-label='P.x']");
+                    pxInp.value = '4.2';
+                    pxInp.dispatchEvent(new Event('input', { bubbles: true }));
+                    const st = window.__sim.getState().st;
+                    const pyInp = document.querySelector("#controls input[aria-label='P.y']");
+                    return {
+                        expectedPy,
+                        kd: st.kineticDemo,
+                        py: st.py,
+                        pxLive: pxInp.closest('.slider').classList.contains('kinetic-live'),
+                        pyLive: pyInp.closest('.slider').classList.contains('kinetic-live'),
+                    };
+                }""")
+                assert handoff["kd"] is False and handoff["pxLive"] is False and handoff["pyLive"] is False, f"[{browser_name}] V4.1 C1 handoff failed: {handoff}"
+                assert handoff["expectedPy"] is not None and abs(handoff["py"] - handoff["expectedPy"]) < 0.06, f"[{browser_name}] V4.1 C1 sibling P.y jumped instead of locking to live kp.y: {handoff}"
+
+                # (5) S6 widescreen P drag beyond old max 9.5 expands P.x slider max dynamically
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s6-diameter']").click()
+                page.wait_for_timeout(100)
+                px_exp = page.evaluate("""() => {
+                    window.__sim.dragPointWorld('P', 12.0, 5.0);
+                    const inp = document.querySelector("#controls input[aria-label='P.x']");
+                    return { max: Number(inp.max), val: Number(inp.value), stPx: window.__sim.getState().st.px };
+                }""")
+                assert px_exp["max"] >= 11 and abs(px_exp["val"] - px_exp["stPx"]) < 0.1, f"[{browser_name}] V4.1 S6 P.x drag did not expand slider: {px_exp}"
+
+                # (3) S3 Fence P 24 -> 40 -> x=18 -> Fence P 12 clamps st.x & syncs --pct
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='3']").click()
+                page.wait_for_timeout(100)
+                s3_dyn = page.evaluate("""() => {
+                    const sF = document.querySelector("#controls input[aria-label*='總圍欄 P']");
+                    const sX = document.querySelector("#controls input[aria-label*='闊度 x']");
+                    sF.value = '40'; sF.dispatchEvent(new Event('input', { bubbles: true }));
+                    const max40 = Number(sX.max);
+                    sX.value = '18'; sX.dispatchEvent(new Event('input', { bubbles: true }));
+                    sF.value = '12'; sF.dispatchEvent(new Event('input', { bubbles: true }));
+                    return {
+                        max40,
+                        max12: Number(sX.max),
+                        val12: Number(sX.value),
+                        stX: window.__sim.getState().st.x,
+                        pct: sX.style.getPropertyValue('--pct'),
+                    };
+                }""")
+                assert s3_dyn["max40"] >= 22 and s3_dyn["max12"] == 13 and s3_dyn["stX"] == 13 and s3_dyn["val12"] == 13 and s3_dyn["pct"] == "100%", f"[{browser_name}] V4.1 S3 Fence P sync fail: {s3_dyn}"
+
+                # (4) S0 dynamic Usage x max when break-even exceeds 20 GB
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='0']").click()
+                page.wait_for_timeout(100)
+                s0_max = page.evaluate("""() => {
+                    const sA = document.querySelector("#controls input[aria-label*='Plan A']");
+                    const sBase = document.querySelector("#controls input[aria-label*='月費']");
+                    const sB = document.querySelector("#controls input[aria-label*='Plan B 每']");
+                    const sX = document.querySelector("#controls input[aria-label*='用量 x']");
+                    sA.value = '80'; sA.dispatchEvent(new Event('input', { bubbles: true }));
+                    sBase.value = '700'; sBase.dispatchEvent(new Event('input', { bubbles: true }));
+                    sB.value = '60'; sB.dispatchEvent(new Event('input', { bubbles: true }));
+                    return Number(sX.max);
+                }""")
+                assert s0_max >= 35, f"[{browser_name}] V4.1 S0 Usage x max did not expand for 35 GB break-even: {s0_max}"
+
+                # (6) S7 line mode m=3 analytic tangent + drag near tangency + chord2017 max 6.28
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='B']").click()
+                page.wait_for_timeout(100)
+                s7_tan = page.evaluate("""() => {
+                    const sM = document.querySelector("#controls input[aria-label='m (斜率)']");
+                    sM.value = '3'; sM.dispatchEvent(new Event('input', { bubbles: true }));
+                    const btns = [...document.querySelectorAll('#controls button')];
+                    const snap = btns.find(b => b.textContent.includes('Δ=0'));
+                    if (snap) snap.click();
+                    const afterSnapB = window.__sim.getState().st.lineB;
+                    window.__sim.dragPointWorld('line', 0, 15.8);
+                    const sB = document.querySelector("#controls input[aria-label='b (截距)']");
+                    return { bMax: Number(sB.max), afterSnapB, afterDragB: window.__sim.getState().st.lineB };
+                }""")
+                assert s7_tan["bMax"] >= 16 and s7_tan["afterSnapB"] > 15 and s7_tan["afterDragB"] > 15, f"[{browser_name}] V4.1 S7 m=3 tangent/drag fail: {s7_tan}"
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-chord-2017']").click()
+                page.wait_for_timeout(80)
+                ch_max = page.evaluate("() => Number(document.querySelector(\"#controls input[aria-label='θ_A']\").max)")
+                assert ch_max == 6.28, f"[{browser_name}] V4.1 S7 chord2017 θ_A max expected 6.28, got {ch_max}"
+
+                # (7) S8 drag C below y=0 expands C.y slider min + s8-2019-incentre -> s8-right restores showAll === 1
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='8']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s8-2019-incentre']").click()
+                page.wait_for_timeout(80)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s8-right']").click()
+                page.wait_for_timeout(80)
+                s8_res = page.evaluate("""() => {
+                    const showAll = window.__sim.getState().st.showAll;
+                    window.__sim.dragPointWorld('C', 3, -2);
+                    const sCy = document.querySelector("#controls input[aria-label='C.y']");
+                    return { showAll, cyMin: Number(sCy.min), cyVal: Number(sCy.value), stCy: window.__sim.getState().st.cy };
+                }""")
+                assert s8_res["showAll"] == 1, f"[{browser_name}] V4.1 S8 showAll did not restore to 1: {s8_res}"
+                assert s8_res["cyMin"] <= -2 and abs(s8_res["cyVal"] - s8_res["stCy"]) < 0.1, f"[{browser_name}] V4.1 S8 C.y drag did not expand min: {s8_res}"
+
+                # Mobile 390x844 S7 tangent2024 kinetic
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='7']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s7-tangent-2024']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLoopFrac(0.35)")
+                page.wait_for_timeout(140)
+                assert_layout_clean(page, f"{browser_name}-v4-mobile-390-s7-kinetic")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "74_v4_mobile_390_s7_kinetic_tangent.png"))
+
+                # V4.2: S5 curve rendering on mismatched log axes + real raised superscripts (n=2 and n=2.5)
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='5']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='B']").click()
+                page.wait_for_timeout(120)
+                s5_v42 = page.evaluate("""() => {
+                    const sub = document.querySelector('#subtitle');
+                    const sups = [...sub.querySelectorAll('sup')].map(el => el.textContent);
+                    const subTxt = sub.textContent || '';
+                    const tb = document.querySelector('#mobile-telemetry');
+                    const tbSups = tb ? [...tb.querySelectorAll('sup')].map(el => el.textContent) : [];
+                    const tbSubs = tb ? [...tb.querySelectorAll('sub')].map(el => el.textContent) : [];
+                    return { sups, tbSups, tbSubs, subTxt, hasCaret: subTxt.includes('^'), hasBrace: subTxt.includes('{') };
+                }""")
+                assert '2' in s5_v42["sups"] and '2' in s5_v42["tbSups"] and '10' in s5_v42["tbSubs"] and not s5_v42["hasCaret"] and not s5_v42["hasBrace"], f"[{browser_name}] V4.2 S5 subtitle/telemetry missing raised <sup>2</sup>/<sub>10</sub>: {s5_v42}"
+                assert_layout_clean(page, f"{browser_name}-v42-s5-semilog")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "76_v42_desktop_s5_semilog_curve.png"))
+
+                page.evaluate("""() => {
+                    const sN = document.querySelector("#controls input[aria-label*='冪次 n']");
+                    sN.value = '2.5';
+                    sN.dispatchEvent(new Event('input', { bubbles: true }));
+                }""")
+                page.wait_for_timeout(140)
+                s5_dec = page.evaluate("""() => {
+                    const sub = document.querySelector('#subtitle');
+                    const sups = [...sub.querySelectorAll('sup')].map(el => el.textContent);
+                    const subTxt = sub.textContent || '';
+                    const tb = document.querySelector('#mobile-telemetry');
+                    const tbSups = tb ? [...tb.querySelectorAll('sup')].map(el => el.textContent) : [];
+                    const tbSubs = tb ? [...tb.querySelectorAll('sub')].map(el => el.textContent) : [];
+                    return { sups, tbSups, tbSubs, subTxt, hasCaret: subTxt.includes('^'), hasBrace: subTxt.includes('{') };
+                }""")
+                assert '2.5' in s5_dec["sups"] and '2.5' in s5_dec["tbSups"] and '10' in s5_dec["tbSubs"] and not s5_dec["hasCaret"] and not s5_dec["hasBrace"], f"[{browser_name}] V4.2 S5 decimal sup 2.5 fail: {s5_dec}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "77_v42_desktop_s5_decimal_sup_25.png"))
+
+                page.locator("#dock-pills-3 .dock-pill[data-preset-id='s5-domain-trap']").click()
+                page.wait_for_timeout(120)
+                assert_layout_clean(page, f"{browser_name}-v42-s5-domain-trap")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "78_v42_desktop_s5_domain_trap.png"))
+
+                # V4.3: Drag-scrubbable #loop-scrub, #film-progress, #timeline + dynamic slider narration
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='2']").click()
+                page.wait_for_timeout(100)
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='B']").click()
+                page.wait_for_timeout(100)
+
+                # Pause playback first to test pure drag-scrubbing & releasing OUTSIDE the track
+                page.click("#btn-play")
+                page.wait_for_timeout(60)
+                box_scrub = page.locator("#loop-scrub").bounding_box()
+                assert box_scrub is not None, f"[{browser_name}] #loop-scrub bounding_box missing"
+                page.mouse.move(box_scrub["x"] + box_scrub["width"] * 0.15, box_scrub["y"] + box_scrub["height"] / 2)
+                page.mouse.down()
+                page.mouse.move(box_scrub["x"] + box_scrub["width"] * 0.50, box_scrub["y"] + box_scrub["height"] / 2, steps=5)
+                page.wait_for_timeout(50)
+                sub_s2_mid = page.inner_text("#subtitle")
+                page.mouse.move(box_scrub["x"] + box_scrub["width"] * 0.72, box_scrub["y"] - 80, steps=5)
+                page.mouse.up()
+                page.wait_for_timeout(80)
+                scrub_res = page.evaluate("""() => ({
+                    scrubbing: window.__sim.isScrubbing(),
+                    frac: window.__sim.getState().loopFrac,
+                    sub: document.querySelector('#subtitle').textContent || '',
+                })""")
+                assert scrub_res["scrubbing"] is False, f"[{browser_name}] V4.3 sticky _scrubbing after outside release: {scrub_res}"
+                assert 0.55 <= scrub_res["frac"] <= 0.88, f"[{browser_name}] V4.3 #loop-scrub drag frac wrong: {scrub_res}"
+                assert len(scrub_res["sub"].strip()) >= 8 and scrub_res["sub"] != "", f"[{browser_name}] V4.3 #loop-scrub subtitle empty"
+                assert_layout_clean(page, f"{browser_name}-v43-s2-scrub")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "79_v43_desktop_s2_scrub_narr.png"))
+
+                # Drag #film-progress directly
+                box_fp = page.locator("#film-progress").bounding_box()
+                assert box_fp is not None, f"[{browser_name}] #film-progress bounding_box missing"
+                page.mouse.move(box_fp["x"] + box_fp["width"] * 0.12, box_fp["y"] + box_fp["height"] / 2)
+                page.mouse.down()
+                page.mouse.move(box_fp["x"] + box_fp["width"] * 0.78, box_fp["y"] + box_fp["height"] / 2, steps=5)
+                page.mouse.up()
+                page.wait_for_timeout(80)
+                fp_res = page.evaluate("() => ({ scrubbing: window.__sim.isScrubbing(), frac: window.__sim.getState().loopFrac })")
+                assert fp_res["scrubbing"] is False and 0.68 <= fp_res["frac"] <= 0.88, f"[{browser_name}] V4.3 #film-progress drag fail: {fp_res}"
+
+                # Dynamic parameter slider narration across S0, S2, S4, S5, S6, S7, S8 + EN toggle
+                slider_checks = [
+                    (0, None, "Plan A 每 GB", "80", "rateA", "80"),
+                    (2, "B", "L₂ 斜率 m₂", "-2", "m2", "−1"),
+                    (4, None, "b (1/b)", "2", "b", "b = 2"),
+                    (5, "B", "冪次 n", "2.5", "powerN", "2.5"),
+                    (6, None, "P.x", "3", "px", "PA = 3."),
+                    (7, "B", "b (截距)", "5", "lineB", "d ="),
+                ]
+                for s_idx, mode_id, aria_sub, val_str, expect_key, expect_txt in slider_checks:
+                    page.locator(f"#dock-pills-1 .dock-pill[data-scene-idx='{s_idx}']").click()
+                    page.wait_for_timeout(80)
+                    if mode_id:
+                        page.locator(f"#dock-pills-2 .pill-mode[data-mode-id='{mode_id}']").click()
+                        page.wait_for_timeout(80)
+                    sl_res = page.evaluate("""([ariaSub, valStr]) => {
+                        const inp = document.querySelector(`#controls input[aria-label*='${ariaSub}']`);
+                        if (!inp) return { found: false };
+                        inp.value = valStr;
+                        inp.dispatchEvent(new Event('input', { bubbles: true }));
+                        const wrap = inp.closest('.slider');
+                        return {
+                            found: true,
+                            key: wrap?.dataset?.sliderKey || '',
+                            highlighted: Boolean(wrap && wrap.classList.contains('slider-narrating')),
+                            sub: document.querySelector('#subtitle')?.textContent || '',
+                        };
+                    }""", [aria_sub, val_str])
+                    assert sl_res["found"] and sl_res["key"] == expect_key and sl_res["highlighted"], f"[{browser_name}] V4.3 slider highlight/key fail s{s_idx}.{expect_key}: {sl_res}"
+                    assert expect_txt in sl_res["sub"], f"[{browser_name}] V4.3 slider narration mismatch s{s_idx}.{expect_key}: {sl_res}"
+                    if browser_name == "chromium" and s_idx == 6:
+                        page.screenshot(path=str(SHOTS_DIR / "80_v43_desktop_s6_slider_narr.png"))
+
+                # S8 construct step slider narration
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='8']").click()
+                page.wait_for_timeout(80)
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='B']").click()
+                page.wait_for_timeout(80)
+                s8_sl = page.evaluate("""() => {
+                    const inp = document.querySelector("#controls input[aria-label*='步驟']");
+                    inp.value = '5';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                    return {
+                        highlighted: Boolean(inp.closest('.slider')?.classList.contains('slider-narrating')),
+                        sub: document.querySelector('#subtitle')?.textContent || '',
+                    };
+                }""")
+                assert s8_sl["highlighted"] and "5." in s8_sl["sub"] and "外心 O" in s8_sl["sub"], f"[{browser_name}] V4.3 S8 step narration fail: {s8_sl}"
+
+                # Tour Mode scrubbing via #loop-scrub and #timeline
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='0']").click()
+                page.wait_for_timeout(80)
+                page.click("#btn-tour")
+                page.wait_for_timeout(140)
+                box_tl = page.locator("#timeline").bounding_box()
+                assert box_tl is not None, f"[{browser_name}] #timeline bounding_box missing in tour mode"
+                page.mouse.move(box_tl["x"] + box_tl["width"] * 0.10, box_tl["y"] + box_tl["height"] / 2)
+                page.mouse.down()
+                page.mouse.move(box_tl["x"] + box_tl["width"] * 0.72, box_tl["y"] + box_tl["height"] / 2, steps=5)
+                page.mouse.up()
+                page.wait_for_timeout(100)
+                tour_res = page.evaluate("""() => ({
+                    beatIdx: window.__sim.getState().beatIdx,
+                    scrubbing: window.__sim.isScrubbing(),
+                    badge: document.querySelector('#loop-badge')?.textContent || '',
+                    scrubVal: Number(document.querySelector('#loop-scrub')?.value || 0),
+                })""")
+                assert tour_res["scrubbing"] is False and tour_res["beatIdx"] > 0 and "導覽" in tour_res["badge"] and tour_res["scrubVal"] > 45, f"[{browser_name}] V4.3 Tour timeline drag fail: {tour_res}"
+                assert_layout_clean(page, f"{browser_name}-v43-tour-scrub")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "81_v43_desktop_tour_scrub.png"))
+                page.click("#btn-tour-exit")
+                page.wait_for_timeout(80)
+
+                # Mobile 390x844 scrubber layout check
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.locator("#dock-pills-1 .dock-pill[data-scene-idx='6']").click()
+                page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.scrubToFrac(0.45, true)")
+                page.wait_for_timeout(100)
+                assert_layout_clean(page, f"{browser_name}-v43-mobile-390-scrub")
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "82_v43_mobile_390_scrub.png"))
+                page.set_viewport_size({"width": 1440, "height": 900})
+
+                # 11o. V4.4 Subtitle Stability, Audio-Master Wait Weights, i18n, Focus Restore, Touch Targets & URL Sync
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.goto(f"{base_url}?debug=1&s=0&lang=zh-HK", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(120)
+
+                # P0-1 (V4.5 Seamless Synced Tour): verify positive weights across all 10 stations (zero 999s sentinels)
+                tour_weights = page.evaluate("""() => {
+                    const out = [];
+                    const scs = window.__film.scenes;
+                    for (let i = 0; i < scs.length; i++) {
+                        const sc = scs[i];
+                        const ws = window.__film.getTourBeatWeights(sc);
+                        const tl = window.__film.getTourTimeline(sc.id, 'zh');
+                        out.push({
+                            id: sc.id,
+                            ws,
+                            cueCount: tl.cues.length,
+                            dur: tl.durationSec,
+                            firstStart: window.__film.beatStartFrac(sc, 0),
+                            lastEnd: window.__film.beatEndFrac(sc, tl.cues.length - 1),
+                        });
+                    }
+                    return out;
+                }""")
+                for tw in tour_weights:
+                    assert tw["cueCount"] >= 3 and tw["dur"] > 5.0, f"[{browser_name}] V4.5 bad timeline on {tw['id']}: {tw}"
+                    assert all(0 < w <= 12.0 for w in tw["ws"]), f"[{browser_name}] V4.5 bad cue weight on {tw['id']}: {tw}"
+                    assert abs(tw["firstStart"] - 0.0) < 1e-6 and abs(tw["lastEnd"] - 1.0) < 1e-6, f"[{browser_name}] V4.5 unnormalized timeline on {tw['id']}: {tw}"
+
+                # V4.5 runtime: tour on s0 runs continuously with zero wait/goalrow/skip interruptions
+                page.click("#btn-tour")
+                page.wait_for_timeout(550)
+                t0_state = page.evaluate("""() => ({
+                    beatIdx: window.__sim.getState().beatIdx,
+                    waiting: window.__film.E.waiting,
+                    playing: window.__film.E.playing,
+                    tourMode: window.__film.E.tourMode,
+                    tourTime: window.__film.E.tourTime,
+                    sub: document.getElementById('subtitle')?.textContent || '',
+                    hasGoalRow: Boolean(document.querySelector('#controls .goalrow')),
+                    hasSkipBtn: Boolean(document.querySelector('#controls .btn.skip')),
+                })""")
+                assert t0_state["tourMode"] is True and t0_state["playing"] is True and t0_state["waiting"] is False, f"[{browser_name}] V4.5 tour did not run cleanly: {t0_state}"
+                assert t0_state["hasGoalRow"] is False and t0_state["hasSkipBtn"] is False, f"[{browser_name}] V4.5 interrupt bar leaked into Tour Mode: {t0_state}"
+                assert t0_state["beatIdx"] == 0 and "電話月費單" in t0_state["sub"], f"[{browser_name}] V4.5 s0 cue 0 mismatch after 550ms: {t0_state}"
+
+                # Scrub s0 to 0.72 -> x === 10 & subtitle contains 10 GB
+                page.evaluate("() => window.__sim.scrubToFrac(0.72, true)")
+                page.wait_for_timeout(120)
+                s0_sync = page.evaluate("""() => ({
+                    x: window.__sim.getState().st.x,
+                    waiting: window.__film.E.waiting,
+                    sub: document.getElementById('subtitle')?.textContent || '',
+                    hasGoalRow: Boolean(document.querySelector('#controls .goalrow')),
+                })""")
+                assert s0_sync["x"] == 10 and "10 GB" in s0_sync["sub"] and s0_sync["waiting"] is False and s0_sync["hasGoalRow"] is False, f"[{browser_name}] V4.5 s0 sync fail: {s0_sync}"
+
+                # Manual Pause freezes tourTime; Play resumes smoothly without resetting to 0
+                page.click("#btn-play")
+                paused_t1 = page.evaluate("() => ({ t: window.__film.E.tourTime, playing: window.__film.E.playing })")
+                page.wait_for_timeout(350)
+                paused_t2 = page.evaluate("() => ({ t: window.__film.E.tourTime, playing: window.__film.E.playing })")
+                assert paused_t1["playing"] is False and paused_t2["playing"] is False and abs(paused_t2["t"] - paused_t1["t"]) < 0.02, f"[{browser_name}] V4.5 manual pause failed to freeze tourTime: {paused_t1} -> {paused_t2}"
+                page.click("#btn-play")
+                page.wait_for_timeout(250)
+                resumed = page.evaluate("() => ({ t: window.__film.E.tourTime, playing: window.__film.E.playing })")
+                assert resumed["playing"] is True and resumed["t"] >= paused_t2["t"], f"[{browser_name}] V4.5 resume reset or stalled tourTime: {paused_t2} -> {resumed}"
+
+                # Check s1 sync + screenshot 87 (pause first so screenshot captures exact cue deterministically)
+                page.evaluate("() => { window.__film.startScene(1); window.__film.pause(); window.__sim.scrubToFrac(0.38, true); }")
+                page.wait_for_timeout(120)
+                s1_a = page.evaluate("() => ({ m2: window.__sim.getState().st.m2, c2: window.__sim.getState().st.c2, activePreset: window.__sim.getState().st.activePreset, sub: document.getElementById('subtitle')?.textContent || '', hasGoalRow: Boolean(document.querySelector('#controls .goalrow')) })")
+                assert s1_a["m2"] == 1 and s1_a["c2"] == -2 and s1_a["activePreset"] is None and s1_a["hasGoalRow"] is False, f"[{browser_name}] V4.5 s1 0.38 sync fail: {s1_a}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "87_v45_desktop_tour_s1_sync.png"))
+                page.evaluate("() => window.__sim.scrubToFrac(0.78, true)")
+                page.wait_for_timeout(80)
+                s1_b = page.evaluate("() => ({ lineKind: window.__sim.getState().st.lineKind, sub: document.getElementById('subtitle')?.textContent || '' })")
+                assert s1_b["lineKind"] == "vertical", f"[{browser_name}] V4.5 s1 0.78 sync fail: {s1_b}"
+
+                # Check s2 sync
+                page.evaluate("() => { window.__film.startScene(2); window.__film.pause(); window.__sim.scrubToFrac(0.10, true); }")
+                page.wait_for_timeout(80)
+                s2_a = page.evaluate("() => ({ phase: window.__sim.getState().st.phase })")
+                assert s2_a["phase"] == "twopoint", f"[{browser_name}] V4.5 s2 0.10 sync fail: {s2_a}"
+                page.evaluate("() => window.__sim.scrubToFrac(0.85, true)")
+                page.wait_for_timeout(80)
+                s2_b = page.evaluate("() => ({ phase: window.__sim.getState().st.phase, m2: window.__sim.getState().st.m2 })")
+                assert s2_b["phase"] == "perp" and s2_b["m2"] == -2, f"[{browser_name}] V4.5 s2 0.85 sync fail: {s2_b}"
+
+                # Check s7 sync + screenshot 88
+                page.evaluate("() => { window.__film.startScene(7); window.__film.pause(); window.__sim.scrubToFrac(0.60, true); }")
+                page.wait_for_timeout(120)
+                s7_sync = page.evaluate("() => ({ phase: window.__sim.getState().st.phase, xVert: window.__sim.getState().st.xVert, sub: document.getElementById('subtitle')?.textContent || '', hasGoalRow: Boolean(document.querySelector('#controls .goalrow')) })")
+                assert s7_sync["phase"] == "line" and s7_sync["xVert"] == 5 and s7_sync["hasGoalRow"] is False, f"[{browser_name}] V4.5 s7 0.60 sync fail: {s7_sync}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "88_v45_desktop_tour_s7_sync.png"))
+
+                # Automatic transition s0 -> s1 and persistent HTMLAudioElement reuse check
+                page.evaluate("() => { window.__film.startScene(0); window.__film.E.playing = true; window.__film.finishTourStation(); }")
+                page.wait_for_timeout(750)
+                after_s0 = page.evaluate("() => ({ sceneIdx: window.__sim.getState().sceneIdx, tourMode: window.__film.E.tourMode, playing: window.__film.E.playing, waiting: window.__film.E.waiting })")
+                assert after_s0["sceneIdx"] == 1 and after_s0["tourMode"] is True and after_s0["playing"] is True and after_s0["waiting"] is False, f"[{browser_name}] V4.5 s0->s1 auto-advance fail: {after_s0}"
+
+                # Wrap-around s9 -> s0 without stopping
+                page.evaluate("() => { window.__film.startScene(9); window.__film.E.playing = true; window.__film.finishTourStation(); }")
+                page.wait_for_timeout(750)
+                after_s9 = page.evaluate("() => ({ sceneIdx: window.__sim.getState().sceneIdx, tourMode: window.__film.E.tourMode, playing: window.__film.E.playing, finished: window.__film.E.finished })")
+                assert after_s9["sceneIdx"] == 0 and after_s9["tourMode"] is True and after_s9["playing"] is True and after_s9["finished"] is False, f"[{browser_name}] V4.5 s9->s0 wrap fail: {after_s9}"
+
+                # Persistent HTMLAudioElement reuse check when voice is enabled across two stations
+                page.evaluate("() => { window.__film.audioEngine.setVoiceEnabled(true); window.__film.startScene(0); }")
+                page.wait_for_timeout(300)
+                el_s0 = page.evaluate("() => { window.__tmpAudioEl = window.__film.audioEngine.audio; return Boolean(window.__tmpAudioEl); }")
+                page.evaluate("() => { window.__film.startScene(1); }")
+                page.wait_for_timeout(300)
+                reused_ok = page.evaluate("() => !window.__tmpAudioEl || window.__film.audioEngine.audio === window.__tmpAudioEl")
+                assert reused_ok is True, f"[{browser_name}] V4.5 HTMLAudioElement was not reused across stations (el_s0={el_s0})"
+
+                page.click("#btn-tour-exit")
+                page.wait_for_timeout(100)
+
+                # Subtitle flicker check on s0 auto-play (!isScrubbing)
+                page.evaluate("() => { window.__sim.goTo(0, 0); window.__sim.setLoopFrac(0.145); }")
+                samples = []
+                for _ in range(6):
+                    page.wait_for_timeout(60)
+                    samples.append(page.evaluate("() => document.getElementById('subtitle')?.textContent || ''"))
+                assert not any("$301." in s for s in samples), f"[{browser_name}] V4.4 s0 subtitle flickered floating cost: {samples}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "83_v44_desktop_s0_stable_sub.png"))
+
+                # P1-1: Glossary DSE locus cards show zero raw dseCards* keys in ZH & EN
+                for lng_check, want_open, want_closed in [("zh", "收起思路", "展開思路與出處"), ("en", "Hide Steps", "Show Steps & Source")]:
+                    page.evaluate(f"() => window.__sim.setLanguage('{lng_check}')")
+                    page.wait_for_timeout(80)
+                    page.click("#btn-glossary")
+                    page.wait_for_timeout(140)
+                    g_txt = page.evaluate("() => document.getElementById('glossary-body')?.textContent || ''")
+                    assert "dseCards" not in g_txt, f"[{browser_name}] V4.4 P1-1 raw dseCards key leaked in {lng_check} glossary!"
+                    first_toggle = page.locator("#dse-locus-cards [data-dse-toggle]").first
+                    if lng_check == "zh":
+                        assert want_closed in (first_toggle.text_content() or ""), f"[{browser_name}] V4.4 P1-1 toggle label mismatch: {first_toggle.text_content()}"
+                        first_toggle.click()
+                        page.wait_for_timeout(100)
+                        assert want_open in (page.locator("#dse-locus-cards [data-dse-toggle]").first.text_content() or ""), f"[{browser_name}] V4.4 P1-1 open toggle mismatch"
+                        if browser_name == "chromium":
+                            page.locator("#glossary-modal .modal-card").evaluate("el => document.getElementById('dse-locus-cards')?.scrollIntoView({block:'start'})")
+                            page.wait_for_timeout(100)
+                            page.screenshot(path=str(SHOTS_DIR / "84_v44_desktop_glossary_dse_cards.png"))
+                        page.locator("#dse-locus-cards [data-dse-toggle]").first.click()
+                        page.wait_for_timeout(80)
+                    else:
+                        assert want_closed in (first_toggle.text_content() or ""), f"[{browser_name}] V4.4 P1-1 EN toggle label mismatch: {first_toggle.text_content()}"
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(100)
+                page.evaluate("() => window.__sim.setLanguage('zh')")
+                page.wait_for_timeout(80)
+
+                # P1-2 & P2-12: Mouse-click opener restore & close-button initial focus + aria-labelledby
+                for opener_id, close_id, modal_id in [
+                    ("btn-quiz", "btn-quiz-close", "quiz-modal"),
+                    ("btn-notes", "btn-notes-close", "notes-modal"),
+                    ("btn-glossary", "btn-glossary-close", "glossary-modal"),
+                ]:
+                    labelled_by = page.evaluate(f"() => document.getElementById('{modal_id}')?.getAttribute('aria-labelledby')")
+                    assert labelled_by, f"[{browser_name}] V4.4 P2-12 {modal_id} missing aria-labelledby"
+                    page.click(f"#{opener_id}")
+                    page.wait_for_timeout(120)
+                    init_focus = page.evaluate("() => document.activeElement && document.activeElement.id")
+                    assert init_focus == close_id, f"[{browser_name}] V4.4 P1-2/P2-12 {modal_id} initial focus expected {close_id}, got {init_focus}"
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(100)
+                    restored = page.evaluate("() => ({ activeId: document.activeElement && document.activeElement.id, inert: Boolean(document.getElementById('app').inert) })")
+                    assert restored["activeId"] == opener_id and restored["inert"] is False, f"[{browser_name}] V4.4 P1-2 {modal_id} Escape failed to restore {opener_id}: {restored}"
+
+                # P2-10: All 5 Paper 1 long questions render .q-marking when revealed
+                page.click("#btn-quiz")
+                page.wait_for_timeout(100)
+                page.locator("#quiz-modal [data-quiz-tab='long']").click()
+                page.wait_for_timeout(120)
+                ans_btns = page.locator("#quiz-body button[data-lq-act='answer']")
+                assert ans_btns.count() == 5, f"[{browser_name}] V4.4 P2-10 expected 5 LQ answer buttons, got {ans_btns.count()}"
+                for i in range(5):
+                    ans_btns.nth(i).click()
+                    page.wait_for_timeout(40)
+                mk_cnt = page.locator("#quiz-body .q-marking").count()
+                assert mk_cnt == 5, f"[{browser_name}] V4.4 P2-10 expected 5 .q-marking blocks on long Qs, got {mk_cnt}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "86_v44_desktop_lq_marking.png"))
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(80)
+
+                # P1-5: URL sync on mode & preset + reload restoration
+                page.goto(f"{base_url}?debug=1&s=2&lang=zh-HK", wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.locator("#dock-pills-2 .pill-mode[data-mode-id='B']").click()
+                page.wait_for_timeout(100)
+                qs_mode = page.evaluate("() => location.search")
+                assert "phase=perp" in qs_mode, f"[{browser_name}] V4.4 P1-5 phase=perp missing from URL: {qs_mode}"
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(80)
+                assert page.evaluate("() => window.__sim.getState().st.phase") == "perp", f"[{browser_name}] V4.4 P1-5 reload lost phase=perp"
+                page.locator("#dock-pills-3 .pill-preset[data-preset-id='s2-trap']").click()
+                page.wait_for_timeout(100)
+                qs_pr = page.evaluate("() => location.search")
+                assert "preset=s2-trap" in qs_pr, f"[{browser_name}] V4.4 P1-5 preset=s2-trap missing from URL: {qs_pr}"
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_function("() => window.__ready === true", timeout=10000)
+                page.wait_for_timeout(80)
+                assert page.evaluate("() => window.__sim.getState().st.activePreset") == "s2-trap", f"[{browser_name}] V4.4 P1-5 reload lost preset=s2-trap"
+
+                # P2-16: 1180x820 scrollHeight <= 820
+                page.set_viewport_size({"width": 1180, "height": 820})
+                page.evaluate("() => window.__sim.goTo(0, 0)")
+                page.wait_for_timeout(120)
+                sh_1180 = page.evaluate("() => document.documentElement.scrollHeight")
+                assert sh_1180 <= 820, f"[{browser_name}] V4.4 P2-16 1180x820 scrollHeight={sh_1180} > 820"
+
+                # P1-3 & P1-4: 390x844 #btn-theatre inside viewport + clickable + >=44px touch targets
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.evaluate("() => window.scrollTo(0, 0)")
+                page.wait_for_timeout(160)
+                v44_mob = page.evaluate("""() => {
+                    const th = document.getElementById('btn-theatre');
+                    const r = th.getBoundingClientRect();
+                    const cx = r.left + r.width / 2;
+                    const cy = r.top + r.height / 2;
+                    const hit = document.elementFromPoint(cx, cy);
+                    const hitOk = Boolean(hit && (hit === th || th.contains(hit)));
+                    const sels = '.top-actions .btn, .seg-btn, .util-chip, .sz-btn, .pbtn, .dock-pill';
+                    const small = Array.from(document.querySelectorAll(sels))
+                        .filter(el => el.offsetParent !== null)
+                        .map(el => ({ id: el.id || el.className, txt: el.textContent.trim().slice(0, 14), w: el.getBoundingClientRect().width, h: el.getBoundingClientRect().height }))
+                        .filter(m => m.w < 43.5 || m.h < 43.5);
+                    return { right: r.right, left: r.left, hitOk, small };
+                }""")
+                assert v44_mob["right"] <= 390 and v44_mob["hitOk"], f"[{browser_name}] V4.4 P1-3 390x844 #btn-theatre not visible/clickable: {v44_mob}"
+                assert len(v44_mob["small"]) == 0, f"[{browser_name}] V4.4 P1-4 390x844 touch targets <44px: {v44_mob['small']}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "85_v44_mobile_390_theatre_visible.png"))
+
+                # P2-13: EN Theatre Mode #btn-theatre-exit has zero CJK characters
+                page.click("#btn-lang")
+                page.wait_for_timeout(100)
+                page.click("#btn-theatre")
+                page.wait_for_timeout(120)
+                en_th_exit = page.evaluate("() => document.getElementById('btn-theatre-exit')?.textContent || ''")
+                assert not re.search(r"[\u4e00-\u9fff]", en_th_exit) and "Exit" in en_th_exit, f"[{browser_name}] V4.4 P2-13 EN theatre exit contains CJK: {en_th_exit}"
+                en_th_m = check_theatre_metrics(page, browser_name, "v44-en-390-theatre")
+                assert en_th_m["clearRatio"] >= 0.68
+                page.click("#btn-theatre-exit")
+                page.wait_for_timeout(80)
+                page.click("#btn-lang")
+                page.wait_for_timeout(80)
+
+                # 11p. V4.6 Compact Icon Toolbar, 3-State Max Canvas, Mobile Zoom Collapse & HKDSE Vertical Proof Steps
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.evaluate("() => { window.__sim.setLanguage('zh'); window.__sim.setConsoleMode('full'); window.__sim.goTo(6, 0); window.__sim.applyPreset('s6-circle'); window.scrollTo(0, 0); }")
+                page.wait_for_timeout(160)
+                v46_desk_full = page.evaluate("""() => {
+                    const top = document.getElementById('top-bar').getBoundingClientRect();
+                    const stage = document.getElementById('stage').getBoundingClientRect();
+                    const specCnt = document.querySelectorAll('.spec-strip').length;
+                    const tipBtns = ['#btn-tour', '#btn-quiz', '#btn-notes', '#btn-glossary', '#btn-teacher', '#btn-theatre', '#btn-console-mode', '#btn-play', '#btn-replay', '#btn-speed', '#btn-prev-scene', '#btn-next-scene'];
+                    const missingTips = tipBtns.filter(s => {
+                        const el = document.querySelector(s);
+                        return !el || !(el.getAttribute('data-tip') || '').trim();
+                    });
+                    const pm = window.__sim.getPlotMetrics();
+                    const mobChipHidden = document.getElementById('btn-telemetry-toggle')?.offsetParent === null;
+                    return { topH: top.height, stageH: stage.height, specCnt, missingTips, equalAspect: pm.equalAspect, mobChipHidden, mode: document.body.dataset.consoleMode };
+                }""")
+                assert v46_desk_full["specCnt"] == 0, f"[{browser_name}] V4.6 .spec-strip should be removed"
+                assert v46_desk_full["mobChipHidden"] is True, f"[{browser_name}] V4.6 #btn-telemetry-toggle should be hidden on desktop"
+                assert v46_desk_full["topH"] <= 58, f"[{browser_name}] V4.6 desktop .top height={v46_desk_full['topH']} > 58"
+                assert len(v46_desk_full["missingTips"]) == 0, f"[{browser_name}] V4.6 missing data-tip: {v46_desk_full['missingTips']}"
+                assert v46_desk_full["equalAspect"] is True, f"[{browser_name}] V4.6 desktop full equalAspect broken"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "89_v46_desktop_iconbar_full.png"))
+
+                # EN tooltip / aria / text zero-CJK audit on toolbar buttons
+                page.evaluate("() => window.__sim.setLanguage('en')")
+                page.wait_for_timeout(100)
+                en_cjk_bad = page.evaluate("""() => {
+                    const sels = ['#btn-lang', '#btn-tour', '#btn-quiz', '#btn-notes', '#btn-glossary', '#btn-teacher', '#btn-theatre', '#btn-console-mode', '#btn-play', '#btn-replay', '#btn-speed', '#btn-prev-scene', '#btn-next-scene', '#btn-view-all', '#btn-view-f', '#btn-view-nf'];
+                    const re = /[\\u4e00-\\u9fff]/;
+                    const bad = [];
+                    for (const s of sels) {
+                        const el = document.querySelector(s);
+                        if (!el) continue;
+                        const tip = el.getAttribute('data-tip') || '';
+                        const aria = el.getAttribute('aria-label') || '';
+                        const txt = s === '#btn-lang' ? '' : (el.textContent || '');
+                        if (re.test(tip) || re.test(aria) || re.test(txt)) bad.push({ s, tip, aria, txt });
+                    }
+                    return bad;
+                }""")
+                assert len(en_cjk_bad) == 0, f"[{browser_name}] V4.6 EN icon toolbar CJK leak: {en_cjk_bad}"
+                page.evaluate("() => window.__sim.setLanguage('zh')")
+                page.wait_for_timeout(80)
+
+                # 3-state console cycle via #btn-console-mode and KeyC
+                page.click("#btn-console-mode")
+                page.wait_for_timeout(260)
+                v46_desk_sliders = page.evaluate("() => ({ mode: document.body.dataset.consoleMode, stageH: document.getElementById('stage').getBoundingClientRect().height, eq: window.__sim.getPlotMetrics().equalAspect })")
+                assert v46_desk_sliders["mode"] == "sliders" and v46_desk_sliders["eq"] is True and v46_desk_sliders["stageH"] > v46_desk_full["stageH"], f"[{browser_name}] V4.6 sliders mode failed: {v46_desk_sliders} vs full {v46_desk_full['stageH']}"
+
+                page.click("#btn-console-mode")
+                page.wait_for_timeout(260)
+                v46_desk_hidden = page.evaluate("() => ({ mode: document.body.dataset.consoleMode, stageH: document.getElementById('stage').getBoundingClientRect().height, eq: window.__sim.getPlotMetrics().equalAspect })")
+                assert v46_desk_hidden["mode"] == "hidden" and v46_desk_hidden["eq"] is True and v46_desk_hidden["stageH"] > v46_desk_sliders["stageH"], f"[{browser_name}] V4.6 hidden mode failed: {v46_desk_hidden} vs sliders {v46_desk_sliders['stageH']}"
+                assert v46_desk_hidden["stageH"] / 800.0 >= 0.72, f"[{browser_name}] V4.6 desktop max canvas ratio < 0.72: {v46_desk_hidden['stageH'] / 800.0:.3f}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "90_v46_desktop_max_canvas.png"))
+
+                page.keyboard.press("KeyC")
+                page.wait_for_timeout(220)
+                assert page.evaluate("() => document.body.dataset.consoleMode") == "full", f"[{browser_name}] V4.6 KeyC did not cycle hidden -> full"
+                page.keyboard.press("KeyC")
+                page.wait_for_timeout(140)
+                assert page.evaluate("() => document.body.dataset.consoleMode") == "sliders", f"[{browser_name}] V4.6 KeyC did not cycle full -> sliders"
+                page.evaluate("() => window.__sim.setConsoleMode('full')")
+                page.wait_for_timeout(180)
+
+                # Mobile 390x844: exact 2-row top bar, 7 single-row 44x44 icons, collapsed #stage-zoom pill, 3-state console growth
+                page.set_viewport_size({"width": 390, "height": 844})
+                page.evaluate("() => { window.__sim.setConsoleMode('full'); window.__sim.goTo(6, 0); window.__sim.applyPreset('s6-circle'); window.scrollTo(0, 0); }")
+                page.wait_for_timeout(220)
+                v46_mob = page.evaluate("""() => {
+                    const top = document.getElementById('top-bar').getBoundingClientRect();
+                    const stage = document.getElementById('stage').getBoundingClientRect();
+                    const btns = Array.from(document.querySelectorAll('.top-tools button')).filter(el => el.offsetParent !== null);
+                    const rects = btns.map(el => {
+                        const r = el.getBoundingClientRect();
+                        return { id: el.id, top: r.top, left: r.left, right: r.right, w: r.width, h: r.height };
+                    });
+                    const yMin = Math.min(...rects.map(r => r.top));
+                    const yMax = Math.max(...rects.map(r => r.top));
+                    const z = document.getElementById('stage-zoom').getBoundingClientRect();
+                    const ov = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+                    const hud = document.querySelector('.hud').getBoundingClientRect();
+                    const sc = document.getElementById('stage-scale').getBoundingClientRect();
+                    return {
+                        topH: top.height,
+                        stageH: stage.height,
+                        btnCount: rects.length,
+                        ySpan: yMax - yMin,
+                        rects,
+                        zW: z.width,
+                        ovHud: ov(z, hud),
+                        ovSc: ov(z, sc),
+                    };
+                }""")
+                assert v46_mob["topH"] <= 122, f"[{browser_name}] V4.6 mobile .top height={v46_mob['topH']} > 122"
+                assert v46_mob["btnCount"] == 7, f"[{browser_name}] V4.6 mobile expected 7 icon buttons in .top-tools, got {v46_mob['btnCount']}"
+                assert v46_mob["ySpan"] < 4, f"[{browser_name}] V4.6 mobile .top-tools wrapped onto multiple rows: {v46_mob['rects']}"
+                bad_mob_btns = [r for r in v46_mob["rects"] if r["right"] > 390.5 or r["w"] < 43.5 or r["h"] < 43.5]
+                assert len(bad_mob_btns) == 0, f"[{browser_name}] V4.6 mobile icon buttons overflow or <44px: {bad_mob_btns}"
+                assert v46_mob["zW"] <= 95 and v46_mob["ovHud"] < 1 and v46_mob["ovSc"] < 1, f"[{browser_name}] V4.6 mobile #stage-zoom collapsed check failed: {v46_mob}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "91_v46_mobile_390_compact_top.png"))
+
+                # Toggle zoom pill open & back closed
+                page.click("#btn-zoom-toggle")
+                page.wait_for_timeout(120)
+                z_open = page.evaluate("() => ({ open: document.getElementById('stage-zoom').classList.contains('zoom-open'), fitVis: document.getElementById('btn-zoom-fit').offsetParent !== null })")
+                assert z_open["open"] and z_open["fitVis"], f"[{browser_name}] V4.6 mobile zoom toggle failed to expand: {z_open}"
+                page.click("#btn-zoom-toggle")
+                page.wait_for_timeout(80)
+
+                # Mobile 3-state console growth
+                page.click("#btn-console-mode")
+                page.wait_for_timeout(200)
+                mob_sl_h = page.evaluate("() => document.getElementById('stage').getBoundingClientRect().height")
+                page.click("#btn-console-mode")
+                page.wait_for_timeout(200)
+                mob_hd_h = page.evaluate("() => document.getElementById('stage').getBoundingClientRect().height")
+                assert mob_hd_h > mob_sl_h > v46_mob["stageH"], f"[{browser_name}] V4.6 mobile stage did not grow: full={v46_mob['stageH']}, sliders={mob_sl_h}, hidden={mob_hd_h}"
+                if browser_name == "chromium":
+                    page.screenshot(path=str(SHOTS_DIR / "92_v46_mobile_390_max_canvas.png"))
+                page.evaluate("() => window.__sim.setConsoleMode('full')")
+                page.wait_for_timeout(100)
+
+                # HKDSE Vertical Proof Steps check (zh & en): LQ3, MC q10_sm16_2018, DSE card 2015p2q24
+                page.set_viewport_size({"width": 1280, "height": 800})
+                for lng in ("zh", "en"):
+                    page.evaluate(f"() => window.__sim.setLanguage('{lng}')")
+                    page.wait_for_timeout(60)
+                    page.click("#btn-quiz")
+                    page.wait_for_timeout(100)
+                    page.locator("#quiz-modal [data-quiz-tab='long']").click()
+                    page.wait_for_timeout(100)
+                    lq3_btn = page.locator("#lq-ans-lq3_2025_p1_q13")
+                    if "隱藏" not in (lq3_btn.text_content() or "") and "Hide" not in (lq3_btn.text_content() or ""):
+                        lq3_btn.click()
+                        page.wait_for_timeout(100)
+                    lq3_chk = page.evaluate("""() => {
+                        const card = document.querySelector("[data-lq-id='lq3_2025_p1_q13']");
+                        const txt = card ? card.textContent : '';
+                        return {
+                            partHdr: card ? card.querySelectorAll('.proof-part-hdr').length : 0,
+                            dash: card ? card.querySelectorAll('.proof-row.has-dash').length : 0,
+                            reason: card ? card.querySelectorAll('.proof-reason').length : 0,
+                            frac: card ? card.querySelectorAll('.mfrac').length : 0,
+                            mark: card ? card.querySelectorAll('.proof-mark').length : 0,
+                            rawSub: /\\b(?:m_(?:[A-Za-zΓ⊥]+)|M_(?:[A-Z]{2})|[xy]_M)\\b/.test(txt),
+                        };
+                    }""")
+                    assert lq3_chk["partHdr"] >= 2 and lq3_chk["dash"] >= 1 and lq3_chk["reason"] >= 1 and lq3_chk["frac"] >= 1 and lq3_chk["mark"] >= 1 and not lq3_chk["rawSub"], f"[{browser_name}] V4.6 LQ3 proof ({lng}) failed: {lq3_chk}"
+                    if browser_name == "chromium" and lng == "zh":
+                        page.locator("[data-lq-id='lq3_2025_p1_q13'] .proof-sheet").scroll_into_view_if_needed()
+                        page.wait_for_timeout(80)
+                        page.screenshot(path=str(SHOTS_DIR / "93_v46_desktop_lq3_proof_steps.png"))
+
+                    # Mobile screenshot of LQ3 proof sheet in zh
+                    if browser_name == "chromium" and lng == "zh":
+                        page.set_viewport_size({"width": 390, "height": 844})
+                        page.wait_for_timeout(140)
+                        page.locator("[data-lq-id='lq3_2025_p1_q13'] .proof-sheet").scroll_into_view_if_needed()
+                        page.wait_for_timeout(100)
+                        page.screenshot(path=str(SHOTS_DIR / "94_v46_mobile_390_lq3_proof.png"))
+                        page.set_viewport_size({"width": 1280, "height": 800})
+                        page.wait_for_timeout(100)
+
+                    # MC q10_sm16_2018 proofRows check
+                    page.locator("#quiz-modal [data-quiz-tab='mc']").click()
+                    page.wait_for_timeout(80)
+                    page.locator("#quiz-modal .q-dot").nth(9).click()
+                    page.wait_for_timeout(80)
+                    if page.locator("#quiz-modal .q-explain .proof-sheet").count() == 0:
+                        page.locator("#quiz-modal .q-opt").nth(3).click()
+                        page.wait_for_timeout(50)
+                        page.click("#btn-quiz-check")
+                        page.wait_for_timeout(80)
+                    mc_chk = page.evaluate("""() => {
+                        const exp = document.querySelector('#quiz-modal .q-explain');
+                        const txt = exp ? exp.textContent : '';
+                        return {
+                            rows: exp ? exp.querySelectorAll('.proof-row').length : 0,
+                            frac: exp ? exp.querySelectorAll('.mfrac').length : 0,
+                            mark: exp ? exp.querySelectorAll('.proof-mark').length : 0,
+                            rawSub: /\\b(?:m_(?:[A-Za-zΓ⊥]+)|M_(?:[A-Z]{2})|[xy]_M)\\b/.test(txt),
+                        };
+                    }""")
+                    assert mc_chk["rows"] >= 3 and mc_chk["mark"] >= 1 and not mc_chk["rawSub"], f"[{browser_name}] V4.6 MC q10 proof ({lng}) failed: {mc_chk}"
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(80)
+
+                    # Glossary DSE card 2015p2q24 proofRows check
+                    page.click("#btn-glossary")
+                    page.wait_for_timeout(100)
+                    tog_btn = page.locator("#glossary-modal button[data-dse-toggle='2015p2q24']")
+                    if page.locator("#glossary-modal [data-dse-card='2015p2q24'] .proof-sheet").count() == 0:
+                        tog_btn.click()
+                        page.wait_for_timeout(80)
+                    dse_chk = page.evaluate("""() => {
+                        const card = document.querySelector("#glossary-modal [data-dse-card='2015p2q24']");
+                        const txt = card ? card.textContent : '';
+                        return {
+                            rows: card ? card.querySelectorAll('.proof-row').length : 0,
+                            reason: card ? card.querySelectorAll('.proof-reason').length : 0,
+                            rawSub: /\\b(?:m_(?:[A-Za-zΓ⊥]+)|M_(?:[A-Z]{2})|[xy]_M)\\b/.test(txt),
+                        };
+                    }""")
+                    assert dse_chk["rows"] >= 3 and dse_chk["reason"] >= 1 and not dse_chk["rawSub"], f"[{browser_name}] V4.6 DSE card 2015p2q24 proof ({lng}) failed: {dse_chk}"
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(80)
+                page.evaluate("() => window.__sim.setLanguage('zh')")
+                page.wait_for_timeout(60)
 
                 # 12. Verify reduced motion context
                 rm_ctx = browser.new_context(viewport={"width": 1180, "height": 740}, reduced_motion="reduce")
