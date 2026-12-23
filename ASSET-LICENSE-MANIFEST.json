@@ -1,6 +1,6 @@
 {
-  "project": "Uni+ 一個點嘅旅程 V2 (HKDSE Interactive Mathematics Journey)",
-  "updatedAt": "2026-12-17",
+  "project": "Uni+ 一個點嘅旅程 V4.0 (UniplusMathsmap — HKDSE Interactive Mathematics Lab)",
+  "updatedAt": "2026-12-20",
   "assets": [
     {
       "assetId": "point-journey-v2-core",
@@ -18,8 +18,7 @@
       "assetId": "mathmap-curriculum-bridge",
       "path": "src/mathmapBridge.js",
       "kind": "code",
-      "source": "Ported from Tai-sura/MATHMAP (src/mathMapData.js & src/pastPapers.js)",
-      "sourceUrl": "https://github.com/Tai-sura/MATHMAP",
+      "source": "Uni+ Education HKDSE Curriculum & Verified Past-Paper Anchor Bridge",
       "license": "Proprietary — Uni+ Education",
       "modified": true,
       "attributionRequired": false,
@@ -27,14 +26,46 @@
       "commercialUseReview": "approved"
     },
     {
+      "assetId": "caveat-handwriting-woff2",
+      "path": "assets/fonts/caveat.woff2",
+      "kind": "font",
+      "source": "Caveat Variable Font (Google Fonts / Pablo Impallari), locally self-hosted WOFF2 (400-700)",
+      "license": "SIL Open Font License 1.1 (OFL-1.1)",
+      "modified": false,
+      "attributionRequired": false,
+      "shareAlikeReviewRequired": false,
+      "commercialUseReview": "approved",
+      "notes": "Self-hosted offline WOFF2 paired with OS system Kai stack (BiauKai/Kaiti SC/STKaiti/KaiTi/DFKai-SB/Noto Serif TC); zero external network font requests."
+    },
+    {
       "assetId": "system-ui-cjk-fonts",
       "path": "index.html",
       "kind": "font",
-      "source": "OS System Fonts (PingFang HK, Microsoft JhengHei, Noto Sans TC, system-ui)",
+      "source": "OS System Fonts (BiauKai/Kaiti SC/DFKai-SB + PingFang HK, Microsoft JhengHei, Noto Sans HK, system-ui)",
       "license": "OS Bundled / Zero External Network Font Requests",
       "modified": false,
       "attributionRequired": false,
-      "notes": "Avoids 404 external TTF preloads flagged in Projectile Motion postmortem."
+      "notes": "Avoids external font requests while providing Kai handwriting feel for headings/subtitles and crisp tabular-nums UI."
+    },
+    {
+      "assetId": "uniplus-darwin-bird-mascot",
+      "path": "assets/mascot/darwin_*.webp",
+      "kind": "brand-mascot",
+      "files": [
+        "assets/mascot/darwin_idle.webp",
+        "assets/mascot/darwin_fly.webp",
+        "assets/mascot/darwin_happy.webp",
+        "assets/mascot/darwin_think.webp",
+        "assets/mascot/darwin_victory.webp",
+        "assets/mascot/darwin_warn.webp"
+      ],
+      "source": "Uni+ Education Official Darwin Bird Mascot Series (Normal Warm, Hero Warm, Dark Crimson)",
+      "license": "Proprietary — Uni+ Education",
+      "modified": true,
+      "attributionRequired": true,
+      "attributionText": "Uni+ Education 薈進教育 · Uni+ Darwin Bird Mascot",
+      "shareAlikeReviewRequired": false,
+      "commercialUseReview": "approved"
     },
     {
       "assetId": "tutor-ik-gesture-reference",

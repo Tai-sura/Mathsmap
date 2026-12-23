@@ -268,18 +268,29 @@ export class TourAudioEngine {
     const dur = this.audio && Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
     const cur = this.audio && Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
     const isTour = this.activeChannel === 'tour';
+    const paused = Boolean(this.audio && this.audio.paused);
+    const ended = Boolean(this.audio && this.audio.ended);
     const loading = Boolean(isTour && (this.state === AUDIO_STATES.LOADING || this.state === AUDIO_STATES.BUFFERING || this.waitFrozen));
-    const active = Boolean(isTour && this.audio && dur > 0.5 && !this.autoplayBlocked && !this.audio.ended);
+    const active = Boolean(isTour && this.audio && dur > 0.5 && !this.autoplayBlocked && !ended);
     return {
       active,
       loading,
+      paused,
+      ended,
       currentTime: cur,
       duration: dur,
       frac: dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0,
     };
   }
 
-  async playChannel({ channel = 'tour', trackGroup, sceneIdx, lang = 'zh', fallbackText = '', rate = 1, onEnded, onAutoplayBlocked } = {}) {
+  preloadTrack(trackGroup, sceneIdx) {
+    if (!this.voiceEnabled || !this.manifestLoaded) return Promise.resolve(null);
+    const entry = this.getTrackEntry(trackGroup, sceneIdx);
+    if (!entry || !entry.outFile) return Promise.resolve(null);
+    return this.preloadAudio(`./${entry.outFile}`).catch(() => null);
+  }
+
+  async playChannel({ channel = 'tour', trackGroup, sceneIdx, lang = 'zh', targetFrac = 0, fallbackText = '', rate = 1, onEnded, onAutoplayBlocked } = {}) {
     if (!this.voiceEnabled) return { mode: 'disabled' };
     this.stop();
     const entry = this.getTrackEntry(trackGroup, sceneIdx);
@@ -289,7 +300,7 @@ export class TourAudioEngine {
       stageIdx: sceneIdx,
       lang,
       src,
-      targetFrac: 0,
+      targetFrac,
       channel,
       trackId: entry.id,
       voiceId: entry.voiceId || null,
@@ -397,13 +408,19 @@ export class TourAudioEngine {
       const objectUrl = await this.preloadAudio(src);
       if (nonce !== this.loadNonce) return { mode: 'aborted' };
 
-      const audio = new Audio(objectUrl);
-      audio.preload = 'auto';
-      audio.playbackRate = this.playbackRate;
+      // Reuse a single persistent HTMLAudioElement to keep user-gesture autoplay unlock alive across all 10 stations
+      const audio = this.audio || new Audio();
       this.audio = audio;
+      audio.onwaiting = null;
+      audio.onplaying = null;
+      audio.onended = null;
+      audio.preload = 'auto';
+      audio.src = objectUrl;
+      audio.load();
+      audio.playbackRate = this.playbackRate;
 
       await new Promise((resolve) => {
-        if (audio.readyState >= 4) {
+        if (audio.readyState >= 2) {
           resolve();
           return;
         }
@@ -417,6 +434,9 @@ export class TourAudioEngine {
         const cleanup = () => {
           clearTimeout(timer);
           audio.removeEventListener('canplaythrough', onReady);
+          audio.removeEventListener('canplay', onReady);
+          audio.removeEventListener('loadeddata', onReady);
+          audio.removeEventListener('loadedmetadata', onMeta);
           audio.removeEventListener('error', onErr);
         };
         const onReady = () => {
@@ -425,6 +445,9 @@ export class TourAudioEngine {
           cleanup();
           resolve();
         };
+        const onMeta = () => {
+          if (audio.readyState >= 2) onReady();
+        };
         const onErr = () => {
           if (settled) return;
           settled = true;
@@ -432,6 +455,9 @@ export class TourAudioEngine {
           resolve();
         };
         audio.addEventListener('canplaythrough', onReady);
+        audio.addEventListener('canplay', onReady);
+        audio.addEventListener('loadeddata', onReady);
+        audio.addEventListener('loadedmetadata', onMeta);
         audio.addEventListener('error', onErr);
       });
 
@@ -439,7 +465,7 @@ export class TourAudioEngine {
 
       if (targetFrac > 0.005 && Number.isFinite(audio.duration) && audio.duration > 0) {
         this.state = AUDIO_STATES.SEEKING;
-        audio.currentTime = targetFrac * audio.duration;
+        audio.currentTime = Math.max(0, Math.min(audio.duration, targetFrac * audio.duration));
       }
 
       audio.onwaiting = () => {
